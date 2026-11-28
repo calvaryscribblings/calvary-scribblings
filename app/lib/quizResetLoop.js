@@ -14,12 +14,12 @@ export const BULK_RETRIES = 3;
 
 /**
  * @param call(body) → Promise<{ ok, status, data }>   one POST to /api/admin/reset-attempt
- * @param opts.slug, opts.reason
+ * @param opts.slug, opts.reason, opts.fault ('ours' | 'other', QUIZ-1)
  * @param opts.onProgress(n)   optional; the running total after each batch
  * @param opts.wait(ms)        optional; the pause before a retry
  * @returns {Promise<{ ok: true, count, calls } | { ok: false, count, calls, error }>}
  */
-export async function runBulkReset(call, { slug, reason = null, onProgress = () => {}, wait } = {}) {
+export async function runBulkReset(call, { slug, reason = null, fault = null, onProgress = () => {}, wait } = {}) {
   const pause = wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
   let runId = null;
   let count = 0;
@@ -30,7 +30,7 @@ export async function runBulkReset(call, { slug, reason = null, onProgress = () 
     calls += 1;
     let res;
     try {
-      res = await call({ slug, action: 'bulk', reason: reason || null, runId });
+      res = await call({ slug, action: 'bulk', reason: reason || null, fault, runId });
     } catch (e) {
       res = { ok: false, status: 0, data: { error: e?.message || 'network error' } };
     }

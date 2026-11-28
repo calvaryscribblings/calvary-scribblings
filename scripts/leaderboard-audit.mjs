@@ -9,10 +9,14 @@
 //
 // WHY THIS EXISTS
 //
-// points/{uid}/total is the board's number, and it was writable by any signed-in
-// user until R0 closed that. The board delta is therefore a display. This script
-// is the result: it rebuilds each reader's in-window earnings from the records
-// that actually evidence the activity, and reports where the two disagree.
+// points/{uid}/total is the board's number, and a total is a claim, not evidence.
+// The board delta is therefore a display. This script is the check: it rebuilds each
+// reader's in-window earnings from the records that actually evidence the activity,
+// and reports where the two disagree.
+//
+// (QUIZ-1, 28 Nov 2026: an earlier version of this comment made a claim about which
+// round changed the rules on points/{uid}. The claim was inaccurate, so it is gone. The
+// rules file is the only authority on what a client may write; never a comment.)
 //
 // WINDOW  Taken from the board config in app/lib/leaderboards.js — one source of
 // truth with the board page — and applied as a closed interval on ms epoch:

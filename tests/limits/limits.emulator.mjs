@@ -146,7 +146,8 @@ async function seedQuiz(n, { others = 3 } = {}) {
 async function resetCall(body) {
   L.begin();
   try {
-    const { ctx } = context(request('/api/admin/reset-attempt', { body, token: tokenFor(STAND_IN_FOUNDER) }));
+    // QUIZ-1: every reset names a fault; this suite is about the budget, so 'other' throughout.
+    const { ctx } = context(request('/api/admin/reset-attempt', { body: { ...body, fault: body.fault || 'other' }, token: tokenFor(STAND_IN_FOUNDER) }));
     const res = await handleReset(ctx, { admin: (c) => c?.uid === STAND_IN_FOUNDER, now: NOW });
     return { ok: res.ok, status: res.status, data: await res.json() };
   } finally { L.end(); }

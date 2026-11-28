@@ -86,7 +86,41 @@
     },
     "cms_quizzes": {
       ".read": true,
-      ".write": "auth != null && (auth.uid == 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
+      ".write": "auth != null && (auth.uid == 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
+      "$slug": {
+        "mcqs": {
+          "$i": {
+            "correctAnswer": {
+              ".validate": false
+            },
+            "explanation": {
+              ".validate": false
+            }
+          }
+        },
+        "hardball": {
+          "keywords": {
+            ".validate": false
+          },
+          "minMatches": {
+            ".validate": false
+          }
+        },
+        "essays": {
+          "$i": {
+            "keywordPool": {
+              ".validate": false
+            },
+            "requiredMatches": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "cms_quiz_answers": {
+      ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
+      ".write": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
     },
     "cms_voices": {
       ".read": true,
@@ -95,14 +129,41 @@
     "quiz_submissions": {
       ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
       "$uid": {
-        ".read": "$uid === auth.uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'",
-        ".write": "auth != null && auth.uid == $uid"
+        ".read": "$uid === auth.uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'"
       }
     },
     "userStoryTiers": {
       "$uid": {
-        ".read": "$uid === auth.uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'",
-        ".write": "auth != null && auth.uid == $uid"
+        ".read": "$uid === auth.uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'"
+      }
+    },
+    "quiz_attempts": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "quiz_locks": {
+      ".read": false,
+      ".write": false
+    },
+    "editions": {
+      "$edition": {
+        "scores": {
+          ".indexOn": [
+            "rankKey"
+          ],
+          "$uid": {
+            ".read": "auth != null && (auth.uid === $uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
+          }
+        },
+        "attempts": {
+          "$uid": {
+            ".read": "auth != null && (auth.uid === $uid || auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
+          }
+        },
+        "resets": {
+          ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
+        }
       }
     },
     "quizAttemptCounted": {
@@ -1201,11 +1262,7 @@
     },
     "storyReads": {
       "$slug": {
-        ".read": true,
-        "$uid": {
-          ".write": "auth != null && auth.uid == $uid && !data.exists()",
-          ".validate": "newData.hasChildren(['at']) && newData.child('at').val() <= now"
-        }
+        ".read": true
       }
     },
     "bookstore_titles": {

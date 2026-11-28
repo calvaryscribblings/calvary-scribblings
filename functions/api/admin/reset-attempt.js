@@ -1,5 +1,17 @@
 import { isId } from '../../../app/lib/ids.js';
 import { Budget, BudgetExceeded, SUBREQUEST_BUDGET, pooled } from '../_budget.js';
+import { QUIZ_EDITIONS, openEdition } from '../../../app/lib/quizEditions.js';
+import { RESET_FAULTS } from '../../../app/lib/quizAttempt.js';
+
+// QUIZ-1 (ruling, 28 Nov): EVERY RESET SAYS WHOSE FAULT IT WAS, and is logged with who and when.
+//   fault 'ours'   the first attempt broke on our side. During an edition the retake REPLACES the
+//                  broken attempt's edition score.
+//   fault 'other'  anything else. During an edition, a reader who had used their edition attempt
+//                  on this quiz gets no second edition score from the retake.
+// A reset also clears quiz_attempts/{uid}/{slug} (the quiz endpoint's own record), so the retake
+// starts from the hardball. While an edition is open it leaves editions/{id}/resets/{uid}/{slug} =
+// { fault, at, by }, which the quiz endpoint reads. All-time scoring after a reset is unchanged:
+// the retake scores all-time again, as it always has.
 const FB_DB = 'https://calvary-scribblings-default-rtdb.europe-west1.firebasedatabase.app';
 const ADMIN_UIDS = ['XaG6bTGqdDXh7VkBTw4y1H2d2s82', 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'];
 const ADMIN_EMAILS = ['ikennaworksfromhome@gmail.com', 'fynbecki@gmail.com'];
@@ -123,24 +135,32 @@ async function patchRoot(budget, fbDb, bearer, patch, what) {
 
 // ── Single reset / unlock ─────────────────────────────────────────────────────
 
-async function resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, action, reason, now) {
-  const checkRes = await budget.fetch(`${fbDb}/quiz_submissions/${targetUid}/${slug}.json`, { headers: bearer });
-  if (!checkRes.ok) throw new Error(`Submission read failed (${checkRes.status})`);
-  if ((await checkRes.json()) === null) return { wasReset: false };
+async function resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, action, reason, fault, edition, now) {
+  const [checkRes, attemptRes] = await Promise.all([
+    budget.fetch(`${fbDb}/quiz_submissions/${targetUid}/${slug}.json?shallow=true`, { headers: bearer }),
+    budget.fetch(`${fbDb}/quiz_attempts/${targetUid}/${slug}.json?shallow=true`, { headers: bearer }),
+  ]);
+  if (!checkRes.ok || !attemptRes.ok) throw new Error(`Submission read failed (${checkRes.status}/${attemptRes.status})`);
+  const hadSubmission = (await checkRes.json()) !== null;
+  const hadAttempt = (await attemptRes.json()) !== null;
+  if (!hadSubmission && !hadAttempt) return { wasReset: false };
 
   const targetHandle = await lookupUsername(budget, fbDb, bearer, targetUid);
 
   // One atomic PATCH: null the three paths, decrement attemptCount, and the audit entry with them.
-  await patchRoot(budget, fbDb, bearer, {
+  const patch = {
     [`quiz_submissions/${targetUid}/${slug}`]:   null,
     [`quizAttemptCounted/${targetUid}/${slug}`]: null,
     [`userStoryTiers/${targetUid}/${slug}`]:     null,
-    [`cms_stories/${slug}/quizMeta/attemptCount`]: { '.sv': { 'increment': -1 } },
+    [`quiz_attempts/${targetUid}/${slug}`]:      null,
     [`quizResetLog/${pushId(now)}`]: {
       adminUid, targetUid, targetHandle, slug,
-      action, reason: reason || null, timestamp: now,
+      action, fault, reason: reason || null, timestamp: now, edition: edition ? edition.id : null,
     },
-  }, 'Reset');
+  };
+  if (hadSubmission) patch[`cms_stories/${slug}/quizMeta/attemptCount`] = { '.sv': { 'increment': -1 } };
+  if (edition) patch[`editions/${edition.id}/resets/${targetUid}/${slug}`] = { fault, at: now, by: adminUid };
+  await patchRoot(budget, fbDb, bearer, patch, 'Reset');
 
   console.log(`[admin/reset-attempt] ${action} | 1 reset`);
   return { wasReset: true };
@@ -154,7 +174,7 @@ export function planBatch(all, slug, logged, room) {
   return { batch: due.slice(0, Math.max(0, room)), due: due.length };
 }
 
-async function resetBulk(budget, fbDb, bearer, adminUid, slug, reason, runId, now) {
+async function resetBulk(budget, fbDb, bearer, adminUid, slug, reason, fault, edition, runId, now) {
   const run = runId || pushId(now);
   const [dbRes, logRes] = await Promise.all([
     budget.fetch(`${fbDb}/quiz_submissions.json`, { headers: bearer }),
@@ -176,10 +196,12 @@ async function resetBulk(budget, fbDb, bearer, adminUid, slug, reason, runId, no
     patch[`quiz_submissions/${uid}/${slug}`]   = null;
     patch[`quizAttemptCounted/${uid}/${slug}`] = null;
     patch[`userStoryTiers/${uid}/${slug}`]     = null;
+    patch[`quiz_attempts/${uid}/${slug}`]      = null;
     patch[`quizResetLog/${run}-${uid}`] = {
       adminUid, targetUid: uid, targetHandle: handles[i], slug,
-      action: 'bulk', reason: reason || null, timestamp: now, runId: run,
+      action: 'bulk', fault, reason: reason || null, timestamp: now, runId: run, edition: edition ? edition.id : null,
     };
+    if (edition) patch[`editions/${edition.id}/resets/${uid}/${slug}`] = { fault, at: now, by: adminUid };
   });
   patch[`cms_stories/${slug}/quizMeta/attemptCount`] = { '.sv': { 'increment': -batch.length } };
   await patchRoot(budget, fbDb, bearer, patch, 'Bulk');
@@ -194,7 +216,7 @@ async function resetBulk(budget, fbDb, bearer, adminUid, slug, reason, runId, no
 export const onRequestPost = (context) => handleReset(context);
 
 /** `opts` is the test seam: `admin` (who may call), `now`, `limit` (the budget). */
-export async function handleReset(context, { admin = isAdmin, now = Date.now(), limit = SUBREQUEST_BUDGET } = {}) {
+export async function handleReset(context, { admin = isAdmin, now = Date.now(), limit = SUBREQUEST_BUDGET, editions = QUIZ_EDITIONS } = {}) {
   const { request, env } = context;
   const budget = new Budget(limit);
 
@@ -210,12 +232,14 @@ export async function handleReset(context, { admin = isAdmin, now = Date.now(), 
   try { body = await request.json(); }
   catch { return json({ error: 'Invalid request body.' }, 400); }
 
-  const { uid: targetUid, slug, action = 'reset', reason, runId = null } = body;
+  const { uid: targetUid, slug, action = 'reset', reason, fault, runId = null } = body;
 
   // LIVE-PATHS-1 (SAFETY-1 audit #6): slug '/' collapsed quiz_submissions/<uid>/<slug> onto the
   // reader's whole node. Both ids are checked before any path is built.
   if (!isId('slug', slug)) return json({ error: 'slug required.' }, 400);
   if (!['reset', 'unlock', 'bulk'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  if (!RESET_FAULTS.includes(fault)) return json({ error: 'Say whose fault it was: "ours" or "other".' }, 400);
+  const edition = openEdition(editions, now);
   if (action !== 'bulk' && !isId('uid', targetUid)) {
     return json({ error: 'uid required.' }, 400);
   }
@@ -242,10 +266,10 @@ export async function handleReset(context, { admin = isAdmin, now = Date.now(), 
 
   try {
     if (action === 'bulk') {
-      const result = await resetBulk(budget, fbDb, bearer, adminUid, slug, reason, runId, now);
+      const result = await resetBulk(budget, fbDb, bearer, adminUid, slug, reason, fault, edition, runId, now);
       return json({ ok: true, ...result });
     } else {
-      const result = await resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, action, reason, now);
+      const result = await resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, action, reason, fault, edition, now);
       return json({ ok: true, ...result });
     }
   } catch (e) {

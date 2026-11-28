@@ -268,7 +268,8 @@ describe('every admin page: a failed read draws the panel, never the empty list'
 
   test('quizzes — "No quiz yet" only after the quiz read came back empty', () => {
     const s = code('app/admin/quizzes/page.js');
-    assert.match(s, /const snap = await readWithDeadline\(\(\) => get\(ref\(db, `cms_quizzes\/\$\{slug\}`\)\)\);/);
+    // QUIZ-1: the questions and the private answers, read together under the one deadline.
+    assert.match(s, /const \[snap, answersSnap\] = await readWithDeadline\(\(\) => Promise\.all\(\[\s*get\(ref\(db, `cms_quizzes\/\$\{slug\}`\)\), get\(ref\(db, `cms_quiz_answers\/\$\{slug\}`\)\),\s*\]\)\);/);
     assert.match(s, /setQuizRead\(e\?\.kind \|\| 'ours'\);/);
     assert.match(s, /quizRead !== 'ready' && quizRead !== 'loading' && \(\s*<Unavailable kind=\{quizRead\}/);
     const at = s.indexOf('No quiz yet for this story.');

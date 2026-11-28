@@ -2,10 +2,14 @@
 
 import { useState, useRef } from 'react';
 import GrowTextarea from './GrowTextarea';
-export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed }) {
+export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed, initialTries = 0 }) {
   const [answer, setAnswer] = useState('');
   const [status, setStatus] = useState('idle'); // 'idle' | 'checking' | 'failed'
   const [attempts, setAttempts] = useState(0);
+  // QUIZ-1: the server counts the tries. A try used before a reload is picked up here.
+  const [seenInitial, setSeenInitial] = useState(0);
+  if (initialTries !== seenInitial) { setSeenInitial(initialTries); if (initialTries > attempts) setAttempts(initialTries); }
+  const [notice, setNotice] = useState('');
   const failTimerRef = useRef(null);
 
   function continueAfterFail() {
@@ -50,13 +54,23 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
   async function handleSubmit() {
     if (!answer.trim()) return;
     setStatus('checking');
+    setNotice('');
 
-    const passed = await onCheck(answer, attempts);
+    // QUIZ-1: onCheck resolves { passed, triesUsed } from the server, or null when the answer
+    // couldn't be marked (the try wasn't used).
+    const r = await onCheck(answer, attempts);
+    if (r === null || r === undefined) {
+      setStatus('idle');
+      setNotice('We couldn’t check that just now. Your try wasn’t used. Please try again.');
+      return;
+    }
+    const passed = typeof r === 'object' ? r.passed : r;
+    const used = typeof r === 'object' && Number.isInteger(r.triesUsed) ? r.triesUsed : attempts + 1;
 
     if (passed) {
-      onPass(attempts + 1);
+      onPass(used);
     } else {
-      const next = attempts + 1;
+      const next = used;
       setAttempts(next);
       if (next >= 2) {
         setStatus('failed');
@@ -242,6 +256,14 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
           {status === 'checking' ? 'Checking…' : 'Check my answer'}
         </button>
       </div>
+      {notice && (
+        <p data-hardball-notice style={{
+          fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.9rem', fontStyle: 'italic',
+          color: 'rgba(240,234,216,0.55)', margin: '0.75rem 0 0', lineHeight: 1.6,
+        }}>
+          {notice}
+        </p>
+      )}
     </div>
   );
 }

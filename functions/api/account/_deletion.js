@@ -45,6 +45,7 @@ import { STRIPE_VERSION } from '../_stripe.js';
 import { json, dbBase, lookupUser, mintAccessToken, PROVIDER_TIMEOUT_MS, FIREBASE_TIMEOUT_MS, STORAGE_BUCKET } from '../bookstore/_lib.js';
 import { assertId, isId } from '../../../app/lib/ids.js';
 import { Budget } from '../_budget.js';
+import { QUIZ_EDITIONS } from '../../../app/lib/quizEditions.js';
 
 export const DELETION_PATH = (uid) => `deletions/${uid}`;
 
@@ -90,6 +91,8 @@ export const OWNED_NODES = [
   'push_state',        // P4-B1: when each of their records last pushed, and today's count — nothing to keep.
                        // Their push_queue entries ({uid}~{record}) need no deletion: with push_tokens gone
                        // the drain drops them as no_device on its next pass, and the job prunes the rest.
+  'quiz_attempts',     // QUIZ-1: their quiz attempts in progress and finished (server-written) — theirs alone
+  'quiz_locks',        // QUIZ-1: a 15-second lease on their own quiz writes — nothing to keep
   'print_orders',      // SHOP-B1 (ruling 404): the paperback orders kept in their account. Ours goes with the
                        // account; the shop's own record of a paid order is the shop's (docs/ACCOUNT-CONTRACT.md §6.2).
 ].filter((v, i, a) => a.indexOf(v) === i);
@@ -173,6 +176,12 @@ export function planOwned(uid, { user, following, followers, handles, subscriber
   assertId('uid', uid);
   const u = {};
   for (const n of OWNED_NODES) u[`${n}/${uid}`] = null;
+  // QUIZ-1 — their edition score, attempts and resets, under every edition in the config. A deleted
+  // reader leaves no row on a board. (Keyed edition-first, so named here per edition.)
+  for (const e of QUIZ_EDITIONS) {
+    if (!isId('slug', e.id)) continue;
+    for (const part of ['scores', 'attempts', 'resets']) u[`editions/${e.id}/${part}/${uid}`] = null;
+  }
   // W49 — their instalment reads: one ledger entry per instalment they read, keyed inst-first, so
   // named here per instalment rather than deleted whole. series_reads/{inst} keeps their read: the
   // count is a public total, not theirs (ruling 176). scripts/account/scrub-plan.mjs is the backstop.

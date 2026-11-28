@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { scoreHardball, scoreEssay, determineTier } from '../lib/quizScoring';
 import { checkAndAwardBadges } from '../lib/badgeEngine';
 import QuizGuidelinesModal from './QuizGuidelinesModal';
 import QuizHardball from './QuizHardball';
@@ -54,6 +53,28 @@ const TIER_CONFIG = {
   silver:   { label: 'Silver',   color: '#c0c0c8', bg: 'rgba(192,192,200,0.1)', border: 'rgba(192,192,200,0.3)' },
   bronze:   { label: 'Bronze',   color: '#c97c2f', bg: 'rgba(201,124,47,0.1)',  border: 'rgba(201,124,47,0.3)' },
 };
+
+// ── QUIZ-1: the quiz endpoint ─────────────────────────────────────────────────
+
+/** POST /api/quiz as the signed-in reader. Resolves { ok, status, data }; throws on a network error. */
+async function quizCall(user, body) {
+  const idToken = await user.getIdToken();
+  const res = await fetch('/api/quiz', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+/** The questions with the review's answers put back in, for QuizReview. */
+function withReview(quizData, review) {
+  const q = { ...quizData };
+  if (review.hardballPassed === false) q.hardball = { ...(quizData.hardball || {}), keywords: review.hardball?.keywords || [] };
+  else q.mcqs = (quizData.mcqs || []).map((m, i) => ({ ...m, correctAnswer: review.mcqs?.[i]?.correct ?? null }));
+  return q;
+}
 
 // ── Post-submission review ────────────────────────────────────────────────────
 
@@ -591,7 +612,10 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   const isReaderMode = quizMode === 'reader';
 
   // Subscribe to user-specific Firebase paths reactively.
-  // For reader-mode quizzes, the read gate uses readPercent (passed in by host page) instead of users/{uid}/readStories.
+  // QUIZ-1: THE GATE IS THE READ LEDGER, storyReads/{slug}/{uid}, for every quiz: the entry /api/hit
+  // claims once the reader has really started the story (12 s or 25% on the story page, the first
+  // page turn in the reader). /api/quiz refuses anyone without it, so the card asks the same question.
+  // (The reading room's old users/{uid}/readerProgress check is gone.)
   useEffect(() => {
     if (!user) {
       setHasRead(false);
@@ -606,21 +630,11 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
     (async () => {
       try {
         const db = await getDB();
-        const { ref, onValue, get } = await import('firebase/database');
-        if (isReaderMode) {
-          // Seed from saved progress so the gate doesn't flicker locked while foliate boots.
-          try {
-            const snap = await get(ref(db, `users/${user.uid}/readerProgress/${slug}`));
-            const saved = snap.exists() ? (snap.val()?.fraction ?? 0) : 0;
-            setHasRead(saved * 100 >= 99);
-          } catch {}
+        const { ref, onValue } = await import('firebase/database');
+        unsubRead = onValue(ref(db, `storyReads/${slug}/${user.uid}`), snap => {
+          setHasRead(snap.exists());
           setHasReadLoaded(true);
-        } else {
-          unsubRead = onValue(ref(db, `users/${user.uid}/readStories/${slug}`), snap => {
-            setHasRead(snap.exists());
-            setHasReadLoaded(true);
-          });
-        }
+        }, () => setHasReadLoaded(true));
         unsubSub = onValue(ref(db, `quiz_submissions/${user.uid}/${slug}`), snap => {
           setSubmission(snap.exists() ? snap.val() : null);
           setSubmissionLoaded(true);
@@ -631,16 +645,19 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
       if (unsubRead) unsubRead();
       if (unsubSub) unsubSub();
     };
-  }, [user?.uid, slug, isReaderMode]);
+  }, [user?.uid, slug]);
 
-  // For reader mode, also live-update from the readPercent prop (foliate progress while user reads).
+  // QUIZ-1: the review's correct answers come from /api/quiz, for the reader's own finished attempt.
+  const [review, setReview] = useState(null);
+  const submittedAt = submission?.submittedAt ?? null;
   useEffect(() => {
-    if (!isReaderMode) return;
-    if (readPercent >= 99) setHasRead(true);
-  }, [isReaderMode, readPercent]);
-
-  if (!quizLoaded || !quizData) return null;
-  if (user && (!hasReadLoaded || !submissionLoaded)) return null;
+    setReview(null);
+    if (!user || !submittedAt) return;
+    let live = true;
+    quizCall(user, { action: 'review', slug }).then(({ ok, data }) => { if (live && ok) setReview(data); }).catch(() => {});
+    return () => { live = false; };
+  }, [user, slug, submittedAt]);
+  const reviewQuiz = review && quizData ? withReview(quizData, review) : null;
 
   // Derive quiz state
   let quizState;
@@ -649,167 +666,49 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   else if (!submission) quizState = 'C';
   else quizState = 'D';
 
-  // Evaluator calls
-  async function checkHardball(answer, attemptIndex = 0) {
+  // QUIZ-1: marking and saving are the server's (/api/quiz). The card sends the reader's answers and
+  // nothing else: no question, no keyword, no try count.
+  const [hardballTries, setHardballTries] = useState(0);
+
+  async function checkHardball(answer) {
     try {
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/evaluate-quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
-        body: JSON.stringify({
-          slug, type: 'hardball',
-          hardball: { question: quizData.hardball.question, keywords: quizData.hardball.keywords },
-          answer,
-          attemptIndex,
-        }),
-      });
-      if (!res.ok) throw new Error(`Evaluator ${res.status}`);
-      const data = await res.json();
-      if (typeof data.hardball?.passed !== 'boolean') throw new Error('Malformed response.');
-      hardballEvalRef.current = {
-        evaluator: 'claude-sonnet-4-6', fallback: false, fallbackReason: null,
-        hardballReasoning: data.hardball.reasoning, hardballConfidence: data.hardball.confidence,
-      };
-      return data.hardball.passed;
-    } catch (e) {
-      console.warn('[QuizCard] Hardball evaluator failed, using keyword fallback:', e.message);
-      hardballEvalRef.current = {
-        evaluator: 'keyword-fallback', fallback: true, fallbackReason: 'api-error',
-        hardballReasoning: null, hardballConfidence: null,
-      };
-      return scoreHardball(answer, quizData.hardball);
+      const { ok, data } = await quizCall(user, { action: 'hardball', slug, answer });
+      if (!ok || typeof data.passed !== 'boolean') return null;   // not marked: the try wasn't used
+      return { passed: data.passed, triesUsed: data.triesUsed };
+    } catch {
+      return null;
     }
   }
 
-  async function evaluateEssays(essayAnswers) {
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/evaluate-quiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
-        body: JSON.stringify({ slug, type: 'essays', essays: quizData.essays, answers: essayAnswers }),
-      });
-      if (!res.ok) throw new Error(`Evaluator ${res.status}`);
-      const data = await res.json();
-      if (!Array.isArray(data.essays)) throw new Error('Malformed response.');
-      return { essays: data.essays, evaluator: 'claude-sonnet-4-6', fallback: false, fallbackReason: null };
-    } catch (e) {
-      console.warn('[QuizCard] Essay evaluator failed, using keyword fallback:', e.message);
-      const essays = (quizData.essays || []).map((essay, i) => ({
-        score: scoreEssay(essayAnswers[i] || '', essay) ? 1 : 0,
-        reasoning: null, strengths: null, gaps: null,
-      }));
-      return { essays, evaluator: 'keyword-fallback', fallback: true, fallbackReason: 'api-error' };
+  async function submitMain(mcqAnswers, essayAnswers) {
+    const { ok, status, data } = await quizCall(user, { action: 'submit', slug, mcqAnswers, essayAnswers });
+    if (!ok || !data.result) {
+      const e = new Error(data?.error || `quiz ${status}`);
+      e.status = status;
+      throw e;
     }
-  }
-
-  // Firebase writes
-  async function writeHardballFail() {
-    const db = await getDB();
-    const { ref, update } = await import('firebase/database');
-    const now = Date.now();
-
-    const evalMeta = hardballEvalRef.current ?? {
-      evaluator: 'keyword-fallback', fallback: true, fallbackReason: 'no-eval',
-      hardballReasoning: null, hardballConfidence: null,
-    };
-
-    const updates = {
-      [`quiz_submissions/${user.uid}/${slug}`]: {
-        hardballPassed: false,
-        attemptIndex: 2,
-        tier: null,
-        pointsAwarded: 0,
-        evaluator: evalMeta.evaluator,
-        fallback: evalMeta.fallback,
-        fallbackReason: evalMeta.fallbackReason,
-        hardballReasoning: evalMeta.hardballReasoning,
-        hardballConfidence: evalMeta.hardballConfidence,
-        submittedAt: now,
-      },
-    };
-
-    await update(ref(db, '/'), updates);
-
-    const idToken = await user.getIdToken();
-    fetch('/api/record-attempt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
-      body: JSON.stringify({ slug }),
-    }).catch(e => console.warn('[QuizCard] record-attempt failed:', e.message));
-  }
-
-  async function writeQuizResult(result) {
-    const db = await getDB();
-    const { ref, update, push, increment } = await import('firebase/database');
-    const now = Date.now();
-
-    const updates = {
-      [`quiz_submissions/${user.uid}/${slug}`]: {
-        hardballPassed: true,
-        attemptIndex: result.attemptIndex,
-        mcqAnswers: result.mcqAnswers,
-        essayAnswers: result.essayAnswers,
-        mcqScore: result.mcqScore,
-        essayScore: result.essayScore,
-        totalPercent: result.totalPercent,
-        tier: result.tier,
-        pointsAwarded: result.pointsAwarded,
-        evaluator: result.evaluator,
-        fallback: result.fallback,
-        fallbackReason: result.fallbackReason ?? null,
-        essayEvals: result.essayEvals ?? null,
-        submittedAt: now,
-      },
-      [`userStoryTiers/${user.uid}/${slug}`]: {
-        tier: result.tier,
-        scorePct: result.totalPercent,
-        completedAt: now,
-      },
-    };
-
-    if (result.pointsAwarded > 0) {
-      updates[`points/${user.uid}/total`] = increment(result.pointsAwarded);
-      const historyKey = push(ref(db, `points/${user.uid}/history`)).key;
-      updates[`points/${user.uid}/history/${historyKey}`] = {
-        type: 'quiz',
-        amount: result.pointsAwarded,
-        description: `${slugToTitle(slug)} — ${result.label}`,
-        slug,
-        createdAt: now,
-      };
-    }
-
-    await update(ref(db, '/'), updates);
-
-    const idToken = await user.getIdToken();
-    fetch('/api/record-attempt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${idToken}` },
-      body: JSON.stringify({ slug }),
-    }).catch(e => console.warn('[QuizCard] record-attempt failed:', e.message));
+    return { ...data.result, mcqAnswers, essayAnswers };
   }
 
   // Flow handlers
   function handleBeginQuiz() { setView('guidelines'); }
   function handleGuidelinesCancel() { setView('card'); }
-  function handleGuidelinesBegin() { setView('hardball'); }
+  function handleGuidelinesBegin() {
+    setView('hardball');
+    // Picks up a try already used (a reload mid-check): the server counts them.
+    quizCall(user, { action: 'status', slug }).then(({ ok, data }) => {
+      if (ok && data.attempt?.stage === 'hardball') setHardballTries(data.attempt.triesUsed || 0);
+    }).catch(() => {});
+  }
   function handleHardballPass(attemptIndex) {
     setHardballAttemptIndex(attemptIndex);
     setView('main');
   }
 
-  async function handleHardballFail() {
-    try {
-      await writeHardballFail();
-      setPendingResult(null);
-      setView('card');
-    } catch (e) {
-      console.error('[QuizCard] writeHardballFail failed:', e);
-      setSaveError('Saving your result failed. Tap retry to save it before leaving this page — your score isn\'t stored yet.');
-      setPendingResult({ type: 'hardball' });
-      setView('error');
-    }
+  // The server saved the result with the second failed try; the card only goes back.
+  function handleHardballFail() {
+    setPendingResult(null);
+    setView('card');
   }
 
   async function handleMainSubmit(mcqAnswers, essayAnswers) {
@@ -870,78 +769,36 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
       });
     }
 
+    setView('scoring');
+    setPendingResult({ type: 'main', mcqAnswers, essayAnswers });
+    await saveMain(mcqAnswers, essayAnswers);
+  }
+
+  async function saveMain(mcqAnswers, essayAnswers) {
+    let result;
     try {
-      setView('scoring');
-      const evalResult = await evaluateEssays(essayAnswers);
-
-      const mcqScore = mcqAnswers.filter((a, i) => a === quizData.mcqs[i].correctAnswer).length;
-      const safeEssays = Array.isArray(evalResult.essays) ? evalResult.essays : [];
-      const essayScore = safeEssays.reduce((s, e) => s + (e.score || 0), 0);
-      const total = quizData.mcqs.length + quizData.essays.length;
-      const totalPercent = total > 0 ? (mcqScore + essayScore) / total * 100 : 0;
-      const tierResult = determineTier(totalPercent, quizMode);
-
-      const result = {
-        ...tierResult,
-        mcqScore,
-        essayScore,
-        totalPercent,
-        mcqAnswers,
-        essayAnswers,
-        attemptIndex: hardballAttemptIndex,
-        evaluator: evalResult.evaluator,
-        fallback: evalResult.fallback,
-        fallbackReason: evalResult.fallbackReason ?? null,
-        essayEvals: evalResult.essays,
-      };
-
-      setPendingResult({ type: 'main', result });
-
-      try {
-        await writeQuizResult(result);
-      } catch (writeErr) {
-        console.error('[QuizCard] writeQuizResult failed:', writeErr);
-        setSaveError('Saving your result failed. Tap retry to save it before leaving this page — your score isn\'t stored yet.');
-        setView('error');
-        return;
-      }
-
-      setPendingResult(null);
-      const dbPromise = getDB();
-      badgeCheckRef.current = dbPromise.then(db => checkAndAwardBadges(user.uid, db).catch(() => []));
-      setSaveError(null);
-      setAnimResult(result);
-      setView('animation');
+      result = await submitMain(mcqAnswers, essayAnswers);
     } catch (e) {
-      console.error('[QuizCard] handleMainSubmit failed:', e);
-      setSaveError('Something went wrong scoring your quiz. Please try again.');
+      console.error('[QuizCard] submit failed:', e.message);
+      setSaveError(e.status === 503 || e.status >= 500 || !e.status
+        ? 'Saving your result failed. Tap retry to save it before leaving this page — your score isn\'t stored yet.'
+        : (e.message || 'Something went wrong scoring your quiz. Please try again.'));
       setView('error');
+      return;
     }
+    setPendingResult(null);
+    const dbPromise = getDB();
+    badgeCheckRef.current = dbPromise.then(db => checkAndAwardBadges(user.uid, db).catch(() => []));
+    setSaveError(null);
+    setAnimResult(result);
+    setView('animation');
   }
 
   async function handleRetryWrite() {
     if (!pendingResult) return;
     setSaveError(null);
     setView('scoring');
-    try {
-      if (pendingResult.type === 'main') {
-        await writeQuizResult(pendingResult.result);
-        const result = pendingResult.result;
-        setPendingResult(null);
-        const dbPromise = getDB();
-        badgeCheckRef.current = dbPromise.then(db => checkAndAwardBadges(user.uid, db).catch(() => []));
-        setAnimResult(result);
-        setView('animation');
-      } else if (pendingResult.type === 'hardball') {
-        await writeHardballFail();
-        setPendingResult(null);
-        setView('card');
-      }
-    } catch (e) {
-      console.error('[QuizCard] Retry write failed:', e);
-      setSaveError('Saving your result failed. Tap retry to save it before leaving this page — your score isn\'t stored yet.');
-      setView('error');
-    }
+    await saveMain(pendingResult.mcqAnswers, pendingResult.essayAnswers);
   }
 
   async function handleAnimationDone() {
@@ -1015,7 +872,7 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
 
         {/* Failed-question review (state D only) */}
         {quizState === 'D' && !inProgress && (
-          <QuizReview submission={submission} quizData={quizData} />
+          <QuizReview submission={submission} quizData={reviewQuiz} />
         )}
 
         {/* Guidelines modal (fixed overlay) */}
@@ -1085,6 +942,7 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
             onPass={handleHardballPass}
             onFail={handleHardballFail}
             onCheck={checkHardball}
+            initialTries={hardballTries}
             passed={view === 'main'}
           />
         )}

@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { buildQuizSummary, INDEX_PATH } from '../../lib/storyIndex';
 import { toRow, tokenize, quizState, selectRows } from '../../lib/quizPicker';
 import { quizApprovalMetaPaths } from '../../lib/quizApproval';
+import { splitQuiz, mergeQuiz } from '../../lib/quizSplit';
 import { readWithDeadline } from '../../lib/reliableRead';
 import { reconnectDatabase } from '../../lib/useReliable';
 import Unavailable from '../../components/Unavailable';
@@ -284,11 +285,15 @@ export default function QuizzesPage() {
     setQuizRead('loading');
     try {
       const { ref, get } = await import('firebase/database');
-      const snap = await readWithDeadline(() => get(ref(db, `cms_quizzes/${slug}`)));
+      // QUIZ-1: the questions are public at cms_quizzes, the answers private at cms_quiz_answers
+      // (founders only). The editor works on the whole quiz, merged.
+      const [snap, answersSnap] = await readWithDeadline(() => Promise.all([
+        get(ref(db, `cms_quizzes/${slug}`)), get(ref(db, `cms_quiz_answers/${slug}`)),
+      ]));
       if (currentSlugRef.current !== slug) return; // a later selection owns the editor now
       setQuizRead('ready');
       if (snap.exists()) {
-        setQuiz(snap.val());
+        setQuiz(mergeQuiz(snap.val(), answersSnap.val()));
         showMsg('Existing quiz loaded. Edit and re-approve if you make changes.', 'info');
       } else {
         try {
@@ -364,8 +369,13 @@ export default function QuizzesPage() {
     if (!selectedSlug || !quiz || !user) return;
     setSaving(true); setError(''); setMsg('');
     try {
-      const { ref, set, update } = await import('firebase/database');
-      await set(ref(db, `cms_quizzes/${selectedSlug}`), { ...quiz, approvedAt: null, approvedBy: null });
+      const { ref, update } = await import('firebase/database');
+      // QUIZ-1: saved SPLIT, in one update: questions public, answers private (app/lib/quizSplit.js).
+      const split = splitQuiz({ ...quiz, approvedAt: null, approvedBy: null });
+      await update(ref(db), {
+        [`cms_quizzes/${selectedSlug}`]: split.public,
+        [`cms_quiz_answers/${selectedSlug}`]: split.answers,
+      });
       // Mark quiz unavailable on the story card without losing counters or naming
       // state, and drop the index's quiz badge in the SAME atomic update (R1). The
       // index entry only exists for published stories, so guard on `indexed` — a
@@ -405,8 +415,11 @@ export default function QuizzesPage() {
       // with the stories-admin projection. Guard on `indexed`: only published stories have an
       // index entry to patch (a hidden story's is rebuilt on unhide).
       const indexed = allRows.find(st => st.slug === selectedSlug)?.indexed;
+      // QUIZ-1: the quiz goes split, questions public and answers private, in this same update.
+      const split = splitQuiz({ ...quiz, approvedAt, approvedBy: user.uid });
       await update(ref(db), {
-        [`cms_quizzes/${selectedSlug}`]: { ...quiz, approvedAt, approvedBy: user.uid },
+        [`cms_quizzes/${selectedSlug}`]: split.public,
+        [`cms_quiz_answers/${selectedSlug}`]: split.answers,
         ...quizApprovalMetaPaths(selectedSlug, { scribblesReward: quiz.maxPoints ?? 50, approvedAt }),
         ...(indexed ? { [`cms_stories_index/${selectedSlug}/quiz`]: buildQuizSummary({ hasQuiz: true, scribblesReward: quiz.maxPoints ?? 50 }) } : {}),
       });

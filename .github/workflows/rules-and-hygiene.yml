@@ -78,6 +78,8 @@ on:
       - 'tests/reconcile/**'
       # W49 — the read counters, the seeder and the read credit (test:reads, test:reads:emulator).
       - 'tests/reads/**'
+      # QUIZ-1 — the quiz endpoint, the answers migration, the quiz card on the endpoint.
+      - 'tests/quiz/**'
       - 'tests/limits/**'
       # NOTIF-B1 — the server writer's emulator suite (test:notify:emulator, in the rules job).
       - 'tests/notify/**'
@@ -391,6 +393,16 @@ jobs:
       # the founder readout's sticky flag and freeze. Same emulators; nothing reaches production.
       - name: BAR-1 — the site bar holds the top of the screen
         run: npm run test:bar-1
+      # QUIZ-1 — MARKING MOVES TO THE SERVER. /api/quiz run for real against the database emulator with
+      # the marker stood in for (no Anthropic call); the answers migration on a fixture through the
+      # real guard; and a reader taking a whole quiz on a story page, the endpoint answering in the
+      # test process. The rules half is tests/rules/quiz-1.test.mjs, in test:rules above.
+      - name: QUIZ-1 — the quiz endpoint
+        run: npm run test:quiz:emulator
+      - name: QUIZ-1 — the answers migration on a fixture
+        run: npm run test:quiz:migration
+      - name: QUIZ-1 — the quiz card on the endpoint
+        run: npm run test:quiz:card
 
   # ───────────────────────────────────────────────────────────────────────────
   # 2. DRIFT. Proves the console has not been edited behind the repo (RULES.md).

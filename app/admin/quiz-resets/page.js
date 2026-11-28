@@ -103,6 +103,8 @@ export default function QuizResetsPage() {
   // Bulk reset
   const [bulkConfirmSlug, setBulkConfirmSlug] = useState('');
   const [bulkReason, setBulkReason]           = useState('');
+  // QUIZ-1: every reset says whose fault it was (ruling, 28 Nov). No default: a founder chooses.
+  const [fault, setFault]                     = useState('');
   const [bulkResetting, setBulkResetting]     = useState(false);
 
   // Lookup (email or @handle — one field, two paths)
@@ -201,6 +203,7 @@ export default function QuizResetsPage() {
 
   async function executeReset(uid, action, reason) {
     if (!selectedSlug || !user) return;
+    if (!fault) { setResetError('Choose whose fault it was first.'); return; }
     setExecutingReset(uid); setResetMsg(''); setResetError('');
     setConfirmState(null);  setConfirmReason('');
     try {
@@ -208,7 +211,7 @@ export default function QuizResetsPage() {
       const res = await fetch('/api/admin/reset-attempt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ uid, slug: selectedSlug, action, reason: reason || null }),
+        body: JSON.stringify({ uid, slug: selectedSlug, action, reason: reason || null, fault }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Reset failed');
@@ -228,6 +231,7 @@ export default function QuizResetsPage() {
   // does. See app/lib/quizResetLoop.js.
   async function executeBulkReset() {
     if (!selectedSlug || !user || bulkConfirmSlug !== selectedSlug) return;
+    if (!fault) { setResetError('Choose whose fault it was first.'); return; }
     setBulkResetting(true); setResetMsg(''); setResetError('');
     const call = async (body) => {
       const idToken = await user.getIdToken();
@@ -239,7 +243,7 @@ export default function QuizResetsPage() {
       return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
     };
     const r = await runBulkReset(call, {
-      slug: selectedSlug, reason: bulkReason,
+      slug: selectedSlug, reason: bulkReason, fault,
       onProgress: (n) => setResetMsg(`Resetting… ${n} cleared so far.`),
     });
     if (r.ok) {
@@ -324,6 +328,19 @@ export default function QuizResetsPage() {
 
         {selectedSlug && (
           <>
+            {/* QUIZ-1: whose fault, for every reset on this page. During an edition only an
+                our-fault reset gives the retake an edition score. */}
+            <div style={s.card}>
+              <div style={s.fg}>
+                <label style={s.label}>Whose fault was the attempt being reset?</label>
+                <select style={s.select} value={fault} onChange={e => setFault(e.target.value)} data-reset-fault>
+                  <option value="">Choose…</option>
+                  <option value="ours">Ours: it broke on our side</option>
+                  <option value="other">Something else</option>
+                </select>
+                <div style={s.hint}>Logged with every reset. While an edition is open, only a reset that was our fault lets the retake count for the edition.</div>
+              </div>
+            </div>
             {resetMsg   && <div style={s.msgGreen}>{resetMsg}</div>}
             {resetError && <div style={s.error}>{resetError}</div>}
 

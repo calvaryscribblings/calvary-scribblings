@@ -1,184 +1,269 @@
 # Quizzes: the contract for Story Island
 
-QUIZ-0 (28 Nov 2026). A map of the website's quiz system as the app will port it, read from the code,
-the rules file and the scripts. No production reads. It carries no story text and no quiz content.
-Line numbers are at `340dff57`.
+QUIZ-0 mapped the quiz system (28 Nov 2026). QUIZ-1 moved marking to the server. **This file is the
+contract the app builds against: one endpoint, `POST /api/quiz`.** The website's quiz card uses the
+same endpoint, the same way.
 
-**Direction of travel.** Web → app for systems (CLAUDE.md). The app ports *this* behaviour: the
-screens, the rules and the numbers. It does not port the client-side write path in §3. That path moves
-to a server endpoint before the Winter 2026 Edition opens (§8), and the app submits through that
-endpoint from its first release. Until the endpoint exists, the app's quiz stays unreleased.
+It carries no story text and no quiz content.
+
+**The app does not write any quiz node.** It reads the questions, its own submission and its own
+read-ledger entry. Everything else goes through the endpoint: the marking, the attempt, the points
+and the edition score.
 
 ## 1. What unlocks a quiz
 
-A story shows a quiz only when **all** of these hold:
+A story has a quiz when **all** of these hold. Otherwise the endpoint answers `404 not_found` and
+the app shows no quiz.
 
 | check | where |
 |---|---|
-| The story is not in the Book Reader collection (`readerMode` or `bookReader`). | `app/lib/readerCollection.js:29-32, 59`; story page `app/stories/[slug]/page-client.js:1242, 1557`; reader `app/reader/[slug]/page-reader.js:602, 619` |
-| `cms_quizzes/{slug}` exists, has `approvedAt`, and its `mode` matches the host (`story` on a story page, `reader` in the reading room). | `app/components/QuizCard.js:553-574` |
-| The page is not a proof. | `page-client.js:1557` |
+| The story is live: it has an entry in `cms_stories_index/{slug}`. | `functions/api/quiz.js`, `servable()` |
+| It is not retired (`cms_stories_retired/{slug}`). | same |
+| It is not in the Book Reader collection (`readerMode` or `bookReader`); a bound book has no quiz. | same; `app/lib/readerCollection.js` |
+| `cms_quizzes/{slug}` exists and has `approvedAt`. | same |
 
-No membership, free-week or freshness check exists anywhere in the quiz path.
+No membership, free-week or freshness check applies.
 
-The card has four states (`QuizCard.js:644-650`):
+**The gate: the read ledger.** A reader may take the quiz once `storyReads/{slug}/{uid}` exists
+(ruling, 28 Nov).
 
-| state | meaning |
+- `/api/hit` writes that entry, and nothing else may. It claims it once the reader has really
+  started the story: 12 seconds in the foreground or 25% scrolled on the story page, the first
+  page turn in the reader. The app already calls `/api/hit` for every story it opens.
+- `hardball` and `submit` refuse a reader without the entry: `403 unread`.
+- `status` answers `read: false`. A card shows its locked state and can listen to
+  `storyReads/{slug}/{uid}` to open in place once `/api/hit` has claimed it.
+
+## 2. Where a quiz comes from
+
+| node | holds | who reads it |
+|---|---|---|
+| `cms_quizzes/{slug}` | `mode` (`'story'` or `'reader'`), `approvedAt`, `maxPoints`, `hardball {question, helperText}`, `mcqs[] {question, options[4]}`, `essays[] {question}` | anyone |
+| `cms_quiz_answers/{slug}` | the answer key: `mcqs[] {correctAnswer, explanation}`, `hardball {keywords, minMatches}`, `essays[] {keywordPool, requiredMatches}` | founders and the server only |
+
+- The app reads `cms_quizzes/{slug}` directly to draw the questions.
+- RTDB may return `mcqs` and `essays` as objects keyed `"0"`, `"1"`…; read them by position.
+- `helperText` is a hint shown under the hardball question.
+- Story mode has 10 multiple-choice questions and 2 essays; reader mode has 15 and 3.
+- Founders generate a quiz with `/api/generate-quiz`. They save and approve it in `/admin/quizzes`,
+  which writes the two nodes split, in one update (`app/lib/quizSplit.js`).
+
+## 3. The endpoint
+
+```
+POST /api/quiz
+Authorization: Bearer <Firebase ID token>
+Content-Type: application/json
+
+{ "action": "status" | "hardball" | "submit" | "review", "slug": "<story slug>", … }
+```
+
+- **Identity** is the verified token's uid, and nothing in the body. A missing or invalid token is
+  `401 unauthorised`.
+- **`slug`** must match the slug pattern in `app/lib/ids.js` (lowercase words joined by hyphens, at
+  most 128 characters). Otherwise the answer is `400`.
+- **Every answer** is JSON with `Cache-Control: no-store`. An error looks like
+  `{ "error": "<sentence a reader can see>", "code": "<code>" }`.
+
+### `status`: where the reader stands
+
+Request: `{ action: 'status', slug }`. No marker call, no limit charged.
+
+```jsonc
+{
+  "ok": true,
+  "mode": "story",              // or "reader": picks the tier table (§5)
+  "read": true,                 // the gate (§1)
+  "submitted": true,            // an all-time submission exists (quiz_submissions/{uid}/{slug})
+  "attempt": null,              // or { "stage": "hardball" | "main", "triesUsed": 0 | 1 }: an attempt in progress
+  "canBegin": false,            // an attempt is in progress, or one is available
+  "scores": { "allTime": false, "edition": null },   // what a new attempt would score (§5)
+  "edition": null               // or { id, opensAt, closesAt, attempted, points }: the open edition, and the reader's own score in it
+}
+```
+
+### `hardball`: one try at the comprehension check
+
+Request: `{ action: 'hardball', slug, answer }`. `answer` is a non-empty string of at most 6,000
+characters.
+
+- **The first call starts an attempt**, if one is available (§5). The server counts the tries; a
+  client never sends a try number.
+- **The second try is marked more gently.** The server decides that, not the client.
+
+| outcome | response |
 |---|---|
-| A | signed out: a sign-in call to action |
-| B | signed in, not read: locked |
-| C | read, no submission: "Begin Quiz" |
-| D | a submission exists: the result, and the review |
+| passed | `{ ok, passed: true, triesUsed: 1 \| 2, triesLeft: 0, stage: 'main' }` |
+| failed, one try left | `{ ok, passed: false, triesUsed: 1, triesLeft: 1, stage: 'hardball' }` |
+| failed twice: the attempt is over, saved, no points | `{ ok, passed: false, triesUsed: 2, triesLeft: 0, stage: 'failed', scored: { allTime, edition } }` |
 
-**"Read"** (`QuizCard.js:595-640`) is decided one of two ways:
+### `submit`: the main questions
 
-- **On the story page (`mode` unset):** `users/{uid}/readStories/{slug}` exists. That flag is set by
-  `creditFirstRead` (`app/lib/readCredit.js:37-41`) as soon as a signed-in reader opens the story
-  (`page-client.js:1168-1186`). There is no dwell or scroll condition.
-- **In the reading room (`mode="reader"`):** it seeds from `users/{uid}/readerProgress/{slug}.fraction`
-  at 99% or more (`QuizCard.js:613-615`), then follows the live `readPercent` prop (`:637-640`).
-  This branch renders only for a `reader`-mode quiz, and `generate-quiz` makes those only for
-  collection stories, which `quizAllowed` suppresses. In practice the branch is dormant.
+Request: `{ action: 'submit', slug, mcqAnswers, essayAnswers }`.
 
-**What the gate should read instead of `readerProgress`.** `readerProgress` sits under the
-world-readable `users/{uid}` and is due to go. **The app should not port the reading-room branch at
-all.** For every quiz the gate is the read ledger,
-**`storyReads/{slug}/{uid}`**. `/api/hit` claims it (`functions/api/hit.js:282`) only after the
-engagement thresholds: 12 seconds in the foreground or 25% scrolled on the story page
-(`page-client.js:1101-1150`), and the first relocate in the reader (`page-reader.js:567`). It is the
-same signal the read count uses, and the app already fires `/api/hit`. The quiz endpoint (§8) checks
-it server-side. The website's story-page gate moves from `readStories` to the same ledger in that
-round, so both clients ask one question.
+- `mcqAnswers` has one option index per question, in order, each a whole number inside that
+  question's options.
+- `essayAnswers` has one string per essay, at least 30 characters after trimming and at most 6,000.
+- It is allowed only after a passed hardball (`stage: 'main'`).
 
-`reading_position/{uid}/stories/{slug}` (Continue Reading) is **not** a "has read" signal. It is
-removed at the end-of-story marker, so a missing record means either "finished" or "never started"
-(`app/lib/continueReading/useStoryPosition.js`).
+```jsonc
+{
+  "ok": true,
+  "result": {
+    "tier": "gold",             // "platinum" | "gold" | "silver" | "bronze" | null
+    "label": "Gold",
+    "pointsAwarded": 45,        // what this attempt is worth by the tier table
+    "mcqScore": 9, "essayScore": 2, "totalPercent": 91.67,
+    "attemptIndex": 1,          // the hardball try it passed on
+    "evaluator": "claude-sonnet-4-6", "fallback": false, "fallbackReason": null,
+    "essayEvals": [ { "score": 1, "reasoning": "…", "strengths": "…", "gaps": "…" } ]
+  },
+  "scored": { "allTime": true, "allTimePoints": 45, "edition": null, "editionPoints": 0 }
+}
+```
 
-## 2. Where a quiz comes from, and the reader's path
+`result` carries everything the result animation draws. `scored` says where the points went (§5).
 
-**Source: `cms_quizzes/{slug}`**, rule at `database.rules.json:87-90`.
+### `review`: the reader's own finished attempt
 
-- It is generated by `POST /api/generate-quiz` (founders only, `functions/api/generate-quiz.js:4,
-  228-234`). That endpoint returns the quiz and writes nothing.
-- An editor saves it and approves it in `/admin/quizzes` (`app/admin/quizzes/page.js:368-412`).
-  Approval sets `approvedAt` / `approvedBy` and `cms_stories/{slug}/quizMeta`
-  (`app/lib/quizApproval.js:12-20`).
-- **Shape:** `hardball {question, keywords[], minMatches, helperText}`, `mcqs[] {question, options[4],
-  correctAnswer, explanation}`, `essays[] {question, keywordPool[], requiredMatches}`,
-  `mode: 'story'|'reader'`, `maxPoints`, `generatedAt`, `model`, `approvedAt`, `approvedBy`.
-- **Counts:** 10 multiple-choice questions and 2 essays in story mode; 15 and 3 in reader mode
-  (`generate-quiz.js:134-135`).
+Request: `{ action: 'review', slug }`. It answers only for the reader's own **finished** attempt.
 
-**The path, screen by screen** (`view` state, `QuizCard.js:544`):
+| finished how | response |
+|---|---|
+| hardball passed | `{ ok, hardballPassed: true, mcqs: [ { chosen, correct } ] }`, one per question, by index |
+| hardball failed twice | `{ ok, hardballPassed: false, hardball: { question, keywords } }` |
 
-1. **card**: states A–D. "N readers have taken this" appears once `quizMeta.attemptCount >= 5`
-   (`:582`).
-2. **guidelines**: `QuizGuidelinesModal`, which shows the tier table for the mode
-   (`QuizGuidelinesModal.js:5-8`). Cancel or a backdrop tap returns to the card; Begin goes to the
-   hardball (`QuizCard.js:794-796`).
-3. **hardball**: one comprehension question, two tries in the sitting (`QuizHardball.js:8, 50-71`).
-   Each try goes to `/api/evaluate-quiz` (§4). The second try uses the softer prompt.
-   - **Pass:** go to main, with `attemptIndex` 1 or 2 (`QuizCard.js:797-800`).
-   - **Two fails:** the failed panel, then the fail record (§3), then back to the card in state D
-     (`QuizHardball.js:61-66`; `QuizCard.js:802-813`).
-4. **main**: every multiple-choice question answered, and every essay at least 30 characters
-   (`QuizMain.js:6, 20-53`).
-5. **scoring** (`QuizCard.js:872-884`):
-   - Essays go to `/api/evaluate-quiz` and score 0 or 1 each.
-   - Multiple choice scores 1 per correct answer.
-   - `totalPercent = (mcqScore + essayScore) / (mcqs + essays) × 100`.
-   - The tier comes from `determineTier` (`app/lib/quizScoring.js:44-56`):
+The review answers `409` while an attempt is in progress (`in_progress`), and while an edition is
+open and the reader still holds an edition attempt at this quiz (`edition_pending`).
 
-     | tier | at least | story points | reader points |
-     |---|---|---|---|
-     | Platinum | 100% | 50 | 100 |
-     | Gold | 90% | 45 | 90 |
-     | Silver | 80% | 40 | 80 |
-     | Bronze | 60% | 25 | 70 |
-     | none | below 60% | 0 | 0 |
+### Errors
 
-   - If the evaluator fails, the essays fall back to keyword matching (`quizScoring.js:34-42`) and
-     the submission records `fallback: true`.
-6. **error**: the write failed. Retry keeps the unsaved result in memory (`QuizCard.js:922-945,
-   1045-1079`).
-7. **animation**: `QuizResultAnimation` (dial, tier, points; `QuizResultAnimation.js:180-187`). Mute
-   is kept in `localStorage` under `calvary_quiz_sound_muted`.
-8. **card, state D**: the tier or "Quiz Closed", and the review of wrong answers
-   (`QuizCard.js:60-186`). Badge toasts follow (`:947-955`).
-
-## 3. Every write a quiz makes (today, on the website)
-
-All of these are one root `update` from the client unless marked otherwise.
-
-| path | shape | written by | rule |
+| status | code | meaning | the app does |
 |---|---|---|---|
-| `quiz_submissions/{uid}/{slug}` (pass) | `{hardballPassed: true, attemptIndex: 1\|2, mcqAnswers: int[], essayAnswers: string[], mcqScore, essayScore, totalPercent, tier: 'platinum'\|'gold'\|'silver'\|'bronze'\|null, pointsAwarded: int, evaluator, fallback, fallbackReason, essayEvals, submittedAt: ms}` | `QuizCard.js:748-764` | `database.rules.json:95-101` |
-| `quiz_submissions/{uid}/{slug}` (hardball failed twice) | `{hardballPassed: false, attemptIndex: 2, tier: null, pointsAwarded: 0, evaluator, fallback, fallbackReason, hardballReasoning, hardballConfidence, submittedAt}` | `QuizCard.js:717-732` | same |
-| `userStoryTiers/{uid}/{slug}` | `{tier, scorePct, completedAt: ms}` | `QuizCard.js:764-768` | `:102-107` |
-| `points/{uid}/total` (only if points > 0) | `increment(pointsAwarded)` | `QuizCard.js:772` | `:847-856` |
-| `points/{uid}/history/{pushId}` (same) | `{type: 'quiz', amount, description, slug, createdAt: ms}` | `QuizCard.js:773-781` | same |
-| `quizAttemptCounted/{uid}/{slug}` | `true`, once per reader per story | server: `POST /api/record-attempt` (`functions/api/record-attempt.js:167-176`) | `:108-111`, clients none |
-| `cms_stories/{slug}/quizMeta/attemptCount` | `+1`, with the line above | server, same call | |
-| `userBadges/{uid}/{badgeId}` | `{earnedAt, milestone}` | `checkAndAwardBadges` after the write (`app/lib/badgeEngine.js:181, 198`) | `:122-128` |
-| `users/{uid}/readerScore`, `users/{uid}/scoreUpdatedAt` | int, ms | same (`badgeEngine.js:187-188`; formula `app/lib/badges.js:110-142`) | `:296-301` |
-| `leaderboard/{uid}` | `{readerScore, scoreUpdatedAt, displayName, avatarUrl, username, joinDate, leaderboardVisible}` | same (`badgeEngine.js:190-196`) | `:136-141` |
+| 400 | `bad_request` | a missing action, a bad slug, an empty answer, or answers that don't fit the quiz | fix the request; show `error` |
+| 401 | `unauthorised` | no token, or one that didn't verify | sign the reader in |
+| 403 | `unread` | no read-ledger entry (§1) | the locked state |
+| 404 | `not_found` | no quiz for this story (§1) | show no quiz |
+| 409 | `no_attempt` | no attempt available (§5) | the done state |
+| 409 | `wrong_stage` | `submit` before the hardball is passed, or `hardball` after it | reload `status` |
+| 409 | `busy` | another call of the reader's is being saved | retry in a moment |
+| 409 | `stale` | the attempt changed while it was being marked | reload `status` |
+| 409 | `in_progress`, `edition_pending`, `not_finished` | review not available (above) | no review |
+| 429 | `rate_limited` | a marker cap was reached; `Retry-After` is set | wait, then retry |
+| 503 | `marker_unavailable` | an edition is open and the marker failed. **Nothing was written and the try wasn't used.** | say so; the reader tries again |
+| 503 | `limiter_unavailable` | the limiter couldn't count; the endpoint fails closed | retry later |
+| 502 | `unavailable` | the database couldn't be read or written | retry |
 
-The seasonal board node `leaderboards/{boardId}` is never written by a quiz. It is `.write: false`
-(`:142-180`) and filled by `scripts/leaderboard-snapshot.mjs`.
+### Limits and cost
 
-## 4. The endpoints a client calls
+- `hardball` and `submit` each charge the marker's caps before marking (`functions/api/_quizMarker.js`):
+  - 12 a minute and 200 a day per reader;
+  - site-wide, 1,000 a day, or **2,000 a day while an edition is open** (ruling, 28 Nov).
+- `status` and `review` charge nothing.
+- Each marker call is one Claude call (`claude-sonnet-4-6`, `max_tokens` 1,024) carrying the whole
+  story. That is roughly $0.015–0.02 a call. A quiz makes up to three: two hardball tries and the
+  essays.
 
-| endpoint | auth | request | response | limits | cost |
-|---|---|---|---|---|---|
-| `POST /api/evaluate-quiz` (`functions/api/evaluate-quiz.js`) | `Authorization: Bearer <Firebase ID token>` (`:78-90, 183-188`) | `{slug, type: 'hardball', attemptIndex, hardball: {question, keywords}, answer}` or `{slug, type: 'essays', attemptIndex, essays: [{question, keywordPool}], answers[]}` | `{hardball: {passed, confidence, reasoning}, evaluatedBy}` or `{essays: [{score: 0\|1, reasoning, strengths, gaps}], evaluatedBy}`. 404 for a story that isn't live. `{error, fallback: true}` on 500. | 12 a minute and 200 a day per uid, 1,000 a day across the site (`:51-55`). 429 with `Retry-After` when over; 503 `limiter_unavailable` fails closed (`_ratelimit.js:194-286`). | One Claude call with the whole story and the answer (`max_tokens 1024`, `:267-273`). About $0.015–0.02 a call by the file's estimate (`:40-44`). Up to **three calls per quiz**: two hardball tries and one essays call. |
-| `POST /api/record-attempt` (`functions/api/record-attempt.js`) | Bearer ID token (`:11-23, 86-91`) | `{slug}` | `{ok: true, counted: bool}`; 404 for a quiz that isn't approved or a story that is missing or retired (`:148-164`) | none; idempotent per reader per story (`:125-138`) | no model call |
-| `POST /api/hit` | ID token or `readerId` | `?slug=` | read count | per IP (`hit.js:84-88`) | none; the read ledger the gate reads (§1) |
+## 4. The reader's path, screen by screen
 
-Founders only: `POST /api/generate-quiz`, `GET /api/admin/submissions-by-slug`,
-`POST /api/admin/reset-attempt`.
+| screen | the app | the endpoint |
+|---|---|---|
+| card | A: signed out, so a sign-in call to action. B: `read` false, so locked. C: `canBegin`, so "Begin Quiz". D: done, so the result and the review. "N readers have taken this" from `cms_stories/{slug}/quizMeta/attemptCount` once it is 5 or more. | `status`; `quiz_submissions/{uid}/{slug}` read directly for the result |
+| guidelines | the tier table for the quiz's `mode` (§5) | `status`, to pick up a try already used |
+| hardball | the question and `helperText`, two tries | `hardball` per try |
+| main | every question answered, every essay at least 30 characters | none |
+| scoring | "Scoring your answers…" | `submit` |
+| error | `submit` failed with 5xx or a network error; Retry sends the same answers again (safe: nothing was written) | `submit` |
+| animation | dial, tier, points, from `result` | none |
+| card, D | the result and "Where you slipped" | `review` |
 
-## 5. Retakes
+## 5. The attempt rules
 
-**One attempt per reader per story.** The card says so (`QuizCard.js:344, 483`) and shows state D once a
-submission exists. A hardball allows two tries within that one attempt.
+**One attempt per story** (all-time):
 
-A founder can reset a reader with `POST /api/admin/reset-attempt` (`functions/api/admin/reset-attempt.js:126-190`,
-bulk loop in `app/lib/quizResetLoop.js`). The reset clears `quiz_submissions`, `quizAttemptCounted`
-and `userStoryTiers` for that story, takes one off `attemptCount`, and logs to `quizResetLog`. **The
-next attempt scores again.** The reset does not remove the earlier attempt's points. For the edition
-this is a ruling (§8).
+- It scores all-time points by the tier table. An attempt is the hardball (two tries), then the
+  main questions. Two failed tries end it with no points.
+- The tier comes from `totalPercent = (correct multiple choice + passed essays) / (questions + essays) × 100`:
 
-## 6. What the app must match for its points to certify
+  | tier | at least | story points | reader points |
+  |---|---|---|---|
+  | Platinum | 100% | 50 | 100 |
+  | Gold | 90% | 45 | 90 |
+  | Silver | 80% | 40 | 80 |
+  | Bronze | 60% | 25 | 70 |
+  | none | below 60% | 0 | 0 |
 
-`scripts/leaderboard-audit.mjs` rebuilds each reader's in-window points from evidence and certifies only
-on an exact match, with zero tolerance (`:210, 219, 256, 272`). For quiz points:
+**While an edition is open** (an edition window, `app/lib/quizEditions.js`; rulings, 28 Nov):
 
-- `quiz_submissions/{uid}/{slug}.pointsAwarded` must be a **number**, and `submittedAt` a **number in
-  ms** inside the board's window (`:171-174`).
-- The change in `points/{uid}/total` must equal the sum of those, plus the comment, read and exercise
-  terms (`:162-210`). So the submission and the increment land together, in one update, never one
-  without the other.
-- The history entry's `type` is exactly `'quiz'`. Any type outside `quiz, read, comment, exercise,
-  init` is "unclassified" and fails certification (`:86, 199-202`).
-- `pointsAwarded` and the tier come from the same `TIER_REWARDS` table (§2, step 5), with the same
-  thresholds, `>=`, and the same `totalPercent` formula. A different rounding is a different score.
+- Everyone gets **one edition attempt at each approved quiz**, including quizzes they took before.
+- A reader's first-ever attempt at a quiz scores both all-time and the edition.
+- An attempt at a quiz the reader had already taken scores **for the edition only**, so all-time
+  points are never paid twice.
+- The marker never falls back to keyword matching. If it fails, `503 marker_unavailable`: nothing
+  is written, and the try (or the submission) isn't used.
+- The review of a quiz waits until the reader has used their edition attempt at it.
 
-For the Winter edition the audit changes (§8): the server writes the score, so the app matches by
-calling the endpoint, not by writing the same bytes.
+**Founder resets** (`/admin/quiz-resets`, `POST /api/admin/reset-attempt`). Every reset names a
+fault, `ours` or `other`, and is logged in `quizResetLog` with who, when and the edition.
+
+- A reset clears the all-time attempt; the retake scores all-time again, as it always has.
+- During an edition, after an **our-fault** reset, the retake **replaces** the broken attempt's
+  edition score.
+- After **any other** reset, a reader who had already used their edition attempt at that quiz gets
+  no second edition score.
+
+Outside an edition, if the marker fails, answers are marked by keyword matching and the submission
+records `fallback: true`, as before.
+
+## 6. What a quiz writes
+
+The endpoint writes all of this with the service account, in **one update** per finished attempt.
+No client writes any of these nodes.
+
+| path | shape | when |
+|---|---|---|
+| `quiz_submissions/{uid}/{slug}` (passed) | `{hardballPassed: true, attemptIndex, mcqAnswers, essayAnswers, mcqScore, essayScore, totalPercent, tier, pointsAwarded, evaluator, fallback, fallbackReason, essayEvals, submittedAt}` | all-time attempt |
+| `quiz_submissions/{uid}/{slug}` (failed hardball) | `{hardballPassed: false, attemptIndex: 2, tier: null, pointsAwarded: 0, evaluator, fallback, fallbackReason, hardballReasoning, hardballConfidence, submittedAt}` | all-time attempt |
+| `userStoryTiers/{uid}/{slug}` | `{tier, scorePct, completedAt}` | all-time, passed |
+| `points/{uid}/total` | `+ pointsAwarded` (server increment) | all-time, points > 0 |
+| `points/{uid}/history/{pushId}` | `{type: 'quiz', amount, description, slug, createdAt}` | same |
+| `quizAttemptCounted/{uid}/{slug}`, `cms_stories/{slug}/quizMeta/attemptCount` | `true`, `+1` | a reader's first finished attempt at the quiz |
+| `quiz_attempts/{uid}/{slug}` | `{key, startedAt, tries, stage, passedOnTry, hardball, …, finishedAt, scored}` | every hardball try and the finish; the reader can read their own |
+| `editions/{id}/attempts/{uid}/{slug}` | `{key, at, points, tier, totalPercent, hardballPassed, replaces}` | edition attempt |
+| `editions/{id}/scores/{uid}` | `{points, reachedAt, rankKey, attemptKey}` | edition attempt that changes the reader's edition total |
+
+- Every time is in ms on the server clock.
+- The shapes of the first five rows are the ones the quiz card wrote before QUIZ-1, so the badge
+  engine and `scripts/leaderboard-audit.mjs` read them unchanged.
+- After a finished attempt the website runs `checkAndAwardBadges` (`app/lib/badgeEngine.js`) as
+  before; the app may do the same.
+
+**The edition score.** `rankKey = points × 10¹⁰ + (10¹⁰ − 1 − (reachedAt − opensAt))`, so one sort gives
+the board's order:
+
+- more points first;
+- then whoever reached the score first;
+- two readers on the same points at the same millisecond go by `attemptKey`. It is a push id minted
+  when the attempt began, so the earlier attempt wins. There is never a draw
+  (`compareStanding`, `app/lib/quizEditions.js`).
+
+A reader reads their own score. The board (QUIZ-2) shows only readers who can win.
 
 ## 7. What the app shows about the Winter 2026 Edition
 
 As Ikenna ruled. **No mention of cash prizes, amounts or money anywhere in the app.** Prizes appear
 only in the website's terms.
 
-- **How it works.** A two-week edition of the Seasonal Reading Program, scored on **quiz points only**.
-- **Who can win.** Gold and Platinum members on a **monthly or annual** plan when the edition closes.
-  Day and week passes don't count.
-- **The dates.** The opening and closing times, from the one place the website sets them (§8). Ikenna
-  announces the date after walking the app's quizzes.
-- **How it's scored.** Each quiz's points, by the tier table, for quizzes taken between the opening and
-  the close.
+- **How it works.** A two-week edition of the Seasonal Reading Program, scored on **quiz points
+  only**.
+- **Who can win.** Gold and Platinum members on a **monthly or annual** plan when the edition
+  closes. Day and week passes don't count.
+- **The dates.** The opening and closing times, from `status.edition` (`opensAt`, `closesAt`).
+  Ikenna announces the date after walking the app's quizzes.
+- **How it's scored.** Each quiz's points, by the tier table, for quizzes taken between the opening
+  and the close. Everyone gets one edition attempt per quiz, including quizzes taken before.
 - **How ties are settled.** Whoever reached the score first ranks higher. There is never a draw.
+- **Your score.** `status.edition.points`.
 - **The notice**, on the edition's screen, in full:
   - iOS: "Apple is not a sponsor of this edition and is not involved with it in any way."
   - Android: "Google is not a sponsor of this edition and is not involved with it in any way."
@@ -187,10 +272,24 @@ only in the website's terms.
 The words here are the substance, not final copy. The house style (rule 13) and Ikenna's ruling set
 the copy.
 
-## 8. What changes before the edition opens
+## 8. Going live (the go round)
 
-The quiz write path moves to a server endpoint. The Function scores the attempt, writes the
-submission, and writes the points. The app calls it from its first release. The edition's board reads
-a server-written, per-edition record ordered by score, so it needs no capture at the opening.
+These steps run in this order, because each one depends on the one before:
 
-The rounds and the shapes are in QUIZ-0's report.
+1. **The site with `/api/quiz` and the new card.** A card loaded before this keeps working as it
+   did until step 2.
+2. **The rules.**
+   - `quiz_submissions` and `userStoryTiers` take no client write;
+   - `cms_quizzes` refuses an answer field;
+   - `cms_quiz_answers`, `quiz_attempts`, `quiz_locks` and `editions` arrive;
+   - `storyReads` takes no client write.
+
+   After this, a card cached from before step 1 can no longer save. Its save is refused whole, it
+   shows its Retry screen, and nothing lands. A reload loads the new card, and the reader can take
+   the quiz.
+3. **`scripts/quizzes/split-answers.mjs --apply`**, after its dry run, through the guard. Until it
+   runs, the endpoint reads the answer key from the old public record, so no quiz is unmarkable at
+   any moment.
+
+`/api/evaluate-quiz` and `/api/record-attempt` stay only for cards cached before step 1, and retire
+after step 2.
