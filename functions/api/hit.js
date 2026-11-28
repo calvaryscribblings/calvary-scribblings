@@ -238,6 +238,25 @@ async function handle(context) {
   const auth = { Authorization: `Bearer ${accessToken}` };
   const hitsPath = `${fbDb}/stories/${encodeURIComponent(slug)}/hits.json`;
 
+  // ── HIT-1: ONLY A STORY THAT EXISTS ─────────────────────────────────────────
+  // On 28 Nov 2026 an app test harness sent ~10 POSTs for `cr-open`, a slug no story has, and this
+  // endpoint wrote a ledger entry, a count and a day bucket for it (the weekly ranking reads those
+  // buckets without checking the index). Now a slug counts only while it has an entry in
+  // cms_stories_index: ONE keyed, shallow read, before anything is written or counted, telemetry
+  // included. The index entry is written in the same update that publishes a story and removed when
+  // it is unpublished (app/lib/storyIndex.js, rule 3), so a story counts from its first minute live,
+  // with no deploy in between. A read that fails counts nothing.
+  let listed;
+  try {
+    const r = await fetch(`${fbDb}/cms_stories_index/${encodeURIComponent(slug)}.json?shallow=true`, { headers: auth });
+    if (!r.ok) throw new Error(`index read ${r.status}`);
+    listed = (await r.json()) !== null;
+  } catch (e) {
+    console.error('[hit] index check failed:', e.message);
+    return json({ error: 'Could not check that story just now.', count: null, counted: false }, 503);
+  }
+  if (!listed) return json({ error: 'No such story.', count: null, counted: false }, 404);
+
   // Fire-and-forget, never awaited: a counter must not delay a read count.
   if (context.waitUntil) {
     context.waitUntil(recordClient({ dbUrl: fbDb, token: accessToken, surface: 'hit', tele: telemetry }));
