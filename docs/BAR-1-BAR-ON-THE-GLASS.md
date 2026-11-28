@@ -149,12 +149,55 @@ Founders only, checked before its code loads. The ancestor walk runs every 250ms
 - It **freezes** into sessionStorage, still on screen on later pages, when:
   - `OFF-GLASS`: the painted bar's top is below the top of the glass;
   - `FOLLOWING`: the guard is translating the bar;
-  - `SHORT VIEW`: the viewport is short of `innerHeight` at scale 1 with no field focused;
+  - `SHORT VIEW`: the viewport is short of `innerHeight` at scale 1 with no field focused (and,
+    since BAR-1.1, the page itself focused);
   - `ANCESTOR`: a containing block appears.
 
   `?debug=bar-reset` clears a frozen record.
 
 One screenshot of a frozen panel names the trigger, the event before it, and the numbers.
+
+### BAR-1.1: the recorder's false alarm (28 Nov 2026)
+
+Ikenna's panel froze twice on `/stories/spotlight-rosemary-okafor…` with **SHORT VIEW**, at 18:05:13
+and 18:38:34, while he tapped Safari's address bar to copy the link. Safari's own keyboard shrank the
+visual viewport: 714 → 443, and 666 → 395.3 with the app banner showing. No field on the page had
+focus. The bar was on the glass throughout, shown at barScr 0.0 up to the freeze. That is Safari's own
+interface, not the fault.
+
+- **Every reading now records whether the page itself has focus** (`document.hasFocus()`): the live
+  line says `page focused` / `page AWAY`, and the frozen table has a `p` column (`P` or `-`) beside
+  `f` (a field focused). Window `focus` and `blur` are logged in the event line.
+- **SHORT VIEW freezes only when the page has focus**: no field focused, the page focused, the view
+  short, held 600ms. While Safari's address bar or other browser interface holds the keyboard, the
+  page doesn't have focus, so nothing freezes. If the view is still short once the page has focus
+  back, the 600ms starts then and it freezes. OFF-GLASS, FOLLOWING and ANCESTOR ignore focus: a bar
+  in the wrong place is the fault whoever holds the keyboard.
+- The trigger and the hold moved to `app/lib/barFreeze.js` (pure, no imports), so the CI test
+  replays readings through the same two functions the recorder runs.
+- **The panel fits a phone.** It ran off the right edge at 390: the columns from `sh` and the event
+  line were cut off. It is now never wider than the glass less 8px a side, the table rows are 64
+  characters at 9px (state cut to 3 letters), and every other line wraps, the event line above all.
+  One screenshot carries every column.
+
+⚠ **Unproven on iOS: whether `document.hasFocus()` is false while Safari's address bar is being
+edited.** It is the expected behaviour (the browser's own interface holds focus, and the window gets
+`blur`), but no engine this repo runs can show it. The new `p` column and the `blur` in the event line
+will show it on his phone. If a frozen SHORT VIEW record ever shows `P` during an address-bar edit, the
+premise is wrong and the gate needs another signal.
+
+Tests, each run against the old code first:
+
+- `tests/ci/bar-1.test.mjs`, BAR-1.1. The two replays of Ikenna's readings must not freeze. A short
+  view still there after the address bar is dismissed must freeze 600ms after focus returns. These
+  three failed against the old logic, extracted unchanged into `barFreeze.js`. A short view that
+  outlives a page field's keyboard must freeze 600ms after the field lets go; the old logic already
+  got this right, so it stays as a guard rather than a red-first test. The readings are rebuilt from
+  the two records' figures. Those records had no focus column, so `page: false` during the edit is
+  the hypothesis above, not a measurement.
+- `tests/storybar/bar-1.spec.mjs`, "a frozen record fits at 390 wide". A seeded worst-case record
+  must fit: no overflow, every table row measured in the panel's own font, and the last event on
+  screen. Against the old panel it failed with 847px of content in a 358px box.
 
 ## Still open
 

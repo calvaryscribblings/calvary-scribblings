@@ -324,6 +324,40 @@ test('the founder readout: ?debug=bar stays on across navigation, keeps the read
   await expect(page.locator('[data-bar-readout]')).toContainText('FROZEN');
 });
 
+// BAR-1.1: on Ikenna's phone the frozen panel ran off the right edge; the last columns (from sh) and the
+// event line were cut off. At 390 wide (this profile is an iPhone 13) one screenshot must carry it all.
+test('BAR-1.1 · a frozen record fits at 390 wide: every column of every row, and the event line wraps', async ({ page, context }) => {
+  // The widest record a phone gives: long path, 6-digit scrollY, negative offsets, eight events.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('bar11_seeded')) return;
+    sessionStorage.setItem('bar11_seeded', '1');
+    const rows = Array.from({ length: 15 }, (_, i) => [-4000 + i * 285, 123456, 714, -240.5, 395.3, 1.75, -123.4, 'hidden', -240, 1844, 1714, 'F', 'P']);
+    const events = ['blur', 'vv.resize', 'focusout', 'visibilitychange', 'pageshow', 'orientationchange', 'focus', 'popstate'].map((e, i) => [-3999 + i * 400, e]);
+    sessionStorage.setItem('cs_debug_bar_frozen', JSON.stringify({ at: Date.now(), trigger: 'SHORT VIEW', path: '/stories/spotlight-rosemary-okafor-and-the-very-long-slug-of-a-story', build: 'abcdef12', samples: rows, events, anc: null }));
+  });
+  await open(page, context, '/public-library', { uid: FOUNDER_A });
+  const box = page.locator('[data-bar-readout]');
+  await expect(box).toContainText('FROZEN', { timeout: 180000 });
+  const m = await box.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const inner = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const lines = el.textContent.split('\n');
+    const rows = lines.filter((l) => /^\s*-?\d+\s/.test(l) || /\bms\b.*\bsh\b/.test(l));
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, vw: window.innerWidth, scrollW: el.scrollWidth, clientW: el.clientWidth, inner,
+      rows: rows.map((l) => [l, ctx.measureText(l).width]), text: el.textContent };
+  });
+  expect(m.left).toBeGreaterThanOrEqual(0);
+  expect(m.right).toBeLessThanOrEqual(m.vw);
+  expect(m.scrollW).toBeLessThanOrEqual(m.clientW);
+  expect(m.rows.length).toBe(16);                                   // the header and 15 readings
+  for (const [l, w] of m.rows) expect(w, `"${l}" is ${w.toFixed(1)}px in ${m.inner.toFixed(1)}px`).toBeLessThanOrEqual(m.inner);
+  expect(m.text).toContain('popstate@');                            // the last event made it onto the screen
+  expect(m.text).toMatch(/\bp\s*$/m);                              // the page-focus column is there
+});
+
 test('a reader who is not a founder never gets the readout, flag or not', async ({ page, context }) => {
   await open(page, context, '/public-library?debug=bar', { uid: R });
   await page.locator('[data-continue-reading] .cr-card').first().waitFor({ timeout: 120000 });   // signed in, settled

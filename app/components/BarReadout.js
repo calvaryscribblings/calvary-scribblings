@@ -18,12 +18,15 @@
 //       OFF-GLASS   the painted, shown bar's top is BELOW the top of the glass (on-screen top > 1)
 //       FOLLOWING   the guard is translating the bar to follow the glass (an offset at scale 1)
 //       SHORT VIEW  the visual viewport is shorter than innerHeight at scale 1 with no field focused
-//                   (the iOS 26 signature: the keyboard has gone, the viewport hasn't come back)
+//                   AND the page itself focused (the iOS 26 signature: the keyboard has gone, the
+//                   viewport hasn't come back). BAR-1.1: Safari's address bar brings its own keyboard
+//                   and takes focus from the page; that is not the fault (app/lib/barFreeze.js).
 //     One screenshot then shows the readings around the moment, and the event that preceded it.
 //
 // Lines, live:
 //   build     this page's build, and the build /build.json says is live (STALE if older)
-//   scrollY   window.scrollY, innerHeight, and whether a field has focus
+//   scrollY   window.scrollY, innerHeight, whether a field has focus, and whether the PAGE has
+//             (document.hasFocus(); BAR-1.1)
 //   vv        visualViewport offsetTop, height, scale
 //   bar       top in the layout viewport and ON SCREEN, its data-state, and the translate applied
 //   views     agree / APART (zoomed: hidden) / SHIFTED (followed)
@@ -35,19 +38,15 @@
 
 import { containingBlockAncestor, viewportsAgree, isZoomed } from '../lib/storyBar';
 import { BUILD_COMMIT, readLiveBuild, isStaleBuild } from '../lib/buildId';
+import { freezeTrigger, holdTrigger } from '../lib/barFreeze';
 
 const fx = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : '—');
 export const LOG_MS = 4000;
-/**
- * How long a trigger must hold before the record freezes. A CHOSEN number: longer than a rubber band
- * or a keyboard's close (both well under half a second), far shorter than a reader looking at a bar in
- * the wrong place. ANCESTOR freezes at once: a containing block is never a transient.
- */
-export const TRIGGER_HOLD_MS = 600;
 /** The containing-block walk reads every ancestor's style; once every this many ms is plenty. */
 const ANCESTOR_EVERY_MS = 250;
 export const FROZEN_KEY = 'cs_debug_bar_frozen';
-const EVENTS = ['pageshow', 'pagehide', 'focusin', 'focusout', 'orientationchange', 'visibilitychange', 'popstate', 'resize'];
+// BAR-1.1: window focus and blur too: the page losing focus to the browser's own interface.
+const EVENTS = ['pageshow', 'pagehide', 'focusin', 'focusout', 'focus', 'blur', 'orientationchange', 'visibilitychange', 'popstate', 'resize'];
 
 // One log per document, shared by every readout mounted in it (a client-side navigation mounts a
 // new Navbar, and with it a new readout; the record carries on).
@@ -57,15 +56,6 @@ function shared() {
 }
 
 const isField = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-
-/** What is wrong in one sample, or null. Pure; exported for the CI test. */
-export function freezeTrigger(x) {
-  // Below the top only: a story bar mid-slide is legitimately between −height and 0.
-  if (x.painted && x.state === 'shown' && x.screenTop > 1) return 'OFF-GLASS';
-  if (x.shift) return 'FOLLOWING';
-  if (!x.zoomed && !x.field && Number.isFinite(x.vvH) && x.vvH < x.innerH - 2) return 'SHORT VIEW';
-  return null;
-}
 
 function readFrozen() {
   try { return JSON.parse(sessionStorage.getItem(FROZEN_KEY) || 'null'); } catch { return null; }
@@ -81,9 +71,12 @@ export function mountBarReadout(bar, { live: liveMode = true } = {}) {
   box.setAttribute('aria-hidden', 'true');
   Object.assign(box.style, {
     position: 'fixed', left: '0px', top: '0px', zIndex: '2147483000', transformOrigin: '0 0',
-    margin: '0', padding: '8px 10px', maxWidth: '360px', boxSizing: 'border-box',
+    // BAR-1.1: it ran off the right edge of a phone (the columns from sh, and the event line). Now it is
+    // never wider than the glass less 8px a side (the box is scaled 1/zoom, so 100vw is the glass), the
+    // table rows are cut to fit 390 at 9px, and every other line WRAPS (the event line above all).
+    margin: '0', padding: '6px 7px', width: 'max-content', maxWidth: 'min(374px, calc(100vw - 16px))', boxSizing: 'border-box',
     background: 'rgba(0,0,0,0.88)', color: '#e8e0d4', border: '1px solid #c9a84c', borderRadius: '8px',
-    font: '10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace', whiteSpace: 'pre', pointerEvents: 'none',
+    font: '9px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', pointerEvents: 'none',
     display: liveMode ? 'block' : 'none',
   });
   box.setAttribute('data-mode', liveMode ? 'live' : 'record');
@@ -127,13 +120,14 @@ export function mountBarReadout(bar, { live: liveMode = true } = {}) {
     const state = bar.getAttribute('data-state') || '?';
     const painted = getComputedStyle(bar).visibility !== 'hidden';
     const field = isField(document.activeElement);
+    const page = document.hasFocus();
     if (now - ancAt >= ANCESTOR_EVERY_MS) { anc = containingBlockAncestor(bar, (el) => getComputedStyle(el)); ancAt = now; }
     const tab = document.querySelector('.cs-tabbar');
     const tr = tab ? tab.getBoundingClientRect() : null;
     const glassH = vv ? vv.height * scale : window.innerHeight;
     const sample = {
       t: now, y: window.scrollY, innerH: window.innerHeight, vvTop, vvH: vv ? vv.height : NaN, scale,
-      barTop: r.top, screenTop, state, shift, painted, zoomed, field,
+      barTop: r.top, screenTop, state, shift, painted, zoomed, field, page,
       tabScreen: tr ? (tr.bottom - vvTop) * scale : NaN, glassH, anc: anc ? `${anc.tag} → ${anc.reason}` : null,
     };
     log.samples.push(sample);
@@ -141,14 +135,15 @@ export function mountBarReadout(bar, { live: liveMode = true } = {}) {
 
     let frozen = readFrozen();
     const seen = sample.anc ? 'ANCESTOR' : freezeTrigger(sample);
-    if (!seen) { held = null; quiet = false; }
-    else if (!held || held.trigger !== seen) held = { trigger: seen, since: now };
-    const trigger = held && (held.trigger === 'ANCESTOR' || now - held.since >= TRIGGER_HOLD_MS) ? held.trigger : null;
+    if (!seen) quiet = false;
+    const step = holdTrigger(held, seen, now);
+    held = step.held;
+    const trigger = step.trigger;
     if (trigger && !frozen && !quiet) {
       frozen = {
         at: now, trigger, path: window.location.pathname, build: BUILD_COMMIT,
         samples: log.samples.filter((_, i, a) => i % Math.max(1, Math.ceil(a.length / 14)) === 0 || i === a.length - 1)
-          .map((x) => [x.t - now, x.y, x.innerH, x.vvTop, x.vvH, x.scale, x.screenTop, x.state, x.shift, x.tabScreen, x.glassH, x.field ? 'F' : '-']),
+          .map((x) => [x.t - now, x.y, x.innerH, x.vvTop, x.vvH, x.scale, x.screenTop, x.state, x.shift, x.tabScreen, x.glassH, x.field ? 'F' : '-', x.page ? 'P' : '-']),
         events: log.events.map((e) => [e.t - now, e.ev]),
         anc: sample.anc,
       };
@@ -159,7 +154,7 @@ export function mountBarReadout(bar, { live: liveMode = true } = {}) {
     const lines = [
       `build    ${BUILD_COMMIT}${stale}`,
       `live     ${live || '…'}`,
-      `scrollY  ${fx(window.scrollY)}   innerH ${window.innerHeight}   field ${field ? 'FOCUSED' : 'none'}`,
+      `scrollY  ${fx(window.scrollY)}  innerH ${window.innerHeight}  field ${field ? 'FOCUSED' : 'none'}  page ${page ? 'focused' : 'AWAY'}`,
       `vv       top ${fx(vvTop)}  h ${fx(sample.vvH)}  scale ${fx(scale, 2)}`,
       `bar      top ${fx(r.top)}  on screen ${fx(screenTop)}  ${state}  shift ${fx(shift)}`,
       `views    ${zoomed ? 'APART (zoomed: hidden)' : !agree || shift ? 'SHIFTED (followed)' : 'agree'}`,
@@ -169,12 +164,13 @@ export function mountBarReadout(bar, { live: liveMode = true } = {}) {
     if (frozen) {
       const at = new Date(frozen.at).toLocaleTimeString('en-GB');
       lines.push(`── FROZEN ${at}  ${frozen.trigger}  ${frozen.path}  ${frozen.build}`);
-      lines.push('  ms     y      inH  vvTop  vvH    sc   barScr st      sh   tab    glass f');
+      // 63 characters a row (st cut to 3 letters; f = a field focused, p = the PAGE focused).
+      lines.push(`${'ms'.padStart(5)} ${'y'.padStart(6)} inH ${'vvTop'.padStart(6)} ${'vvH'.padStart(5)} sc   ${'barScr'.padStart(6)} st  ${'sh'.padStart(4)} ${'tab'.padStart(4)} ${'gls'.padStart(4)} f p`);
       for (const s of frozen.samples) {
-        lines.push(`  ${String(s[0]).padStart(5)} ${fx(s[1], 0).padStart(6)} ${String(s[2]).padStart(4)} ${fx(s[3]).padStart(6)} ${fx(s[4]).padStart(6)} ${fx(s[5], 2)} ${fx(s[6]).padStart(6)} ${String(s[7]).padEnd(6)} ${fx(s[8], 0).padStart(4)} ${fx(s[9], 0).padStart(5)} ${fx(s[10], 0).padStart(5)} ${s[11]}`);
+        lines.push(`${String(s[0]).padStart(5)} ${fx(s[1], 0).padStart(6)} ${String(s[2]).padStart(3)} ${fx(s[3]).padStart(6)} ${fx(s[4]).padStart(5)} ${fx(s[5], 2)} ${fx(s[6]).padStart(6)} ${String(s[7]).slice(0, 3).padEnd(3)} ${fx(s[8], 0).padStart(4)} ${fx(s[9], 0).padStart(4)} ${fx(s[10], 0).padStart(4)} ${s[11]} ${s[12] ?? '?'}`);
       }
-      lines.push(`  events ${frozen.events.map(([t, e]) => `${e}@${t}`).join(' ') || 'none'}`);
-      if (frozen.anc) lines.push(`  ancestor ${frozen.anc}`);
+      lines.push(`events ${frozen.events.map(([t, e]) => `${e}@${t}`).join(' ') || 'none'}`);
+      if (frozen.anc) lines.push(`ancestor ${frozen.anc}`);
     }
     // Record mode shows only a frozen record; live mode shows everything.
     const show = liveMode || !!frozen;
