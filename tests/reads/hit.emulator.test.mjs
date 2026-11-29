@@ -36,6 +36,8 @@ before(install);
 after(uninstall);
 beforeEach(async () => {
   await wipe();
+  // HIT-1: only a story in the index counts.
+  await set(`cms_stories_index/${SLUG}`, { title: 'W49 probe', published: true, url: `/stories/${SLUG}` });
   await set(`stories/${SLUG}`, { hits: 100 });
 });
 
