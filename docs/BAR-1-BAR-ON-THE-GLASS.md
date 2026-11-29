@@ -161,7 +161,7 @@ One screenshot of a frozen panel names the trigger, the event before it, and the
 
 Ikenna's panel froze twice on `/stories/spotlight-rosemary-okafor…` with **SHORT VIEW**, at 18:05:13
 and 18:38:34, while he tapped Safari's address bar to copy the link. Safari's own keyboard shrank the
-visual viewport: 714 → 443, and 666 → 395.3 with the app banner showing. No field on the page had
+visual viewport: 666 → 395.3 with the app banner showing, and 714 → 443. No field on the page had
 focus. The bar was on the glass throughout, shown at barScr 0.0 up to the freeze. That is Safari's own
 interface, not the fault.
 

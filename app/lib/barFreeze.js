@@ -4,7 +4,7 @@
 //
 // BAR-1.1 (28 Nov 2026): SHORT VIEW NEEDS THE PAGE TO HAVE FOCUS. Ikenna's panel froze twice on
 // /stories/… (18:05:13 and 18:38:34) while he tapped Safari's address bar to copy the link. Safari's
-// own keyboard shrank the visual viewport (714 → 443; 666 → 395.3 with the app banner) while no field
+// own keyboard shrank the visual viewport (666 → 395.3 with the app banner; 714 → 443) while no field
 // on the page had focus. The bar stayed on the glass (shown, barScr 0.0) the whole time. That is
 // Safari's interface, not the fault. While the address bar (or any other browser interface) holds the
 // keyboard, the page doesn't have focus, so SHORT VIEW doesn't count. If the view is still short once

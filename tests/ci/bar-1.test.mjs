@@ -201,7 +201,7 @@ describe('BAR-1 go · re-attaching does not drop a follow (the drawer closing)',
 // ── BAR-1.1: THE RECORDER'S FALSE ALARM ─────────────────────────────────────────────────────────
 // Ikenna's panel froze twice (28 Nov, 18:05:13 and 18:38:34, /stories/spotlight-rosemary-okafor…) on
 // SHORT VIEW while he tapped Safari's address bar to copy the link: Safari's own keyboard shrank the
-// visual viewport (714 → 443; 666 → 395.3 with the app banner) with no field on the page focused. The
+// visual viewport (666 → 395.3 with the app banner; 714 → 443) with no field on the page focused. The
 // bar was on the glass throughout (shown, barScr 0.0, shift 0). SHORT VIEW now needs the PAGE to have
 // focus (document.hasFocus()). The readings below are rebuilt from the figures of those two records;
 // they did not carry a focus column, so `page: false` during the address-bar edit is the hypothesis
@@ -227,11 +227,11 @@ describe('BAR-1.1 · SHORT VIEW freezes only when the page itself has focus', as
   ];
 
   test('600ms is still the hold', () => assert.equal(TRIGGER_HOLD_MS, 600));
-  test('18:05:13 replayed (vvH 714 → 443, no field, bar on the glass): no freeze', () => {
-    assert.equal(replay(ikenna(714, 443)), null);
-  });
-  test('18:38:34 replayed (app banner showing, vvH 666 → 395.3): no freeze', () => {
+  test('18:05:13 replayed (app banner showing, vvH 666 → 395.3): no freeze', () => {
     assert.equal(replay(ikenna(666, 395.3)), null);
+  });
+  test('18:38:34 replayed (vvH 714 → 443, no field, bar on the glass): no freeze', () => {
+    assert.equal(replay(ikenna(714, 443)), null);
   });
   test('a short view that outlives a page field\'s keyboard freezes, 600ms after the field lets go', () => {
     const hit = replay([
