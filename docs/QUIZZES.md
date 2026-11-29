@@ -214,7 +214,27 @@ edition.
 **Founder resets** (`/admin/quiz-resets`, `POST /api/admin/reset-attempt`). Every reset names a
 fault, `ours` or `other`, and is logged in `quizResetLog` with who, when and the edition.
 
-- A reset clears the all-time attempt; the retake scores all-time again, as it always has.
+- A reset clears the all-time attempt, and the reader takes the quiz again from the hardball.
+- **All-time points after a reset (ruling 1, Ikenna, 29 Nov).** After an **our-fault** reset the
+  retake's points **replace** the earlier attempt's: the total moves by the difference, up or down.
+  After **any other** reset the retake earns **no** all-time points; what was paid stands. Points are
+  never paid twice. How:
+  - The reset keeps what the submission had paid in `quiz_resets/{uid}/{slug}` =
+    `{fault, at, by, prior: {pointsAwarded, submittedAt, paid?}}` before deleting it. A second reset
+    before the retake carries `prior` forward, and its own fault rules.
+  - The retake's write (one update, as always) pays the change: `points/{uid}/total` by the
+    difference, with one history line `{type: 'quiz', amount: difference, description: "… (retake,
+    replaces N)"}`. No change, no line. It deletes the reset record.
+  - The retake's submission has `pointsAwarded` = what the quiz has paid all told, `paid` = the
+    dated pieces that make it up, and `retake: {fault, priorPoints, change, resetAt}`. The audit
+    (`scripts/leaderboard-audit.mjs`) counts each piece at its own date (`quizPointsInWindow`), so
+    the total, the audit's quiz term and the `quiz` history lines agree.
+  - A reset of an attempt that never finished (nothing paid) leaves nothing to replace: the retake
+    pays in full.
+  - `scored.allTimePoints` is what the total moved by. Outside an edition, a retake's
+    `result.pointsAwarded` (the card's "+N Scribbles") is what it added, never less than 0.
+  - Resets made before this rule carry no record, so a retake after one of them pays as a first
+    attempt did.
 - During an edition, after an **our-fault** reset, the retake **replaces** the broken attempt's
   edition score.
 - After **any other** reset, a reader who had already used their edition attempt at that quiz gets
@@ -235,6 +255,8 @@ No client writes any of these nodes.
 | `userStoryTiers/{uid}/{slug}` | `{tier, scorePct, completedAt}` | all-time, passed |
 | `points/{uid}/total` | `+ pointsAwarded` (server increment) | all-time, points > 0 |
 | `points/{uid}/history/{pushId}` | `{type: 'quiz', amount, description, slug, createdAt}` | same |
+| `quiz_submissions/{uid}/{slug}` (a retake after a reset) | as above, plus `paid: [{at, amount}]` and `retake: {fault, priorPoints, change, resetAt}`; `pointsAwarded` is what the quiz has paid all told (§5) | all-time retake |
+| `quiz_resets/{uid}/{slug}` | `{fault, at, by, prior}`, written by a founder reset, deleted by the retake | founders read; nobody writes |
 | `quizAttemptCounted/{uid}/{slug}`, `cms_stories/{slug}/quizMeta/attemptCount` | `true`, `+1` | a reader's first finished attempt at the quiz |
 | `quiz_attempts/{uid}/{slug}` | `{key, startedAt, tries, stage, passedOnTry, hardball, …, finishedAt, scored}` | every hardball try and the finish; the reader can read their own |
 | `editions/{id}/attempts/{uid}/{slug}` | `{key, at, points, tier, totalPercent, hardballPassed, replaces}` | edition attempt |
@@ -306,7 +328,7 @@ after step 2.
 
 QUIZ-1's 29 endpoint tests were written alongside the endpoint, so their only red was "no endpoint".
 QUIZ-1.1 broke each rule on purpose, one mutation at a time, ran `npm run test:quiz:emulator`, and
-restored the file. 41 mutations; 17 passed the 29 tests. Each of those got a new test, watched failing
+restored the file. 41 mutations; 17 passed the 29 tests. (Ruling 1 added 14 more and 11 tests; all 55 run again on 29 Nov against the 58 tests, and every one fails at least one.) Each of those got a new test, watched failing
 against its mutation and passing on the real code. With the 18 new tests (47 in all), every
 mutation fails at least one test.
 
@@ -339,6 +361,16 @@ mutation fails at least one test.
 | 12d | an our-fault retake that fails the hardball keeps the old score | … fails the hardball REPLACES the old edition score with 0 | missed |
 | 12e | the reset records every fault as ours | any other reset: no second edition score | caught |
 | 13a/13b | the lock held while the essay / hardball marker runs | the reader's lock is not held while the marker runs | caught by accident* |
+| **Ruling 1 (29 Nov), 14 more** | | | |
+| R1a/R1b | an our-fault retake adds instead of replacing (the total only; the record and the total) | our fault, retake scores higher / lower / fails the hardball | caught (written red first) |
+| R1c/R1d | an other-reason retake pays all-time points (replacing; adding) | any other reason: the retake earns NO all-time points | caught |
+| R1e/R1f | the endpoint ignores the reset record (submit; failed hardball) | our fault … / any other reason … | caught |
+| R1g/R1h/R1i | the reset keeps nothing of what was paid (single; a second reset; bulk) | two resets before the retake / a bulk reset keeps … | caught |
+| R1j | a negative change gets no history line | our fault, retake scores lower: the line is −25 | caught |
+| R1k/R1l | the retake's line is not type `quiz` / doesn't say it was a retake | our fault, retake scores higher … | caught |
+| R1m | the reset record is not used up | the reset record is used up by the retake | caught |
+| R1n | the audit counts a retake whole at its submittedAt | the audit counts each payment at its own date | caught |
+| R1o | the card shows a retake's full tier points | any other reason: … the card shows no Scribbles earned | caught |
 
 \* Before QUIZ-1.1, 13a and 13b failed only because the mutation leaked its lock when the marker
 was down, so the next call answered `busy`. Nothing checked the lock itself. The new test reads
