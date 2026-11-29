@@ -33,18 +33,21 @@ export const ENV = {
 export const tokenFor = (uid) => `tok-${uid}`;
 
 const realFetch = globalThis.fetch;
-export const counters = { identity: 0 };
+/** `writes`: every non-GET the endpoints send the database ({ method, path, keys of a PATCH }). */
+export const counters = { identity: 0, writes: [] };
 
 /**
  * The marker. `mode`: 'ok' (answer with `hardball` / `essays` below), 'down' (a 529), or a function
- * (call) → Response. `calls` keeps { system, prompt } for every call.
+ * (call) → Response. `calls` keeps { system, prompt } for every call. `before`, if set, is awaited
+ * while the marker is "thinking", so a test can look at the database mid-mark (QUIZ-1.1).
  */
-export const marker = { mode: 'ok', hardball: true, essays: [1, 1], calls: [] };
-export function resetMarker() { marker.mode = 'ok'; marker.hardball = true; marker.essays = [1, 1]; marker.calls = []; }
-function markerResponse(init) {
+export const marker = { mode: 'ok', hardball: true, essays: [1, 1], calls: [], before: null };
+export function resetMarker() { marker.mode = 'ok'; marker.hardball = true; marker.essays = [1, 1]; marker.calls = []; marker.before = null; counters.writes = []; }
+async function markerResponse(init) {
   const req = JSON.parse(init.body || '{}');
   const prompt = req.messages?.[0]?.content || '';
   marker.calls.push({ system: req.system, prompt });
+  if (marker.before) await marker.before(req);
   if (marker.mode === 'down') return new Response('{"error":"overloaded"}', { status: 529 });
   if (typeof marker.mode === 'function') return marker.mode(req);
   const essays = /Essay 1:/.test(prompt);
@@ -74,6 +77,8 @@ export function install() {
     if (url.startsWith('https://api.anthropic.com/')) return markerResponse(init);
     if (url.startsWith(FAKE)) {
       const u = new URL(url);
+      const method = (init.method || 'GET').toUpperCase();
+      if (method !== 'GET') counters.writes.push({ method, path: u.pathname, keys: method === 'PATCH' ? Object.keys(JSON.parse(init.body || '{}')) : [] });
       const target = `${EMU}${u.pathname}?ns=${NS}${u.search ? `&${u.search.slice(1)}` : ''}`;
       const headers = { ...(init.headers || {}), Authorization: 'Bearer owner' };
       const { signal, ...rest } = init;

@@ -4,7 +4,7 @@
 //   npm run test:quiz:emulator
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { install, uninstall, wipe, get, set, patch, request, context, tokenFor, marker, resetMarker } from './harness.mjs';
+import { install, uninstall, wipe, get, set, patch, request, context, tokenFor, marker, resetMarker, counters } from './harness.mjs';
 import { handleQuiz } from '../../functions/api/quiz.js';
 import { handleReset } from '../../functions/api/admin/reset-attempt.js';
 import { EVAL_CAPS } from '../../functions/api/_quizMarker.js';
@@ -294,5 +294,180 @@ describe('QUIZ-1 · an edition: one fresh attempt each, scored on the server clo
     const b = { rankKey: rankKey(50, 1000, 0), attemptKey: '-Obbbbbb' };
     const c = { rankKey: rankKey(50, 999, 0), attemptKey: '-Ozzzzzz' };
     assert.deepEqual([b, a, c].sort(compareStanding), [c, a, b]);
+  });
+});
+
+// ── QUIZ-1.1 ──────────────────────────────────────────────────────────────────────────────────────
+// Each test below was written for a mutation of the endpoint the 29 above let through, and was
+// watched failing against that mutation before it was kept (the table is in docs/QUIZZES.md §9).
+describe('QUIZ-1.1 · what the client sends is never trusted', () => {
+  test('a uid in the body is ignored on every action: the attempt, the points and the review are the token\'s reader\'s', async () => {
+    const h = await call('hardball', { answer: 'by the lantern', uid: OTHER });
+    assert.equal(h.passed, true);
+    assert.equal(await get(`quiz_attempts/${OTHER}/${SLUG}`), null);
+    const s = await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS, uid: OTHER });
+    assert.equal(s.status, 200);
+    assert.notEqual(await get(`quiz_submissions/${UID}/${SLUG}`), null);
+    assert.equal(await get(`quiz_submissions/${OTHER}/${SLUG}`), null);
+    assert.equal(await get(`points/${OTHER}`), null);
+    assert.equal((await call('status', {}, { token: tokenFor(OTHER) })).canBegin, true, 'the other reader still has their attempt');
+  });
+  test('someone else\'s finished attempt is never reviewed, whatever uid the body names', async () => {
+    await take();
+    const r = await call('review', { uid: UID }, { token: tokenFor(OTHER) });
+    assert.equal(r.code, 'not_finished');
+    assert.equal(r.mcqs, undefined);
+  });
+  test('the attemptIndex written is the try the server counted, not the client\'s', async () => {
+    marker.hardball = false;
+    await call('hardball', { answer: 'wrong' });
+    marker.hardball = true;
+    await call('hardball', { answer: 'by the lantern', tries: 0 });
+    const r = await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS, attemptIndex: 1, tries: 0 });
+    assert.equal(r.result.attemptIndex, 2);
+    assert.equal((await get(`quiz_submissions/${UID}/${SLUG}`)).attemptIndex, 2);
+  });
+  test('a try count in the body does not buy a third try', async () => {
+    marker.hardball = false;
+    await call('hardball', { answer: 'wrong', tries: 0 });
+    const two = await call('hardball', { answer: 'wrong again', tries: 0 });
+    assert.equal(two.stage, 'failed');
+    assert.equal((await call('hardball', { answer: 'third', tries: 0 })).code, 'no_attempt');
+  });
+  test('multiple choice is marked against the server\'s key even when the body carries one', async () => {
+    await call('hardball', { answer: 'by the lantern' });
+    const forged = { mcqs: [{ correctAnswer: 0 }, { correctAnswer: 0 }, { correctAnswer: 0 }] };
+    const r = await call('submit', { mcqAnswers: [0, 0, 0], essayAnswers: ESSAYS, answerKey: forged, answers: forged, mcqs: forged.mcqs });
+    assert.deepEqual([r.result.mcqScore, r.result.totalPercent], [1, 60]);
+  });
+  test('submittedAt, completedAt and reachedAt are the server clock\'s, never the body\'s', async () => {
+    const at = Date.now();
+    const opts = { editions: openNow(), now: () => at };
+    await call('hardball', { answer: 'by the lantern', submittedAt: 5, reachedAt: 5, at: 5 }, opts);
+    await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS, submittedAt: 5, reachedAt: 5, completedAt: 5, at: 5 }, opts);
+    assert.equal((await get(`quiz_submissions/${UID}/${SLUG}`)).submittedAt, at);
+    assert.equal((await get(`userStoryTiers/${UID}/${SLUG}`)).completedAt, at);
+    const score = await get(`editions/test-edition/scores/${UID}`);
+    assert.deepEqual([score.reachedAt, score.rankKey], [at, rankKey(50, at, opts.editions[0].opensAt)]);
+    assert.equal((await get(`editions/test-edition/attempts/${UID}/${SLUG}`)).at, at);
+  });
+});
+
+describe('QUIZ-1.1 · an edition counts only inside its window, on the server clock', () => {
+  const window = (opensAt, closesAt) => [{ id: 'test-edition', opensAt, closesAt }];
+  for (const [what, editions] of [
+    ['closed (its closesAt has passed)', () => window(Date.now() - 2 * DAY, Date.now() - 1)],
+    ['not yet open (its opensAt is ahead)', () => window(Date.now() + DAY, Date.now() + 2 * DAY)],
+  ]) {
+    test(`an edition ${what}: the attempt scores all-time only and nothing is written under editions/`, async () => {
+      const r = await take({ editions: editions() });
+      assert.deepEqual(r.scored, { allTime: true, allTimePoints: 50, edition: null, editionPoints: 0 });
+      assert.equal(await get('editions'), null);
+    });
+  }
+  test('closesAt itself is outside the window; opensAt itself is inside', async () => {
+    const at = Date.now();
+    const closed = await call('status', {}, { editions: window(at - DAY, at), now: () => at });
+    assert.equal(closed.edition, null);
+    const open = await call('status', {}, { editions: window(at, at + DAY), now: () => at });
+    assert.equal(open.edition?.id, 'test-edition');
+  });
+  test('a clock in the body does not open an edition the server clock has closed', async () => {
+    const at = Date.now();
+    const editions = window(at - 2 * DAY, at - DAY);
+    const inside = at - 1.5 * DAY;
+    await call('hardball', { answer: 'by the lantern', now: inside, clock: inside }, { editions });
+    const r = await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS, now: inside, clock: inside }, { editions });
+    assert.equal(r.scored.edition, null);
+    assert.equal(await get('editions'), null);
+  });
+  test('the site cap the endpoint charges: 1,500 marked today refuses outside an edition, passes inside one; 2,000 refuses inside', async () => {
+    const all = `rate_limits/evalq/day/d${Math.floor(Date.now() / DAY)}/_all`;
+    await set(all, 1500);
+    const out = await call('hardball', { answer: 'by the lantern' });
+    assert.deepEqual([out.status, out.code], [429, 'rate_limited'], 'outside an edition the cap is 1,000');
+    assert.equal(marker.calls.length, 0);
+    const inside = await call('hardball', { answer: 'by the lantern' }, { editions: openNow() });
+    assert.deepEqual([inside.status, inside.passed], [200, true], 'while an edition is open the cap is 2,000');
+    await set(all, 2000);
+    const full = await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS }, { editions: openNow() });
+    assert.deepEqual([full.status, full.code], [429, 'rate_limited']);
+  });
+});
+
+describe('QUIZ-1.1 · a marker failure while an edition is open writes NOTHING', () => {
+  // The whole database, less the limiter's own counters (charged before the marker, as always).
+  const snapshot = async () => { const d = (await get('')) || {}; delete d.rate_limits; delete d.quiz_locks; return d; };
+  test('a failed hardball mark: the database is byte-for-byte what it was', async () => {
+    const editions = openNow();
+    marker.hardball = false;
+    await call('hardball', { answer: 'wrong' }, { editions });               // one try used, on purpose
+    const before = await snapshot();
+    marker.mode = 'down';
+    assert.equal((await call('hardball', { answer: 'again' }, { editions })).code, 'marker_unavailable');
+    assert.deepEqual(await snapshot(), before);
+  });
+  test('a failed essay mark: the database is byte-for-byte what it was', async () => {
+    const editions = openNow();
+    await call('hardball', { answer: 'by the lantern' }, { editions });
+    const before = await snapshot();
+    marker.mode = 'down';
+    assert.equal((await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS }, { editions })).code, 'marker_unavailable');
+    assert.deepEqual(await snapshot(), before);
+  });
+});
+
+describe('QUIZ-1.1 · one write, and no lock across the marker', () => {
+  const writes = () => counters.writes.filter((w) => w.method === 'PATCH');
+  test('a finished attempt lands in ONE update carrying every path', async () => {
+    const editions = openNow();
+    await call('hardball', { answer: 'by the lantern' }, { editions });
+    counters.writes = [];
+    await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS }, { editions });
+    const w = writes();
+    assert.equal(w.length, 1, `${w.length} PATCHes`);
+    assert.deepEqual(w[0].keys.map((k) => (k.startsWith(`points/${UID}/history/`) ? `points/${UID}/history/<push>` : k)).sort(), [
+      `cms_stories/${SLUG}/quizMeta/attemptCount`, `editions/test-edition/attempts/${UID}/${SLUG}`, `editions/test-edition/scores/${UID}`,
+      `points/${UID}/history/<push>`, `points/${UID}/total`, `quizAttemptCounted/${UID}/${SLUG}`, `quiz_attempts/${UID}/${SLUG}`,
+      `quiz_submissions/${UID}/${SLUG}`, `userStoryTiers/${UID}/${SLUG}`,
+    ].sort());
+  });
+  test('a failed hardball lands in ONE update carrying every path', async () => {
+    const editions = openNow();
+    marker.hardball = false;
+    await call('hardball', { answer: 'wrong' }, { editions });
+    counters.writes = [];
+    await call('hardball', { answer: 'wrong again' }, { editions });
+    const w = writes();
+    assert.equal(w.length, 1, `${w.length} PATCHes`);
+    assert.deepEqual(w[0].keys.sort(), [
+      `cms_stories/${SLUG}/quizMeta/attemptCount`, `editions/test-edition/attempts/${UID}/${SLUG}`, `quizAttemptCounted/${UID}/${SLUG}`,
+      `quiz_attempts/${UID}/${SLUG}`, `quiz_submissions/${UID}/${SLUG}`,
+    ].sort());
+  });
+  test('the reader\'s lock is not held while the marker runs (hardball and essays)', async () => {
+    const seen = [];
+    marker.before = async () => { seen.push(await get(`quiz_locks/${UID}`)); };
+    await take();
+    assert.deepEqual(seen, [null, null]);
+  });
+});
+
+describe('QUIZ-1.1 · resets during an edition', () => {
+  test('an our-fault retake that fails the hardball REPLACES the old edition score with 0', async () => {
+    const editions = openNow();
+    await take({ editions }, { mcq: [0, 0, 0] });                              // 25
+    await reset(UID, 'ours', { editions });
+    marker.hardball = false;
+    await call('hardball', { answer: 'x' }, { editions });
+    const r = await call('hardball', { answer: 'y' }, { editions });
+    assert.equal(r.scored.edition, 'test-edition');
+    assert.equal((await get(`editions/test-edition/scores/${UID}`)).points, 0, 'replaced, not kept');
+  });
+  test('the reset records the fault it was given', async () => {
+    const editions = openNow();
+    await take({ editions });
+    await reset(UID, 'other', { editions });
+    assert.equal((await get(`editions/test-edition/resets/${UID}/${SLUG}`)).fault, 'other');
   });
 });

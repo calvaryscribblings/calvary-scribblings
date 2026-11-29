@@ -136,6 +136,14 @@ Request: `{ action: 'review', slug }`. It answers only for the reader's own **fi
 The review answers `409` while an attempt is in progress (`in_progress`), and while an edition is
 open and the reader still holds an edition attempt at this quiz (`edition_pending`).
 
+**What `edition_pending` means.** An edition is open, and this reader could still start a scored
+edition attempt at this quiz: they took it before the edition opened, or a founder reset their
+edition attempt as our fault. The review would show the correct option for every question, and the
+attempt it is about to score would then be marked against answers they had just been shown. So the
+answers wait until the reader has used that edition attempt, or the edition closes. It is not an
+error on the reader's side: the message says the answers show once they have taken this quiz for the
+edition.
+
 ### Errors
 
 | status | code | meaning | the app does |
@@ -293,3 +301,48 @@ These steps run in this order, because each one depends on the one before:
 
 `/api/evaluate-quiz` and `/api/record-attempt` stay only for cards cached before step 1, and retire
 after step 2.
+
+## 9. Proof the endpoint's tests can fail (QUIZ-1.1)
+
+QUIZ-1's 29 endpoint tests were written alongside the endpoint, so their only red was "no endpoint".
+QUIZ-1.1 broke each rule on purpose, one mutation at a time, ran `npm run test:quiz:emulator`, and
+restored the file. 41 mutations; 17 passed the 29 tests. Each of those got a new test, watched failing
+against its mutation and passing on the real code. With the 18 new tests (47 in all), every
+mutation fails at least one test.
+
+| # | the rule, broken | caught by (first failing test) | before QUIZ-1.1 |
+|---|---|---|---|
+| 1 | uid taken from the body | a uid in the body is ignored on every action | missed |
+| 2 | no `storyReads` entry let through | THE GATE | caught |
+| 3a/3b | a second all-time attempt (no attempt check; availability always all-time) | one attempt per story | caught |
+| 4a | a second edition attempt | a quiz taken before the edition … edition ONLY | caught |
+| 4b/4c | a quiz taken before the edition pays all-time again (in submit; in availability) | a quiz taken before the edition … edition ONLY | caught |
+| 5a–5d | the client's attemptIndex picks the soft prompt; its question, keywords or essay pools reach the marker | the marker gets THIS endpoint's question and keywords | caught |
+| 5e | the client's attemptIndex written to the submission | the attemptIndex written is the try the server counted | missed |
+| 5f | the client's try count used | a try count in the body does not buy a third try | missed |
+| 6a | multiple choice marked against a key in the body | marked against the server's key even when the body carries one | missed |
+| 6b | marked against the public record | a full attempt (and 13 more) | caught |
+| 6c | not marked (every answer right) | two wrong is 60%, Bronze, 25 | caught |
+| 7a | keyword fallback while an edition is open | the marker never falls back | caught |
+| 7b/7c | a marker failure uses up the hardball try / ends the attempt | the marker never falls back | caught |
+| 7d/7e | a marker failure writes an edition record / a note on the attempt | a failed essay / hardball mark: the database is byte-for-byte what it was | missed |
+| 8a | the cap table reads 1,000 during an edition | the site-wide marker cap is 2,000 … | caught |
+| 8b/8c | the endpoint charges 1,000 during an edition / 2,000 outside one | the site cap the endpoint charges | missed |
+| 9a | the review returned while an edition attempt is held | the review waits … | caught |
+| 9b | the review returned for someone else's attempt (a uid in the body) | someone else's finished attempt is never reviewed | missed |
+| 10a/10b | the client's submittedAt / reachedAt written | submittedAt, completedAt and reachedAt are the server clock's | missed |
+| 10c/10d | an edition write after it closes / before it opens | an edition closed / not yet open: nothing under `editions/` | missed |
+| 10e | the edition window judged on a clock in the body | a clock in the body does not open an edition | missed |
+| 11a/11b | the submit's / failed hardball's writes split into one update per path | … lands in ONE update carrying every path | missed |
+| 12a | an other-reason reset's retake scores for the edition | any other reset: no second edition score | caught |
+| 12b/12c | an our-fault retake adds to the old edition score | an our-fault reset: the retake REPLACES … | caught |
+| 12d | an our-fault retake that fails the hardball keeps the old score | … fails the hardball REPLACES the old edition score with 0 | missed |
+| 12e | the reset records every fault as ours | any other reset: no second edition score | caught |
+| 13a/13b | the lock held while the essay / hardball marker runs | the reader's lock is not held while the marker runs | caught by accident* |
+
+\* Before QUIZ-1.1, 13a and 13b failed only because the mutation leaked its lock when the marker
+was down, so the next call answered `busy`. Nothing checked the lock itself. The new test reads
+`quiz_locks/{uid}` from inside the marker call.
+
+The harness gained two seams for this: `marker.before` (awaited while the marker is "thinking") and
+`counters.writes` (every non-GET the endpoint sends the database).
