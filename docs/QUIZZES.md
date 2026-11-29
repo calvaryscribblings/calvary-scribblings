@@ -302,27 +302,94 @@ only in the website's terms.
 The words here are the substance, not final copy. The house style (rule 13) and Ikenna's ruling set
 the copy.
 
-## 8. Going live (the go round)
+## 8. Going live (the go round): DONE, 29 Nov 2026
 
-These steps run in this order, because each one depends on the one before:
+These steps ran in this order, because each one depends on the one before:
 
-1. **The site with `/api/quiz` and the new card.** A card loaded before this keeps working as it
-   did until step 2.
-2. **The rules.**
+1. **The site with `/api/quiz` and the new card.** Pushed as `4a2abddf` (live 03:10 UTC). The
+   overlay and limits fixes followed in `cbe3c23f` (live 06:31 UTC), CI green.
+2. **The rules**, deployed 06:39 London. `rules:check` first showed exactly QUIZ-1's nine changes and
+   nothing else (live was byte-for-byte the rules at `3de0acd3`), and zero drift after the deploy:
    - `quiz_submissions` and `userStoryTiers` take no client write;
    - `cms_quizzes` refuses an answer field;
-   - `cms_quiz_answers`, `quiz_attempts`, `quiz_locks` and `editions` arrive;
+   - `cms_quiz_answers`, `quiz_attempts`, `quiz_locks`, `quiz_resets` and `editions` arrive;
    - `storyReads` takes no client write.
 
-   After this, a card cached from before step 1 can no longer save. Its save is refused whole, it
-   shows its Retry screen, and nothing lands. A reload loads the new card, and the reader can take
-   the quiz.
-3. **`scripts/quizzes/split-answers.mjs --apply`**, after its dry run, through the guard. Until it
-   runs, the endpoint reads the answer key from the old public record, so no quiz is unmarkable at
-   any moment.
+   A card cached from before step 1 can no longer save. Its save is refused whole, it shows its
+   Retry screen, and nothing lands. A reload loads the new card.
+3. **`scripts/quizzes/split-answers.mjs --apply`**, 06:40 London, after its dry run, through the
+   guard: 160 records, 4 batches, 320 paths, 0 deletions. Checked by count afterwards: all 160
+   approved quizzes have their keys in `cms_quiz_answers`, equal to the backup's answers; every
+   public record plus its answers rebuilds the backup exactly (160/160); `cms_quizzes` holds no answer
+   field at any depth.
+4. **`/api/evaluate-quiz` and `/api/record-attempt` retired.** Nothing in this repository called
+   either. A card cached from before step 1 that still calls them gets a 404 and shows its error
+   screen; a reload loads the new card. W27's guard (a hidden story's text never reaches the marker)
+   is carried by `/api/quiz`'s own 404 tests.
 
-`/api/evaluate-quiz` and `/api/record-attempt` stay only for cards cached before step 1, and retire
-after step 2.
+Backups taken before each write: the live rules (database and storage) and the whole of `cms_quizzes`
+and `cms_quiz_answers`, in `~/calvary-private/backups/quiz-1-go-2026-11-29T06-39-13-130Z/` (mode 600),
+and the guard's own backup of every path the migration wrote, in
+`gs://calvary-scribblings-default-rtdb-backups/guard/quiz-split-answers/2026-11-29T06-39-57-736Z-8e194f/`
+(`batch-1.json` … `batch-4.json`; the bucket deletes them after 30 days, on 29 Dec 2026).
+
+### 8a. Rolling back
+
+Each step rolls back on its own. To undo everything, go in this order: **rules, then the migration,
+then the code**. Each in-between state is one that already ran safely: the new card on the old rules
+(03:10–06:39), and the new card with the answers in both places.
+
+**The retirement (step 4): about 5 minutes.** Revert its commit and push (after 00:00 or before 19:30
+London). The Pages build took about 4 minutes on 29 Nov. Check `/build.json` names the revert.
+
+```
+git revert --no-edit 59104468       # "QUIZ-1 GO: retire /api/evaluate-quiz and /api/record-attempt"
+git push origin main
+```
+
+**The rules (step 2): under a minute.** The deploy itself took 16 seconds. Deploy the rules from
+the commit before QUIZ-1, from a worktree:
+
+```
+git -C /workspaces/calvary-scribblings worktree add /workspaces/wt-rules-rollback 3de0acd3
+cd /workspaces/wt-rules-rollback && cp -al ../calvary-scribblings/node_modules node_modules
+npm run rules:check        # read it: the drift must be exactly QUIZ-1's nine changes, reversed
+npm run rules:deploy:db
+npm run rules:check        # zero drift against this worktree
+cd /workspaces/calvary-scribblings && git worktree remove --force ../wt-rules-rollback
+```
+
+The site then runs the new card on the old rules, the halfway state. Main's `database.rules.json` no
+longer matches live, so the drift job fails on the next push that touches a rules file, until the rules
+change is reverted in the repo too. If a later round has changed the rules since, deploying `3de0acd3`'s
+file would undo that round as well. Compare its `rules:check` first.
+
+**The migration (step 3): about a minute.** The guard's backups put back each quiz's full record
+(answers included) in `cms_quizzes` and remove `cms_quiz_answers`, which didn't exist before. Run
+the dry runs, read them, then apply:
+
+```
+G=gs://calvary-scribblings-default-rtdb-backups/guard/quiz-split-answers/2026-11-29T06-39-57-736Z-8e194f
+for n in 1 2 3 4; do node scripts/safety/restore.mjs $G/batch-$n.json; done            # dry
+for n in 1 2 3 4; do node scripts/safety/restore.mjs $G/batch-$n.json --apply; done    # backs up first
+```
+
+The restore writes as the service account, so the new rules' refusal of an answer field in
+`cms_quizzes` doesn't stop it. With the new rules live, though, only the server reads the answers,
+so restore the rules first if the old card has to mark again. A quiz a founder edited after 06:40 on
+29 Nov is overwritten with its 06:39 version: list `cms_quizzes` edits since then before applying.
+After 29 Dec the guard's copy is gone, and the local backup's `cms_quizzes.json` is the source.
+Writing it back is a bulk write, so it goes through the guard.
+
+**The code (step 1): about 5 minutes, and only after the rules and the migration.** The old card
+writes directly and reads the answers from `cms_quizzes`, so it fails against the new rules or the
+split data. Revert QUIZ-0 to the retirement, keeping BAR-1.1 and HIT-1 (they sit before `3fd2c602`). The docs commit
+after the retirement needs no revert:
+
+```
+git revert --no-edit 3fd2c602^..59104468
+git push origin main       # outside 19:30–00:00 London; check /build.json
+```
 
 ## 9. Proof the endpoint's tests can fail (QUIZ-1.1)
 
