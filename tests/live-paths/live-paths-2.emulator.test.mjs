@@ -5,7 +5,7 @@
 //
 // #8 functions/api/open-pages/moderate.js, EDIT mode. The interfering write lands DURING the model
 //    call (the Anthropic stub makes it before answering), which is the real window: seconds.
-// #7 functions/api/record-attempt.js: only an approved quiz on a story that exists is counted.
+// #7 functions/api/record-attempt.js: retired in QUIZ-1 GO; see the note at the foot of this file.
 //
 // RED ON MAIN: copy this file into a checkout of origin/main and run it there; the [hole] cases
 // fail (the removed piece comes back, reads are lost, junk story nodes appear).
@@ -149,49 +149,7 @@ describe('LIVE-PATHS-2 #8 · an Open Pages edit writes only over the version it 
   });
 });
 
-// ── #7 record-attempt.js ────────────────────────────────────────────────────────────────────────
-const { onRequestPost: recordAttempt } = await import('../../functions/api/record-attempt.js');
-const READER = 'BBBBreader000000000000000002';
-const attempt = (slug) => { state.uid = READER; return call(recordAttempt, { slug }); };
-
-describe('LIVE-PATHS-2 #7 · record-attempt counts only an approved quiz on a story that exists', () => {
-  test('[hole] no quiz and no story: refused, and no story node is made out of nothing', async () => {
-    const r = await attempt('no-such-story');
-    assert.equal(r.status, 404);
-    assert.equal(await get('cms_stories/no-such-story'), null);
-    assert.equal(await get(`quizAttemptCounted/${READER}`), null);
-  });
-  test('[hole] a draft quiz (never approved, or saved back to draft): refused, nothing counted', async () => {
-    await put('cms_stories/drafted', { title: 'D', quizMeta: { hasQuiz: false, attemptCount: 4 } });
-    await put('cms_quizzes/drafted', { mcqs: [], approvedAt: null });
-    const r = await attempt('drafted');
-    assert.equal(r.status, 404);
-    assert.equal(await get('cms_stories/drafted/quizMeta/attemptCount'), 4);
-    assert.equal(await get(`quizAttemptCounted/${READER}`), null);
-  });
-  test('[hole] an approved quiz whose story is gone: refused, no junk node', async () => {
-    await put('cms_quizzes/orphan', { mcqs: [], approvedAt: 1762000000000 });
-    const r = await attempt('orphan');
-    assert.equal(r.status, 404);
-    assert.equal(await get('cms_stories/orphan'), null);
-  });
-  test('[hole] ruling 293: an approved quiz on a RETIRED story is not counted', async () => {
-    await put('cms_stories/pulled', { title: 'P', published: false, hiddenAt: 1 });
-    await put('cms_stories_retired/pulled', { retiredAt: 1 });
-    await put('cms_quizzes/pulled', { mcqs: [], approvedAt: 1762000000000 });
-    const r = await attempt('pulled');
-    assert.equal(r.status, 404);
-    assert.equal(await get('cms_stories/pulled/quizMeta'), null);
-    assert.equal(await get(`quizAttemptCounted/${READER}`), null);
-  });
-  test('an approved quiz on a live story is counted once', async () => {
-    await put('cms_stories/live-one', { title: 'L', quizMeta: { hasQuiz: true, attemptCount: 4 } });
-    await put('cms_quizzes/live-one', { mcqs: [], approvedAt: 1762000000000 });
-    const r1 = await attempt('live-one');
-    assert.equal(r1.status, 200);
-    assert.equal(r1.body.counted, true);
-    const r2 = await attempt('live-one');
-    assert.equal(r2.body.counted, false);
-    assert.equal(await get('cms_stories/live-one/quizMeta/attemptCount'), 5);
-  });
-});
+// ── #7 record-attempt.js: RETIRED in QUIZ-1 GO (29 Nov 2026) ───────────────────────────────────
+// The attempt count moved into /api/quiz's single write. Its guarantees (only an approved quiz on a
+// live, unretired story is counted; a refused call makes no node) are tests/quiz/quiz.emulator.test.mjs:
+// the 404s for a story not live, hidden, retired, unapproved or quiz-less, and the counted-once case.

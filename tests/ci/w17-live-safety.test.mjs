@@ -40,7 +40,7 @@ describe('W17 · the firewall refuses every write path', () => {
   });
   test('the POSTs that only read are allowed; every other /api POST is refused', () => {
     for (const p of ['/api/story', '/api/series/stream', '/api/bookstore/stream', '/api/membership/return-status']) assert.equal(r(SITE + p, 'POST'), null, p);
-    for (const p of ['/api/record-attempt', '/api/evaluate-quiz', '/api/open-pages/moderate', '/api/account/delete', '/api/comments/post', '/api/membership/portal']) assert.equal(r(SITE + p, 'POST'), 'api', p);
+    for (const p of ['/api/quiz', '/api/open-pages/moderate', '/api/account/delete', '/api/comments/post', '/api/membership/portal']) assert.equal(r(SITE + p, 'POST'), 'api', p);
   });
   test('the allow-list is exactly six entries — adding one is a decision, not a convenience', () => {
     assert.equal(ALLOW_POST.length, 6);

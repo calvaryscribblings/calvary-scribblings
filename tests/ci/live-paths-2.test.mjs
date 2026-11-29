@@ -85,15 +85,16 @@ describe('LIVE-PATHS-2 #8 · moderate.js', () => {
   });
 });
 
-describe('LIVE-PATHS-2 #7 · record-attempt', () => {
-  test('the approval and story checks come before the counting write', () => {
-    const s = src('functions/api/record-attempt.js');
-    const check = s.indexOf('cms_quizzes/${slug}/approvedAt.json');
-    const write = s.indexOf("[`cms_stories/${slug}/quizMeta/attemptCount`]");
+describe('LIVE-PATHS-2 #7 · the attempt count (record-attempt, folded into /api/quiz by QUIZ-1)', () => {
+  test('the endpoint refuses a story that is not live, retired or without an approved quiz before it counts', () => {
+    const s = src('functions/api/quiz.js');
+    const check = s.indexOf('if (!servable(c)) return fail(404');
+    const write = s.indexOf("updates[`cms_stories/${slug}/quizMeta/attemptCount`]");
     assert.ok(check > 0 && write > check);
     // Ruling 293: a retired story's quiz is refused too.
-    assert.ok(s.indexOf('cms_stories_retired/${slug}.json') > 0 && s.indexOf('cms_stories_retired/${slug}.json') < write);
-    assert.match(s, /if \(!approvedAt \|\| story === null \|\| retired !== null\)/);
+    assert.match(s, /if \(c\.retired !== null\) return false;/);
+    assert.match(s, /q\.approvedAt/);
+    assert.equal(existsSync(new URL('../../functions/api/record-attempt.js', import.meta.url)), false, 'record-attempt is retired');
   });
 });
 

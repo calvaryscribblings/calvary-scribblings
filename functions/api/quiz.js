@@ -24,8 +24,8 @@
 //     badge engine and scripts/leaderboard-audit.mjs read them unchanged.
 //
 // It replaces the card's direct writes and folds in /api/record-attempt (the attempt count is in the
-// same update now). /api/evaluate-quiz and /api/record-attempt stay only for quiz cards cached before
-// QUIZ-1, and retire when the rules close the client writes.
+// same update now). /api/evaluate-quiz and /api/record-attempt were retired in QUIZ-1 GO (29 Nov 2026),
+// once the rules had closed the client writes.
 import { verifyIdToken, mintAccessToken, SCOPES, dbBase, FIREBASE_TIMEOUT_MS } from './bookstore/_lib.js';
 import { bearerOf } from './_ledger.js';
 import { consume, limitResponse } from './_ratelimit.js';

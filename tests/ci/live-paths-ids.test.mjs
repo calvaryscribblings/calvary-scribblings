@@ -260,11 +260,14 @@ describe('3 · the Worker refuses before the database is called', () => {
 });
 
 describe('3 · the other Functions', () => {
-  test('/api/record-attempt (audit #7)', async () => {
-    const { onRequestPost } = await import('../../functions/api/record-attempt.js');
-    for (const slug of SLUG_BAD) {
-      stubFetch(READER);
-      await refused(await onRequestPost({ request: post('/api/record-attempt', { slug }), env: ENV }), `record ${JSON.stringify(slug)}`);
+  // QUIZ-1 GO: /api/record-attempt and /api/evaluate-quiz are retired; /api/quiz took both over.
+  test('/api/quiz: refused before anything is read or charged', async () => {
+    const { onRequestPost } = await import('../../functions/api/quiz.js');
+    for (const action of ['status', 'hardball', 'submit', 'review']) {
+      for (const slug of SLUG_BAD) {
+        stubFetch(READER);
+        await refused(await onRequestPost({ request: post('/api/quiz', { action, slug }), env: ENV }), `quiz ${action} ${JSON.stringify(slug)}`);
+      }
     }
   });
   test('/api/admin/reset-attempt (audit #6): slug and uid', async () => {
@@ -278,13 +281,6 @@ describe('3 · the other Functions', () => {
     for (const uid of BAD) {
       stubFetch(ADMIN);
       await refused(await onRequestPost({ request: post('/api/admin/reset-attempt', { slug: 'the-call', uid }), env: ENV }), `uid ${JSON.stringify(uid)}`);
-    }
-  });
-  test('/api/evaluate-quiz: refused before the rate limiter writes', async () => {
-    const { onRequestPost } = await import('../../functions/api/evaluate-quiz.js');
-    for (const slug of SLUG_BAD) {
-      stubFetch(READER);
-      await refused(await onRequestPost({ request: post('/api/evaluate-quiz', { slug, type: 'essays' }), env: ENV }), `evaluate ${JSON.stringify(slug)}`);
     }
   });
   test('/api/generate-quiz', async () => {

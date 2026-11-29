@@ -270,7 +270,7 @@ describe('SPOT-1 · the client', () => {
 // ── 6 ───────────────────────────────────────────────────────────────────────────────────────
 describe('SPOT-1 · the quiz endpoints carry no gate', () => {
   test('neither asks the access policy, so neither can lock a Spotlight', () => {
-    for (const f of ['functions/api/generate-quiz.js', 'functions/api/evaluate-quiz.js', 'functions/api/_story-body.js', 'functions/api/record-attempt.js']) {
+    for (const f of ['functions/api/generate-quiz.js', 'functions/api/quiz.js', 'functions/api/_quizMarker.js', 'functions/api/_story-body.js']) {
       const s = src(f);
       assert.equal(/grantFor|policyGrantFor|isGateable|freeByPolicy|freeUntilFor|tierAtLeast/.test(s), false, `${f} asks the access policy`);
       assert.equal(/category === 'poetry'/.test(s), false, `${f} keys on poetry`);

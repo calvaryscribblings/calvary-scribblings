@@ -92,6 +92,8 @@ describe('QUIZ-1 · who may call, and for what', () => {
   });
   for (const [what, fixture] of [
     ['not in the index (not live)', { [`cms_stories_index/${SLUG}`]: null }],
+    // W27 §4, carried over from the retired /api/evaluate-quiz: a hidden story's body never reaches the marker.
+    ['hidden (published: false)', { [`cms_stories_index/${SLUG}/published`]: false }],
     ['retired', { [`cms_stories_retired/${SLUG}`]: { at: 1 } }],
     ['in the Book Reader collection', { [`cms_stories_index/${SLUG}/readerMode`]: true }],
     ['a quiz not yet approved', { [`cms_quizzes/${SLUG}/approvedAt`]: null }],

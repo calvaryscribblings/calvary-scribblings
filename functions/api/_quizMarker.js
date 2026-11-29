@@ -1,6 +1,6 @@
 // QUIZ-1 — THE MARKER: the Claude call that marks a hardball answer and the essays, its prompts, and
-// the caps on it. Shared by functions/api/quiz.js (the quiz endpoint) and functions/api/evaluate-quiz.js
-// (kept for cards cached before QUIZ-1; retired once the rules close the client writes).
+// the caps on it. Used by functions/api/quiz.js (the quiz endpoint). /api/evaluate-quiz, which shared
+// it until the switch-over, was retired in QUIZ-1 GO (29 Nov 2026).
 //
 // Underscore-prefixed, so Pages does not route it.
 import { capFromEnv } from './_ratelimit.js';
