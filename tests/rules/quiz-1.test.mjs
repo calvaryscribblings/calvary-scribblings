@@ -6,6 +6,7 @@
 //   quiz_submissions/{uid}, userStoryTiers/{uid}   the reader (and founders) read their own; no client writes
 //   quiz_attempts/{uid}                     the reader reads their own; no client writes
 //   quiz_locks                              nobody
+//   quiz_resets/{uid}                       founders read; no client writes (ruling 1)
 //   editions/{id}/scores|attempts/{uid}     the reader (and founders) read their own; no client writes
 //   editions/{id}/resets                    founders read; no client writes
 //   storyReads/{slug}/{uid}                 no client writes (the read rule is unchanged this round)
@@ -38,6 +39,7 @@ beforeEach(async () => {
     [`userStoryTiers/${OWNER}/${SLUG}`]: { tier: 'gold', scorePct: 90, completedAt: 1 },
     [`quiz_attempts/${OWNER}/${SLUG}`]: { key: 'k', stage: 'done', tries: 1 },
     [`quiz_locks/${OWNER}`]: { until: 1, id: 'x' },
+    [`quiz_resets/${OWNER}/${SLUG}`]: { fault: 'ours', at: 1, by: FOUNDER_A, prior: { pointsAwarded: 25, submittedAt: 1 } },
     [`editions/test-edition/scores/${OWNER}`]: { points: 45, reachedAt: 1, rankKey: 1, attemptKey: 'k' },
     [`editions/test-edition/attempts/${OWNER}/${SLUG}`]: { key: 'k', at: 1, points: 45 },
     [`editions/test-edition/resets/${OWNER}/${SLUG}`]: { fault: 'ours', at: 1, by: FOUNDER_A },
@@ -102,6 +104,8 @@ describe('QUIZ-1 · the reader\'s quiz records: read your own, write none', () =
   test('a founder reads the resets; a reader does not', async () => {
     await assertSucceeds(founder.ref(`editions/test-edition/resets/${OWNER}/${SLUG}`).get());
     await assertFails(owner.ref(`editions/test-edition/resets/${OWNER}/${SLUG}`).get());
+    await assertSucceeds(founder.ref(`quiz_resets/${OWNER}/${SLUG}`).get());
+    await assertFails(owner.ref(`quiz_resets/${OWNER}/${SLUG}`).get());
   });
   for (const [who, dbf] of [['the reader', () => owner], ['a founder', () => founder]]) {
     test(`${who} cannot write, overwrite or delete a submission, a tier or an attempt`, async () => {
@@ -128,6 +132,8 @@ describe('QUIZ-1 · the reader\'s quiz records: read your own, write none', () =
       await assertFails(db.ref(`editions/test-edition/resets/${OWNER}/${SLUG}`).set(null));
       await assertFails(db.ref(`quiz_locks/${OWNER}`).get());
       await assertFails(db.ref(`quiz_locks/${OWNER}`).set(null));
+      await assertFails(db.ref(`quiz_resets/${OWNER}/${SLUG}`).set(null));
+      await assertFails(db.ref(`quiz_resets/${OWNER}/${SLUG}`).set({ fault: 'ours', at: 2, by: FOUNDER_A, prior: { pointsAwarded: 0 } }));
     }
   });
 });

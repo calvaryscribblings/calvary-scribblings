@@ -35,7 +35,7 @@ import { isId } from '../../app/lib/ids.js';
 import { isReaderCollection } from '../../app/lib/readerCollection.js';
 import { QUIZ_EDITIONS, openEdition, rankKey } from '../../app/lib/quizEditions.js';
 import { asList, splitQuiz } from '../../app/lib/quizSplit.js';
-import { availability, canAttempt, checkMainAnswers, scoreMain, historyDescription, HARDBALL_TRIES, ANSWER_MAX_CHARS } from '../../app/lib/quizAttempt.js';
+import { availability, canAttempt, checkMainAnswers, scoreMain, historyDescription, retakeDescription, allTimePayment, HARDBALL_TRIES, ANSWER_MAX_CHARS } from '../../app/lib/quizAttempt.js';
 import { scoreHardball, scoreEssay } from '../../app/lib/quizScoring.js';
 
 const ACTIONS = ['status', 'hardball', 'submit', 'review'];
@@ -125,6 +125,7 @@ function person(db, uid, slug, edition) {
     submission: db.get(`quiz_submissions/${uid}/${slug}`),
     attempt: db.get(`quiz_attempts/${uid}/${slug}`),
     counted: db.get(`quizAttemptCounted/${uid}/${slug}`),
+    reset: db.get(`quiz_resets/${uid}/${slug}`),      // ruling 1: what a founder reset left to replace or keep
   };
   if (edition) {
     r.editionAttempt = db.get(`editions/${edition.id}/attempts/${uid}/${slug}`);
@@ -303,12 +304,17 @@ async function hardball({ context, env, db, uid, slug, c, quiz, key, edition, bo
     const updates = {
       [`quiz_attempts/${uid}/${slug}`]: { ...record, stage: 'failed', hardballPassed: false, finishedAt: now, scored: { allTime: av.allTime, edition: av.edition } },
     };
+    let change = 0;
     if (av.allTime) {
+      const pay = allTimePayment({ prior: p.reset?.prior || null, fault: p.reset?.fault, earned: 0, now });
+      change = pay.change;
       updates[`quiz_submissions/${uid}/${slug}`] = {
-        hardballPassed: false, attemptIndex: 2, tier: null, pointsAwarded: 0,
+        hardballPassed: false, attemptIndex: 2, tier: null, pointsAwarded: pay.pointsAwarded,
         evaluator: meta.evaluator, fallback: meta.fallback, fallbackReason: meta.fallbackReason,
         hardballReasoning: meta.reasoning, hardballConfidence: meta.confidence, submittedAt: now,
+        ...retakeFields(p.reset, pay),
       };
+      payAllTime(updates, uid, slug, pay, p.reset, 'Hardball not passed', now);
       countAttempt(updates, uid, slug, p.counted);
     }
     if (av.edition) {
@@ -316,13 +322,33 @@ async function hardball({ context, env, db, uid, slug, c, quiz, key, edition, bo
       Object.assign(updates, editionScoreUpdate(edition, uid, p.editionScore, 0, av.replaces ? p.editionAttempt : null, attemptKey, now));
     }
     await db.patch(updates);
-    return json({ ok: true, passed: false, triesUsed: used, triesLeft: 0, stage: 'failed', scored: { allTime: av.allTime, edition: av.edition } });
+    return json({ ok: true, passed: false, triesUsed: used, triesLeft: 0, stage: 'failed', scored: { allTime: av.allTime, allTimePoints: change, edition: av.edition } });
   } catch (e) {
     console.error('[quiz] hardball write failed:', e.message);
     return fail(502, 'unavailable', 'Your answer couldn’t be saved just now. Please try again.');
   } finally {
     await release();
   }
+}
+
+/**
+ * RULING 1: an all-time attempt's payment. The total moves by `pay.change` with one history line
+ * (type 'quiz') saying so; a retake's line says what it replaced. The reset record is used up here.
+ */
+function payAllTime(updates, uid, slug, pay, reset, label, now) {
+  if (pay.change !== 0) {
+    updates[`points/${uid}/total`] = { '.sv': { increment: pay.change } };
+    updates[`points/${uid}/history/${pushId(now)}`] = {
+      type: 'quiz', amount: pay.change, slug, createdAt: now,
+      description: reset?.prior ? retakeDescription(slug, label, Number(reset.prior.pointsAwarded) || 0) : historyDescription(slug, label),
+    };
+  }
+  if (reset) updates[`quiz_resets/${uid}/${slug}`] = null;
+}
+/** A retake's submission says what it replaced (ruling 1); a first attempt keeps its old shape. */
+function retakeFields(reset, pay) {
+  if (!reset?.prior) return {};
+  return { paid: pay.paid, retake: { fault: reset.fault, priorPoints: Number(reset.prior.pointsAwarded) || 0, change: pay.change, resetAt: reset.at ?? null } };
 }
 
 /** The attempt count, once per reader per story (what /api/record-attempt did). */
@@ -362,8 +388,12 @@ async function submit({ context, env, db, uid, slug, c, quiz, key, edition, body
     if (p.attempt?.key !== a.key || p.attempt.stage !== 'main') return fail(409, 'stale', 'This quiz changed while it was being marked. Please reload.');
     const av = availability({ submission: p.submission, edition, editionAttempt: p.editionAttempt, editionReset: p.editionReset });
     const points = s.pointsAwarded;
+    // RULING 1: after a founder reset, what the all-time record pays is replaced (ours) or kept (other).
+    const pay = av.allTime ? allTimePayment({ prior: p.reset?.prior || null, fault: p.reset?.fault, earned: points, now }) : null;
+    const retake = !!(pay && p.reset?.prior);
     const result = {
-      tier: s.tier, label: s.label, pointsAwarded: points, mcqScore: s.mcqScore, essayScore: s.essayScore, totalPercent: s.totalPercent,
+      // The card's "+N Scribbles": a retake outside an edition shows only what it added to the total.
+      tier: s.tier, label: s.label, pointsAwarded: retake && !av.edition ? Math.max(0, pay.change) : points, mcqScore: s.mcqScore, essayScore: s.essayScore, totalPercent: s.totalPercent,
       attemptIndex: Number(a.passedOnTry) || 1, evaluator: marked.evaluator, fallback: marked.fallback, fallbackReason: marked.fallbackReason, essayEvals,
     };
     const updates = {
@@ -372,14 +402,12 @@ async function submit({ context, env, db, uid, slug, c, quiz, key, edition, body
     if (av.allTime) {
       updates[`quiz_submissions/${uid}/${slug}`] = {
         hardballPassed: true, attemptIndex: result.attemptIndex, mcqAnswers, essayAnswers,
-        mcqScore: s.mcqScore, essayScore: s.essayScore, totalPercent: s.totalPercent, tier: s.tier, pointsAwarded: points,
+        mcqScore: s.mcqScore, essayScore: s.essayScore, totalPercent: s.totalPercent, tier: s.tier, pointsAwarded: pay.pointsAwarded,
         evaluator: result.evaluator, fallback: result.fallback, fallbackReason: result.fallbackReason, essayEvals, submittedAt: now,
+        ...retakeFields(p.reset, pay),
       };
       updates[`userStoryTiers/${uid}/${slug}`] = { tier: s.tier, scorePct: s.totalPercent, completedAt: now };
-      if (points > 0) {
-        updates[`points/${uid}/total`] = { '.sv': { increment: points } };
-        updates[`points/${uid}/history/${pushId(now)}`] = { type: 'quiz', amount: points, description: historyDescription(slug, s.label), slug, createdAt: now };
-      }
+      payAllTime(updates, uid, slug, pay, p.reset, s.label, now);
       countAttempt(updates, uid, slug, p.counted);
     }
     if (av.edition) {
@@ -387,7 +415,7 @@ async function submit({ context, env, db, uid, slug, c, quiz, key, edition, body
       Object.assign(updates, editionScoreUpdate(edition, uid, p.editionScore, points, av.replaces ? p.editionAttempt : null, a.key, now));
     }
     await db.patch(updates);
-    return json({ ok: true, result, scored: { allTime: av.allTime, allTimePoints: av.allTime ? points : 0, edition: av.edition, editionPoints: av.edition ? points : 0 } });
+    return json({ ok: true, result, scored: { allTime: av.allTime, allTimePoints: av.allTime ? pay.change : 0, edition: av.edition, editionPoints: av.edition ? points : 0 } });
   } catch (e) {
     console.error('[quiz] submit write failed:', e.message);
     return fail(502, 'unavailable', 'Your answers couldn’t be saved just now. Please submit again.');

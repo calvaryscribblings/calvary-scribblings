@@ -25,7 +25,9 @@
 // THE FOUR TERMS
 //
 //   quiz     Σ quiz_submissions/{uid}/{slug}.pointsAwarded where submittedAt is
-//            in window. The strongest term — one record per slug, retakes are
+//            in window. (Ruling 1, 29 Nov 2026: a retake after a founder reset carries
+//            `paid`, the dated pieces that make up its pointsAwarded, and each piece
+//            counts at its own date: app/lib/quizAttempt.js quizPointsInWindow.) The strongest term — one record per slug, retakes are
 //            locked out by the UI (QuizCard quizState 'D'), and on live data it
 //            accounts for 96.4% of all points ever awarded.
 //
@@ -76,6 +78,7 @@ import { fileURLToPath } from 'node:url';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getDatabase } from 'firebase-admin/database';
 import { getBoard } from '../app/lib/leaderboards.js';
+import { quizPointsInWindow } from '../app/lib/quizAttempt.js';
 import { readOnlyDb } from './safety/guard.mjs'; // SAFETY-1: read-only, enforced (any write throws)
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -173,9 +176,8 @@ async function main() {
 
     // quiz
     let quiz = 0;
-    for (const rec of Object.values(quizzes[uid] || {})) {
-      if (inWindow(rec?.submittedAt) && typeof rec?.pointsAwarded === 'number') quiz += rec.pointsAwarded;
-    }
+    // RULING 1: a retake's submission carries `paid`, the dated pieces of its pointsAwarded.
+    for (const rec of Object.values(quizzes[uid] || {})) quiz += quizPointsInWindow(rec, inWindow);
 
     // comment milestones
     const times = commentTimes.get(uid) || [];

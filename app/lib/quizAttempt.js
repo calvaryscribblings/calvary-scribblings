@@ -74,3 +74,54 @@ export function historyDescription(slug, label) {
   const title = slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   return `${title} — ${label}`;
 }
+
+// ── RULING 1 (Ikenna, 29 Nov 2026): ALL-TIME POINTS AFTER A FOUNDER RESET ─────────────────────────
+// After an OUR-FAULT reset the retake's points REPLACE the earlier attempt's; after ANY OTHER reset
+// the retake earns no all-time points. Points are never paid twice.
+//
+// A reset deletes the submission, so it first keeps what that submission had paid in
+// quiz_resets/{uid}/{slug}.prior (functions/api/admin/reset-attempt.js). The retake's submission then
+// carries `pointsAwarded` = what this quiz has paid into points/{uid}/total ALL TOLD, and `paid`, the
+// dated pieces that make it up, so the audit's windowed quiz term (quizPointsInWindow) certifies a
+// total that moved twice: once for the first attempt, once for the retake's change.
+
+/** The dated payments a submission stands for: its `paid` ledger, or (older shape) one piece. */
+export function paidPieces(sub) {
+  if (!sub || typeof sub !== 'object') return [];
+  if (Array.isArray(sub.paid)) {
+    return sub.paid.filter((p) => p && Number(p.amount)).map((p) => ({ at: Number(p.at) || 0, amount: Number(p.amount) }));
+  }
+  const n = Number(sub.pointsAwarded) || 0;
+  return n ? [{ at: Number(sub.submittedAt) || 0, amount: n }] : [];
+}
+
+/**
+ * What an all-time attempt pays.
+ *   prior   quiz_resets/{uid}/{slug}.prior (what the reset submission had paid), or null
+ *   fault   that reset's fault, 'ours' | 'other'
+ *   earned  this attempt's points by the tier table
+ * → { pointsAwarded, change, paid }
+ *   pointsAwarded  the quiz's all-time points from now on (the submission's field)
+ *   change         what points/{uid}/total moves by (its history line's amount)
+ *   paid           the submission's ledger, or null for a first attempt (the shape before QUIZ-1)
+ */
+export function allTimePayment({ prior, fault, earned, now }) {
+  if (!prior) return { pointsAwarded: earned, change: earned, paid: null };
+  const before = Number(prior.pointsAwarded) || 0;
+  const pointsAwarded = fault === 'ours' ? earned : before;
+  const change = pointsAwarded - before;
+  const pieces = paidPieces(prior);
+  return { pointsAwarded, change, paid: change !== 0 ? [...pieces, { at: now, amount: change }] : pieces };
+}
+
+/** The leaderboard audit's quiz term for one submission: the points it paid inside the window. */
+export function quizPointsInWindow(sub, inWindow) {
+  if (!sub || typeof sub !== 'object') return 0;
+  if (Array.isArray(sub.paid)) return paidPieces(sub).reduce((s, p) => s + (inWindow(p.at) ? p.amount : 0), 0);
+  return inWindow(sub.submittedAt) && typeof sub.pointsAwarded === 'number' ? sub.pointsAwarded : 0;
+}
+
+/** The history line of a retake that changed the total. */
+export function retakeDescription(slug, label, before) {
+  return `${historyDescription(slug, label)} (retake, replaces ${before})`;
+}

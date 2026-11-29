@@ -93,6 +93,7 @@ export const OWNED_NODES = [
                        // the drain drops them as no_device on its next pass, and the job prunes the rest.
   'quiz_attempts',     // QUIZ-1: their quiz attempts in progress and finished (server-written) — theirs alone
   'quiz_locks',        // QUIZ-1: a 15-second lease on their own quiz writes — nothing to keep
+  'quiz_resets',       // QUIZ-1 ruling 1: what a founder reset of their quiz left for the retake — theirs alone
   'print_orders',      // SHOP-B1 (ruling 404): the paperback orders kept in their account. Ours goes with the
                        // account; the shop's own record of a paid order is the shop's (docs/ACCOUNT-CONTRACT.md §6.2).
 ].filter((v, i, a) => a.indexOf(v) === i);

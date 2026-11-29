@@ -135,14 +135,29 @@ async function patchRoot(budget, fbDb, bearer, patch, what) {
 
 // ── Single reset / unlock ─────────────────────────────────────────────────────
 
+/**
+ * RULING 1 (29 Nov): what the reset submission had paid, kept for the retake to replace (ours) or
+ * keep (other). With no submission (a retake begun after an earlier reset, never finished), the
+ * earlier record's `prior` is carried, so what was paid is never forgotten; the latest fault rules.
+ */
+export function resetRecord(sub, existing, fault, now, by) {
+  const prior = sub && typeof sub === 'object'
+    ? { pointsAwarded: Number(sub.pointsAwarded) || 0, submittedAt: sub.submittedAt ?? null, ...(Array.isArray(sub.paid) ? { paid: sub.paid } : {}) }
+    : existing?.prior ?? null;
+  return { fault, at: now, by, prior };
+}
+
 async function resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, action, reason, fault, edition, now) {
-  const [checkRes, attemptRes] = await Promise.all([
-    budget.fetch(`${fbDb}/quiz_submissions/${targetUid}/${slug}.json?shallow=true`, { headers: bearer }),
+  const [checkRes, attemptRes, resetRes] = await Promise.all([
+    budget.fetch(`${fbDb}/quiz_submissions/${targetUid}/${slug}.json`, { headers: bearer }),
     budget.fetch(`${fbDb}/quiz_attempts/${targetUid}/${slug}.json?shallow=true`, { headers: bearer }),
+    budget.fetch(`${fbDb}/quiz_resets/${targetUid}/${slug}.json`, { headers: bearer }),
   ]);
-  if (!checkRes.ok || !attemptRes.ok) throw new Error(`Submission read failed (${checkRes.status}/${attemptRes.status})`);
-  const hadSubmission = (await checkRes.json()) !== null;
+  if (!checkRes.ok || !attemptRes.ok || !resetRes.ok) throw new Error(`Submission read failed (${checkRes.status}/${attemptRes.status}/${resetRes.status})`);
+  const submission = await checkRes.json();
+  const hadSubmission = submission !== null;
   const hadAttempt = (await attemptRes.json()) !== null;
+  const existingReset = await resetRes.json();
   if (!hadSubmission && !hadAttempt) return { wasReset: false };
 
   const targetHandle = await lookupUsername(budget, fbDb, bearer, targetUid);
@@ -153,6 +168,7 @@ async function resetSingle(budget, fbDb, bearer, adminUid, targetUid, slug, acti
     [`quizAttemptCounted/${targetUid}/${slug}`]: null,
     [`userStoryTiers/${targetUid}/${slug}`]:     null,
     [`quiz_attempts/${targetUid}/${slug}`]:      null,
+    [`quiz_resets/${targetUid}/${slug}`]:        resetRecord(submission, existingReset, fault, now, adminUid),
     [`quizResetLog/${pushId(now)}`]: {
       adminUid, targetUid, targetHandle, slug,
       action, fault, reason: reason || null, timestamp: now, edition: edition ? edition.id : null,
@@ -197,6 +213,7 @@ async function resetBulk(budget, fbDb, bearer, adminUid, slug, reason, fault, ed
     patch[`quizAttemptCounted/${uid}/${slug}`] = null;
     patch[`userStoryTiers/${uid}/${slug}`]     = null;
     patch[`quiz_attempts/${uid}/${slug}`]      = null;
+    patch[`quiz_resets/${uid}/${slug}`]        = resetRecord(all[uid][slug], null, fault, now, adminUid);
     patch[`quizResetLog/${run}-${uid}`] = {
       adminUid, targetUid: uid, targetHandle: handles[i], slug,
       action: 'bulk', fault, reason: reason || null, timestamp: now, runId: run, edition: edition ? edition.id : null,

@@ -10,6 +10,7 @@ import { handleReset } from '../../functions/api/admin/reset-attempt.js';
 import { EVAL_CAPS } from '../../functions/api/_quizMarker.js';
 import { SYSTEM_PROMPT_SOFT, SYSTEM_PROMPT_STRICT } from '../../functions/api/_quizMarker.js';
 import { compareStanding, rankKey } from '../../app/lib/quizEditions.js';
+import { quizPointsInWindow } from '../../app/lib/quizAttempt.js';
 
 const SLUG = 'quiz1-fixture-story';
 const UID = 'quiz1ReaderUid00000000000001';
@@ -37,8 +38,8 @@ async function call(action, body = {}, { token = tokenFor(UID), editions = [], n
   await settle();
   return { status: res.status, ...(await res.json()) };
 }
-async function reset(uid, fault, { editions = [] } = {}) {
-  const { ctx } = context(request('/api/admin/reset-attempt', { body: { uid, slug: SLUG, action: 'reset', fault, reason: 'fixture' }, token: tokenFor(FOUNDER) }));
+async function reset(uid, fault, { editions = [], action = 'reset' } = {}) {
+  const { ctx } = context(request('/api/admin/reset-attempt', { body: { uid, slug: SLUG, action, fault, reason: 'fixture' }, token: tokenFor(FOUNDER) }));
   const res = await handleReset(ctx, { admin: (c) => c?.uid === FOUNDER, now: Date.now(), editions });
   return { status: res.status, ...(await res.json()) };
 }
@@ -469,5 +470,117 @@ describe('QUIZ-1.1 · resets during an edition', () => {
     await take({ editions });
     await reset(UID, 'other', { editions });
     assert.equal((await get(`editions/test-edition/resets/${UID}/${SLUG}`)).fault, 'other');
+  });
+});
+
+// ── RULING 1 (Ikenna, 29 Nov): all-time points after a founder reset ─────────────────────────────
+// Our fault: the retake's points REPLACE the earlier attempt's. Any other reason: the retake earns no
+// all-time points. Never paid twice. Whatever a retake changes, its history line (type 'quiz') says
+// so, and the audit's quiz term (scripts/leaderboard-audit.mjs, quizPointsInWindow) still certifies.
+describe('RULING 1 · all-time points after a reset: replaced (ours) or kept (other), never paid twice', () => {
+  /** The three numbers that must agree: the total, the audit's quiz term, the 'quiz' history lines. */
+  async function books(uid = UID) {
+    const total = (await get(`points/${uid}/total`)) || 0;
+    const subs = (await get(`quiz_submissions/${uid}`)) || {};
+    const audit = Object.values(subs).reduce((s, r) => s + quizPointsInWindow(r, (t) => typeof t === 'number'), 0);
+    const lines = Object.values((await get(`points/${uid}/history`)) || {}).filter((h) => h.type === 'quiz');
+    return { total, audit, history: lines.reduce((s, h) => s + h.amount, 0), lines };
+  }
+  const certified = async (n) => {
+    const b = await books();
+    assert.deepEqual([b.total, b.audit, b.history], [n, n, n], `total / audit quiz term / history: ${JSON.stringify(b)}`);
+    return b;
+  };
+  const failHardball = async (opts) => { marker.hardball = false; await call('hardball', { answer: 'x' }, opts); const r = await call('hardball', { answer: 'y' }, opts); marker.hardball = true; return r; };
+
+  test('our fault, retake scores higher: 25 is REPLACED by 50; one history line of +25 says it was a retake', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    await reset(UID, 'ours');
+    const r = await take();                                                   // 50
+    assert.equal(r.scored.allTimePoints, 25, 'the total moved by the difference');
+    const b = await certified(50);
+    assert.equal(b.lines.length, 2);
+    const line = b.lines.find((l) => l.amount === 25 && /retake/.test(l.description));
+    assert.ok(line, JSON.stringify(b.lines));
+    assert.equal(line.slug, SLUG);
+    const sub = await get(`quiz_submissions/${UID}/${SLUG}`);
+    assert.deepEqual([sub.pointsAwarded, sub.tier, sub.retake.fault, sub.retake.priorPoints, sub.retake.change], [50, 'platinum', 'ours', 25, 25]);
+  });
+  test('our fault, retake scores lower: 50 is REPLACED by 25; the line is −25', async () => {
+    await take();                                                             // 50
+    await reset(UID, 'ours');
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    const b = await certified(25);
+    assert.ok(b.lines.some((l) => l.amount === -25 && /retake/.test(l.description)), JSON.stringify(b.lines));
+  });
+  test('our fault, retake fails the hardball: the 25 is replaced by 0', async () => {
+    await take({}, { mcq: [0, 0, 0] });
+    await reset(UID, 'ours');
+    await failHardball();
+    await certified(0);
+    assert.equal((await get(`quiz_submissions/${UID}/${SLUG}`)).pointsAwarded, 0);
+  });
+  test('any other reason: the retake earns NO all-time points; the 25 already paid stands; no new line', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    await reset(UID, 'other');
+    const r = await take();                                                   // would be 50
+    assert.deepEqual([r.scored.allTimePoints, r.result.pointsAwarded], [0, 0], 'the card shows no Scribbles earned');
+    const b = await certified(25);
+    assert.equal(b.lines.length, 1);
+    const sub = await get(`quiz_submissions/${UID}/${SLUG}`);
+    assert.deepEqual([sub.pointsAwarded, sub.tier, sub.retake.fault, sub.retake.change], [25, 'platinum', 'other', 0]);
+  });
+  test('any other reason, retake fails the hardball: the 25 still stands', async () => {
+    await take({}, { mcq: [0, 0, 0] });
+    await reset(UID, 'other');
+    await failHardball();
+    await certified(25);
+  });
+  test('two resets before the retake: what was paid is kept, and the LAST fault rules', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    await reset(UID, 'ours');
+    await call('hardball', { answer: 'by the lantern' });                     // a retake begun, not finished
+    await reset(UID, 'other');
+    await take();
+    await certified(25);
+  });
+  test('a bulk reset keeps what each reader was paid', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    assert.equal((await reset(undefined, 'ours', { action: 'bulk' })).resetCount, 1);
+    await take();
+    await certified(50);
+  });
+  test('the reset record is used up by the retake: a later reset starts from the retake', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25
+    await reset(UID, 'ours');
+    await take();                                                             // 50
+    assert.equal(await get(`quiz_resets/${UID}/${SLUG}`), null);
+    await reset(UID, 'ours');
+    await take({}, { mcq: [0, 0, 0] });                                       // back to 25
+    await certified(25);
+  });
+  test('a reset of an attempt never finished (nothing paid): the retake pays in full, whatever the fault', async () => {
+    await call('hardball', { answer: 'by the lantern' });
+    await reset(UID, 'other');
+    await take();
+    await certified(50);
+  });
+  test('the audit counts each payment at its own date: a window holding only the retake certifies only its change', async () => {
+    await take({}, { mcq: [0, 0, 0] });                                       // 25, before the split
+    const split = Date.now() + 1;
+    while (Date.now() <= split) { /* the next millisecond */ }
+    await reset(UID, 'ours');
+    await take();                                                             // +25, after it
+    const sub = await get(`quiz_submissions/${UID}/${SLUG}`);
+    assert.equal(quizPointsInWindow(sub, (t) => t > split), 25);
+    assert.equal(quizPointsInWindow(sub, (t) => t <= split), 25);
+    assert.equal(quizPointsInWindow(sub, () => true), 50);
+  });
+  test('a first attempt keeps the shape it always had: no paid, no retake', async () => {
+    await take();
+    const sub = await get(`quiz_submissions/${UID}/${SLUG}`);
+    assert.equal(sub.paid, undefined);
+    assert.equal(sub.retake, undefined);
+    await certified(50);
   });
 });
