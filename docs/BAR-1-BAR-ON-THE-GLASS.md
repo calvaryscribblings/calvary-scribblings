@@ -114,6 +114,27 @@ fixed overlay reachable on the 25 site-bar pages, four import levels deep plus t
 | Verify-email banner | 998 | below by design, **above mid-arrival** | below | z: it sits at top 68px, under the bar, so it never meets it |
 | Square button (tablet) | 900 | below; above mid-arrival | below | z, bottom-right, never meets the bar |
 
+**The story page (`/stories/[slug]`, QUIZ-1 GO, 29 Nov 2026).** The story bar is `z-index: 999`, a
+child of `<body>`. The page's content wrapper (`.story-fade-in`) runs a fill-forwards opacity
+animation, and an animation in effect on opacity makes its element a stacking context, at level 0.
+Every fixed overlay rendered inside that wrapper competed at 0, whatever its own z, so the bar painted
+over the quiz's overlays whenever it was shown. Measured with `elementFromPoint`, the bar shown, at
+390, 430 and 1024, on dafb47f1 and on 4a2abddf alike: the bar covered the guidelines overlay's top
+strip and the result animation's Skip (y 28–46, under a bar 0–41 on a phone and 0–57 at 1024).
+CI's card test hit it once the bar happened to be shown. The quiz's three overlays now render into
+`<body>` (`toBody` in `app/components/QuizCard.js`), where they compete in the root context at their
+own z, as the sign-in box does against the site bar.
+
+| Story page overlay | z-index | On dafb47f1 | Now | Proof |
+|---|---|---|---|---|
+| Quiz guidelines | 9000 | **below** (inside the wrapper) | above | browser, 390 / 430 / 1024 (`tests/quiz/stacking.spec.mjs`, red first) |
+| Quiz result animation (Skip) | 9500 | **below**; Skip covered | above | same |
+| Quiz badge toast | 9999 | below, but at the foot of the screen, never meets the bar | above | browser (measured) |
+| Quiz hardball, questions, review | in the page flow | scroll under the bar like any text | same | browser: on top wherever on screen |
+
+The same wrapper still holds any other fixed element a story page renders inside it. A new overlay
+on a story page goes into `<body>` too.
+
 The only change is mid-arrival. On dafb47f1 the bar sat inside the transformed wrapper for the lift
 (about a second), so anything positioned outside it painted over it, including the verify banner and
 the Square button. Neither one overlaps the bar, so nothing a reader can see changes.

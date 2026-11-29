@@ -213,7 +213,7 @@ export default function QuizResultAnimation({ result, onDone }) {
   }, [phase]);
 
   return (
-    <div style={{
+    <div data-quiz-overlay="result" style={{
       position: 'fixed', inset: 0, zIndex: 9500,
       background: 'rgba(10,10,10,0.97)',
       display: 'flex', flexDirection: 'column',

@@ -247,7 +247,9 @@ describe('bulk quiz reset: the run is the unit', () => {
     assert.equal(s.log.length, 1);
     assert.equal(s.log[0].targetUid, reader(1));
     assert.equal(s.attemptCount, 2 + 7 - 1);
-    assert.ok(L.calls.at(-1) <= 6, `single reset used ${L.calls.at(-1)}`);
+    // 7: sign-in check, token, the submission, the attempt, the saved reset (QUIZ-1 ruling 1: a second
+    // reset before the retake must carry forward what the first one kept), the handle, the PATCH.
+    assert.ok(L.calls.at(-1) <= 7, `single reset used ${L.calls.at(-1)}`);
   });
 });
 

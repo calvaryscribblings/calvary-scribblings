@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { checkAndAwardBadges } from '../lib/badgeEngine';
 import QuizGuidelinesModal from './QuizGuidelinesModal';
 import QuizHardball from './QuizHardball';
@@ -523,6 +524,17 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
   return null;
 }
 
+// ── The card's fixed overlays live in <body> ──────────────────────────────────
+// QUIZ-1 GO (29 Nov 2026): the story page's content wrapper (.story-fade-in) runs a fill-forwards
+// opacity animation, and an animation in effect on opacity makes its element a stacking context. Every
+// fixed overlay rendered inside it competed at that wrapper's level (0), so the story bar (z 999, a
+// child of <body>) painted over the guidelines (9000), the result animation (9500) and the badge
+// toast (9999): the bar covered the result's Skip at 390, 430 and 1024, on dafb47f1 and since.
+// Rendered into <body>, they compete in the root stacking context at their own z, as the sign-in box
+// does against the site bar (docs/BAR-1-BAR-ON-THE-GLASS.md §3a). Overlays only open on a tap, so
+// <body> always exists by then.
+const toBody = (node) => (typeof document !== 'undefined' ? createPortal(node, document.body) : node);
+
 // ── Badge toast ───────────────────────────────────────────────────────────────
 
 function BadgeToast({ badge, onDismiss }) {
@@ -531,7 +543,7 @@ function BadgeToast({ badge, onDismiss }) {
     return () => clearTimeout(t);
   }, [badge.id]);
   return (
-    <div style={{
+    <div data-quiz-overlay="badge" style={{
       position: 'fixed', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)',
       background: '#111', border: '1px solid rgba(167,139,250,0.35)', borderRadius: 12,
       padding: '0.75rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem',
@@ -876,7 +888,7 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
         )}
 
         {/* Guidelines modal (fixed overlay) */}
-        {view === 'guidelines' && (
+        {view === 'guidelines' && toBody(
           <QuizGuidelinesModal
             onBegin={handleGuidelinesBegin}
             onCancel={handleGuidelinesCancel}
@@ -957,14 +969,14 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
       </div>
 
       {/* Result animation (fixed overlay) */}
-      {view === 'animation' && animResult && (
+      {view === 'animation' && animResult && toBody(
         <QuizResultAnimation
           result={animResult}
           onDone={handleAnimationDone}
         />
       )}
 
-      {badgeToastQueue.length > 0 && (
+      {badgeToastQueue.length > 0 && toBody(
         <BadgeToast badge={badgeToastQueue[0]} onDismiss={() => setBadgeToastQueue(q => q.slice(1))} />
       )}
 

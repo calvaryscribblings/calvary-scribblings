@@ -15,7 +15,7 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
   }, []);
 
   return (
-    <div style={{
+    <div data-quiz-overlay="guidelines" style={{
       position: 'fixed', inset: 0, zIndex: 9000,
       background: 'rgba(10,10,10,0.92)',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
