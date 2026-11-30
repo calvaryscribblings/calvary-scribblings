@@ -86,7 +86,7 @@ import { quizPointsInWindow } from '../app/lib/quizAttempt.js';
 import { isDated } from '../app/lib/leaderboards.js';
 import { editionWindow } from '../app/lib/quizEditions.js';
 import { auditEdition } from '../app/lib/editionAudit.js';
-import { editionNodes, testAccountSet } from './editions/data.mjs';
+import { editionNodes, testAccountSet, testEditionBoard } from './editions/data.mjs';
 import { LATE_MS } from './editions/close.mjs';
 import { readOnlyDb } from './safety/guard.mjs'; // SAFETY-1: read-only, enforced (any write throws)
 
@@ -118,14 +118,23 @@ function londonStamp(ms) {
 async function main() {
   if (!boardId) fail('Board id required.\n    node scripts/leaderboard-audit.mjs <boardId>');
 
-  const board = getBoard(boardId);
+  // QUIZ-2.1: on the database emulator only, a test may date the edition (scripts/editions/data.mjs).
+  const testBoard = boardId === 'winter-2026' ? testEditionBoard() : null;
+  const board = testBoard ?? getBoard(boardId);
   if (!board) fail(`Unknown board "${boardId}". Known boards live in app/lib/leaderboards.js.`);
 
   const { startsAt, endsAt } = board;
   const inWindow = (t) => typeof t === 'number' && t >= startsAt && t <= endsAt;
 
-  const serviceAccount = JSON.parse(await readFile(resolve(ROOT, 'serviceAccountKey.json'), 'utf8'));
-  initializeApp({ credential: cert(serviceAccount), databaseURL: DB_URL });
+  const emulator = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+  if (emulator) {
+    // firebase-admin talks to the emulator itself when this variable is set; no credential is read.
+    const ns = process.env.GUARD_DB_NAMESPACE || process.env.GCLOUD_PROJECT || 'demo-safety';
+    initializeApp({ projectId: ns, databaseURL: `http://${emulator}?ns=${ns}` });
+  } else {
+    const serviceAccount = JSON.parse(await readFile(resolve(ROOT, 'serviceAccountKey.json'), 'utf8'));
+    initializeApp({ credential: cert(serviceAccount), databaseURL: DB_URL });
+  }
   const db = readOnlyDb(getDatabase());
 
   // QUIZ-2: a quiz edition is certified from its own server-written records, not from points totals.

@@ -9,14 +9,17 @@
 // reachedAt; if no row is, their score shows beneath the board instead.
 //
 // DARK. Until WINTER_2026.opensAt is set there are no dates, and a reader sees nothing about the
-// edition here: a plain "nothing here yet" and the way to the programme. A founder sees the page as
-// it will be, marked as a preview, with whatever the board node holds.
+// edition here: a plain "nothing here yet" and the way to the programme. QUIZ-2.1: a founder with
+// the edition preview on (app/lib/editionPreview.js) sees the page as readers will once the dates
+// are set, as if the edition had opened today, marked as a preview, with whatever the board node
+// holds. With the preview off a founder sees what readers see.
 //
 // No join button and no prices anywhere on this page: the app links to it.
 import { ref, get } from 'firebase/database';
 import { db } from '../lib/firebaseCore';
 import { useAuth } from '../lib/AuthContext';
 import { isFounder } from '../lib/founders';
+import { useEditionPreviewBoard, useEditionPreviewState } from '../lib/editionPreview';
 import { isDated, prizePool, ordinal, programStatusLabel, PROGRAM_DETAILS_HREF } from '../lib/leaderboards';
 import { BOARD_PATH } from '../lib/editionBoard';
 import { useContestPhase } from '../lib/useContestPhase';
@@ -38,13 +41,16 @@ const when = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/Lo
 
 export default function EditionBoard({ board: configBoard }) {
   // The config, or (emulator browser tests only, app/lib/editionSeam.js) the config with a test's dates.
-  const board = clientEditionBoard(configBoard);
+  // QUIZ-2.1: or, for a founder with the edition preview on, the edition as if it opened today.
+  const previewed = useEditionPreviewBoard(configBoard);
+  const board = previewed ?? clientEditionBoard(configBoard);
   const { user, loading: authLoading } = useAuth() || {};
   const uid = user?.uid || null;
   const founder = isFounder(uid);
+  const { known: previewKnown } = useEditionPreviewState(user);
   const dated = isDated(board);
   const { phase } = useContestPhase(board);
-  const show = dated || founder;
+  const show = dated;
 
   const boardRead = useReliableLoad(async () => {
     if (!show) return null;
@@ -57,7 +63,7 @@ export default function EditionBoard({ board: configBoard }) {
     return snap.exists() ? snap.val() : null;
   }, [show, uid, board.boardId]);
 
-  if (authLoading) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
+  if (authLoading || (founder && !previewKnown)) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
   if (!show) return <Dark />;
 
   const data = boardRead.data || null;
@@ -71,7 +77,7 @@ export default function EditionBoard({ board: configBoard }) {
       <Navbar />
       <div data-edition-board={board.boardId} style={{ minHeight: '100vh', background: '#0a0a0a', paddingTop: 68 }}>
         <div style={{ maxWidth: 760, margin: '0 auto', padding: '2.5rem 4% 6rem' }}>
-          {!dated && (
+          {previewed && (
             <div data-edition-preview style={{ margin: '0 0 1.5rem', padding: '0.7rem 1rem', borderRadius: 10, border: '1px dashed rgba(167,139,250,0.5)', fontFamily: DISPLAY, fontSize: '0.95rem', color: '#c4b5fd' }}>
               Founder preview. {board.edition} has no dates yet, so readers see nothing on this page.
             </div>
@@ -161,7 +167,7 @@ export default function EditionBoard({ board: configBoard }) {
           )}
 
           <div style={{ marginTop: '2.5rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-            {(board.termsApproved || founder) && (
+            {(board.termsApproved || previewed) && (
               <a href={board.termsHref} style={{ fontFamily: DISPLAY, fontSize: '0.95rem', color: '#a78bfa', textDecoration: 'underline' }}>
                 The terms{board.termsApproved ? '' : ' (draft, founders only)'}
               </a>

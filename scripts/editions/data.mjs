@@ -2,7 +2,8 @@
 // function takes the guard (or a read-only handle) and only calls get().
 //
 // It prints nothing. The callers print counts only (W12: Actions logs are public).
-import { QUIZ_EDITIONS } from '../../app/lib/quizEditions.js';
+import { QUIZ_EDITIONS, editionWindow } from '../../app/lib/quizEditions.js';
+import { WINTER_2026, quizEdition } from '../../app/lib/leaderboards.js';
 import { isId } from '../../app/lib/ids.js';
 
 /** The private list of test accounts kept off the board. */
@@ -12,8 +13,23 @@ export const LIVE_TEST_READER_PATH = 'ops/live_test_reader';
 /** Test buyers (functions/api/_money.js TEST_BUYERS_PATH) are test accounts too. */
 export const TEST_BUYERS_PATH = 'ops/test_buyers';
 
+/**
+ * QUIZ-2.1 — THE TESTS' WAY TO RUN THE REAL JOBS. The shipped config has no dates, so the jobs run as
+ * whole processes (tests/quiz/edition-logs.emulator.test.mjs: what reaches a public log) would have
+ * nothing to do. EDITION_TEST_OPENS_AT (epoch ms, 00:00 London) dates Winter 2026 for that run, and
+ * ONLY when the database emulator is the target: with FIREBASE_DATABASE_EMULATOR_HOST unset (every
+ * production run) it is ignored. Null when not in force.
+ */
+export function testEditionBoard(env = process.env) {
+  if (!env.FIREBASE_DATABASE_EMULATOR_HOST || !env.EDITION_TEST_OPENS_AT) return null;
+  return quizEdition({ ...WINTER_2026, opensAt: Number(env.EDITION_TEST_OPENS_AT) });
+}
+
 /** The dated quiz editions, from the config (app/lib/leaderboards.js → QUIZ_EDITIONS). */
-export const datedEditions = () => QUIZ_EDITIONS;
+export const datedEditions = (env = process.env) => {
+  const t = testEditionBoard(env);
+  return t ? [editionWindow(t)] : QUIZ_EDITIONS;
+};
 
 /** { [uid]: true } for every test account: the private list, the live test reader, the test buyers. */
 export async function testAccountSet(g) {

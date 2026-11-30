@@ -1,5 +1,6 @@
 'use client';
 import { GatePreviewToggle } from '../components/GatePreview';
+import { EditionPreviewToggle } from '../components/EditionPreview';
 import { useState, useEffect, useRef } from 'react';
 import { db, storage } from '../lib/firebase';
 import { useAuth } from '../lib/AuthContext';
@@ -1378,6 +1379,8 @@ export default function AdminPage() {
     <div style={s.page}>
       {/* W4 — founders only; renders nothing for the admin email or anyone else. */}
       <div style={{ padding: '0.75rem 1.5rem 0' }}><GatePreviewToggle /></div>
+      {/* QUIZ-2.1 — the founder preview of the Winter 2026 Edition (app/lib/editionPreview.js). */}
+      <div style={{ padding: '0.75rem 1.5rem 0' }}><EditionPreviewToggle /></div>
       <header style={s.header}>
         <div>
           <div style={s.logo}>Calvary Scribblings</div>

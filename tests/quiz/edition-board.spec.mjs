@@ -13,7 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { getDatabase } from 'firebase-admin/database';
 import { getAuth } from 'firebase-admin/auth';
 import { adminApp, closeApp } from '../series/harness.mjs';
-import { londonMidnight } from '../../app/lib/leaderboards.js';
+import { londonMidnight, quizEdition, WINTER_2026 } from '../../app/lib/leaderboards.js';
 import { winterTerms, CONTACT_EMAIL } from '../../app/lib/editionTerms.js';
 // The two lines word for word, as ruled: never read back from the module the page prints, or a line
 // deleted there would vanish from the expectation too (QUIZ-2 mutation B4 survived exactly so).
@@ -90,7 +90,15 @@ test.describe('no dates yet', () => {
       expect(await visibleText(page)).not.toContain('Winter');
     });
   }
-  test('a founder: the preview, the rows, their own score beneath (founders cannot win), and the draft terms', async ({ page, context }) => {
+  // QUIZ-2.1: a founder sees the preview only with the edition preview on (founder_preview/{uid}/edition).
+  test('a founder with the preview off: what readers see', async ({ page, context }) => {
+    await open(page, context, { as: FOUNDER });
+    await expect(page.locator('[data-edition-dark]')).toBeVisible({ timeout: 180000 });
+    await page.goto(`/leaderboard/${ED}/terms`);
+    await expect(page.locator('[data-terms-dark]')).toBeVisible({ timeout: 60000 });
+  });
+  test('a founder with the preview on: the preview, the rows, their own score beneath (founders cannot win), and the draft terms', async ({ page, context }) => {
+    await db.ref(`founder_preview/${FOUNDER}/edition`).set(true);
     await open(page, context, { as: FOUNDER });
     await expect(page.locator('[data-edition-preview]')).toBeVisible({ timeout: 180000 });
     await expect(page.locator('[data-edition-row]')).toHaveCount(4);
@@ -99,7 +107,10 @@ test.describe('no dates yet', () => {
     await link.click({ timeout: 15000 });
     await expect(page.locator('[data-terms-draft]')).toBeVisible({ timeout: 60000 });
     const text = await visibleText(page);
-    for (const line of winterTerms()) expect(text).toContain(line);
+    // In the preview the terms are dated as if the edition opened at 00:00 London today.
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: 'numeric', day: 'numeric' })
+      .formatToParts(new Date()).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
+    for (const line of winterTerms(quizEdition({ ...WINTER_2026, opensAt: londonMidnight(p.year, p.month, p.day) }))) expect(text).toContain(line);
     for (const line of NOT_SPONSORS) expect(text).toContain(line);
     expect(text).toContain(CONTACT_EMAIL);
     for (const re of NO_SALE) expect(text).not.toMatch(re);

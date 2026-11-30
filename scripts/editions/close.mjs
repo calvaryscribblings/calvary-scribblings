@@ -21,6 +21,15 @@
 //
 // Then it never runs again: a close that exists is left exactly as it is (a second run stands down).
 //
+// QUIZ-2.1 — TWO RUNS AT ONCE. calvary-clock's dispatch and GitHub's own schedule can start
+// edition.yml in the same minute. The workflow's concurrency group queues the second behind the
+// first, and the close does not lean on that alone: before it reads anything it CLAIMS the close in a
+// transaction (an ETag-conditional write of editions/{id}/close = { claim }, only if nothing is there).
+// Exactly one run's claim commits; any other run finds the close taken and stands down. The winner's
+// one write then replaces its claim with the capture. A claim that never became a capture (the run
+// died between the two) is never taken over automatically: after CLAIM_STALE_MS the job fails, every
+// tick, until a founder looks (docs/QUIZZES.md §7a).
+//
 // ⚠ THE STATES ARE READ WHEN IT RUNS, NOT AT THE CLOSE ITSELF. A membership record holds no history,
 // so a payment that fails, or a renewal that lands, between the close and the capture is read as it
 // is now. That is why the clock runs it every 5 minutes, why lateByMs is kept, and why a capture more
@@ -29,20 +38,36 @@
 // Founders are excluded because the data says so (FOUNDER_UIDS); comped memberships by their record;
 // test accounts by the private list (scripts/editions/data.mjs testAccountSet). Counts only on screen.
 import { pathToFileURL } from 'node:url';
+import { randomBytes } from 'node:crypto';
 import { openGuard } from '../safety/guard.mjs';
 import { editionEligibility, membershipState } from '../../app/lib/editionEligibility.js';
 import { rankEligible, projectBoard, BOARD_PATH, BOARD_MAX_ROWS } from '../../app/lib/editionBoard.js';
 import { datedEditions, testAccountSet, memberships, namesFor } from './data.mjs';
 
 export const LATE_MS = 30 * 60 * 1000;
+export const CLAIM_STALE_MS = 15 * 60 * 1000;
 export const CLOSE_PATH = (id) => `editions/${id}/close`;
 
 export async function runClose(g, { edition, now = Date.now(), log = console.log }) {
   if (!edition) { log('edition-close: no edition is dated; nothing to do.'); return { action: 'none' }; }
   if (now < edition.closesAt) { log('edition-close: the edition has not closed; nothing to do.'); return { action: 'not-closed' }; }
-  if ((await g.get(CLOSE_PATH(edition.id), { shallow: true })) !== null) {
-    log('edition-close: already captured; nothing to do.');
-    return { action: 'already' };
+  const standDown = (close) => {
+    if (close && Number.isFinite(close.capturedAt)) { log('edition-close: already captured; nothing to do.'); return { action: 'already' }; }
+    const age = now - Number(close?.claim?.at);
+    if (Number.isFinite(age) && age > CLAIM_STALE_MS) {
+      log(`edition-close: STALE CLAIM: a run claimed the close ${Math.round(age / 60000)} minute(s) ago and never captured it. Nothing written; a founder must look (docs/QUIZZES.md §7a).`);
+      return { action: 'stale-claim' };
+    }
+    log('edition-close: another run has claimed the close; standing down.');
+    return { action: 'claimed-elsewhere' };
+  };
+  if ((await g.get(CLOSE_PATH(edition.id), { shallow: true })) !== null) return standDown(await g.get(CLOSE_PATH(edition.id)));
+  // The claim: one run's transaction commits; every other run finds it and stands down. (Dry runs
+  // claim nothing: the guard writes nothing without --apply.)
+  const claim = { at: now, run: randomBytes(6).toString('hex') };
+  if (g.apply) {
+    const [won] = await g.transact([CLOSE_PATH(edition.id)], (cur) => (cur === null || cur === undefined ? { claim } : undefined), { label: 'close-claim' });
+    if (!won.committed) return standDown(won.value);
   }
 
   const at = edition.closesAt;
@@ -72,7 +97,7 @@ export async function runClose(g, { edition, now = Date.now(), log = console.log
   if (lateByMs > LATE_MS) log(`edition-close: LATE: captured ${Math.round(lateByMs / 60000)} minute(s) after the close; membership states are as of the capture.`);
 
   await g.update({
-    [CLOSE_PATH(edition.id)]: { at, capturedAt: now, lateByMs, counts, members: verdicts, standings },
+    [CLOSE_PATH(edition.id)]: { at, capturedAt: now, lateByMs, counts, members: verdicts, standings, ...(g.apply ? { claim } : {}) },
     [BOARD_PATH(edition.id)]: { as: 'final', at, updatedAt: now, eligible, rows },
   }, { label: 'close' });
   return { action: g.apply ? 'captured' : 'dry', counts };
@@ -84,7 +109,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     console.log('edition-close: no edition is dated; nothing to do.');
   } else {
     const g = await openGuard('edition-close');
-    for (const edition of editions) await runClose(g, { edition });
+    let stale = 0;
+    for (const edition of editions) if ((await runClose(g, { edition })).action === 'stale-claim') stale++;
     g.summary();
+    if (stale) process.exitCode = 1;
   }
 }

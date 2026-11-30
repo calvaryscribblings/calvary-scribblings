@@ -1890,7 +1890,13 @@
     "founder_preview": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
-        ".write": "auth != null && auth.uid === $uid && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1') && (!newData.exists() || newData.val() === true)"
+        ".write": "auth != null && auth.uid === $uid && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1') && (!newData.exists() || newData.val() === true || newData.hasChildren(['edition']))",
+        "edition": {
+          ".validate": "newData.val() === true"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
     "content_reports": {

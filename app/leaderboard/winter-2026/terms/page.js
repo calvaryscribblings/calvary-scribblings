@@ -2,7 +2,8 @@
 
 // The Winter 2026 Edition — terms (QUIZ-2). DRAFT until Ikenna has read it: while
 // WINTER_2026.termsApproved is false only founders see this page, and readers get the same plain
-// "nothing here yet" as the board. Adapted from the Summer 2026 terms; the dates, the prizes and the
+// "nothing here yet" as the board. QUIZ-2.1: a founder sees it with the edition preview on
+// (app/lib/editionPreview.js), dated as if the edition had opened today; with it off, what readers see. Adapted from the Summer 2026 terms; the dates, the prizes and the
 // eligibility rule are read from the config, never typed here.
 //
 // No join buttons and no prices on this page: the app links to it.
@@ -10,6 +11,7 @@
 import Navbar from '../../../components/Navbar';
 import { useAuth } from '../../../lib/AuthContext';
 import { isFounder } from '../../../lib/founders';
+import { useEditionPreviewBoard, useEditionPreviewState } from '../../../lib/editionPreview';
 import { WINTER_2026, PROGRAM_DETAILS_HREF } from '../../../lib/leaderboards';
 import { winterTerms, NOT_SPONSORS, CONTACT_EMAIL } from '../../../lib/editionTerms';
 
@@ -25,12 +27,14 @@ const para = {
 };
 
 export default function WinterEditionTermsPage() {
-  const board = WINTER_2026;
+  const previewed = useEditionPreviewBoard(WINTER_2026);
+  const board = previewed ?? WINTER_2026;
   const { user, loading } = useAuth() || {};
   const founder = isFounder(user?.uid);
+  const { known: previewKnown } = useEditionPreviewState(user);
 
-  if (loading) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
-  if (!board.termsApproved && !founder) {
+  if (loading || (founder && !previewKnown)) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
+  if (!board.termsApproved && !previewed) {
     return (
       <>
         <Navbar />

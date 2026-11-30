@@ -112,7 +112,11 @@ const geometry = (page) => page.evaluate(() => {
   const card = document.querySelector('[data-quiz-state="D"]');
   const btn = [...document.querySelectorAll('button')].find((b) => /take it for the edition/i.test(b.textContent));
   const pill = [...document.querySelectorAll('span')].find((s) => s.textContent.trim() === 'Edition points only');
-  return { innerWidth, scrollWidth: document.scrollingElement.scrollWidth, card: box(card), button: box(btn), pill: box(pill), line: box(document.querySelector('[data-edition-attempt] p')) };
+  // QUIZ-2.1 item 4: the header row the pill sits in, and the title before it.
+  const row = pill && pill.parentElement;
+  const title = row && [...row.children].find((c) => c.textContent.trim() === 'Take the Quiz');
+  const cs = card && getComputedStyle(card);
+  return { innerWidth, scrollWidth: document.scrollingElement.scrollWidth, card: box(card), cardPadding: cs ? [cs.paddingLeft, cs.paddingRight] : null, row: box(row), rowChildren: row ? [...row.children].map((c) => ({ text: c.textContent.trim(), ...box(c), height: Math.round(c.getBoundingClientRect().height) })) : null, title: box(title), button: box(btn), pill: box(pill), line: box(document.querySelector('[data-edition-attempt] p')) };
 });
 
 for (const [w, h] of [[390, 844], [1024, 768]]) {

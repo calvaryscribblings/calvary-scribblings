@@ -715,16 +715,26 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   // QUIZ-2: an edition attempt at a quiz this reader took before. Asked only while an edition is open.
   const openEditionNow = useOpenQuizEdition();
   const openId = openEditionNow?.id ?? null;
-  const [editionAttempt, setEditionAttempt] = useState(null);
+  // QUIZ-2.1: a founder's preview of an edition with no dates (app/lib/editionPreview.js). The server
+  // knows nothing of it, so nothing is asked: the card draws the edition attempt as a reader holding
+  // one will see it, and TAKE IT FOR THE EDITION sends nothing (no edition attempt is possible
+  // before the real opening).
+  const previewing = !!openEditionNow?.preview;
+  const [fetchedEditionAttempt, setEditionAttempt] = useState(null);
+  // A quiz first taken after the preview's opening (today) would have scored for the edition already,
+  // so, as for a reader, it holds no second attempt.
+  const editionAttempt = previewing
+    ? (user && submittedAt && submittedAt < openEditionNow.opensAt ? openId : null)
+    : fetchedEditionAttempt;
   useEffect(() => {
     let live = true;
-    if (user && submittedAt && openId) {
+    if (user && submittedAt && openId && !previewing) {
       quizCall(user, { action: 'status', slug }).then(({ ok, data }) => {
         if (live) setEditionAttempt(ok && data?.submitted && data?.scores?.edition ? data.scores.edition : null);
       }).catch(() => {});
     }
     return () => { live = false; };
-  }, [user, slug, submittedAt, openId, attemptsDone]);
+  }, [user, slug, submittedAt, openId, previewing, attemptsDone]);
   const reviewQuiz = review && quizData ? withReview(quizData, review) : null;
 
   // Derive quiz state
@@ -942,13 +952,13 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
               editionAttempt={quizState === 'D' && openId ? editionAttempt : null}
               // The edition attempt is the same quiz, through the same guidelines → check → questions:
               // the server decides it scores for the edition only (functions/api/quiz.js availability).
-              onBeginEdition={handleBeginQuiz}
+              onBeginEdition={previewing ? () => {} : handleBeginQuiz}
             />
           )}
         </div>
 
         {/* Failed-question review (state D only) */}
-        {quizState === 'D' && !inProgress && (reviewPending ? (
+        {quizState === 'D' && !inProgress && (reviewPending || (previewing && editionAttempt) ? (
           <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: 'rgba(240,234,216,0.55)', lineHeight: 1.6 }}>
             The answers show once you&rsquo;ve taken this quiz for the edition.
           </p>

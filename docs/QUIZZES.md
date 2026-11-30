@@ -364,6 +364,73 @@ billing identifier) and verdict, and the final standings, in the same write as t
 button and no prices, because the app links to it. They are a draft for founders only until Ikenna
 has read them (`WINTER_2026.termsApproved`). The board is `/leaderboard/winter-2026`.
 
+**Two runs at once** (QUIZ-2.1). calvary-clock's dispatch and GitHub's own schedule can start
+`edition.yml` in the same minute. The workflow has one concurrency group (`edition`,
+`cancel-in-progress: false`), so a second run waits for the first. The jobs don't lean on that alone:
+
+- **The close claims itself.** Before it reads anything it writes `editions/{id}/close = { claim:
+  { at, run } }` in an ETag-conditional transaction, only if nothing is there. One run's claim
+  commits; every other run finds the close taken and stands down (`claimed-elsewhere`, or `already`
+  once captured). The winner's single write replaces the claim with the capture, and keeps the
+  claim in it. A claim that never became a capture (the run died between the two) is never taken
+  over: after 15 minutes every tick says STALE CLAIM and fails the job. To recover, a founder reads
+  the close node; if it holds only `claim`, remove it through the guard and the next tick captures.
+- **The board write is conditional.** It writes only over a board that is not `as: 'final'` and not
+  newer (`at`) than its own, in an ETag-conditional transaction. A board run that began before the
+  close never overwrites the final board, and a slow run never puts the board back in time.
+
+**What the jobs print** (QUIZ-2.1). Counts only. `tests/quiz/edition-logs.emulator.test.mjs` runs the
+board, the close and the audit as whole processes on fixture readers (names, uids and emails in every
+record they read) and fails if any of it reaches stdout or stderr. Each write's guard backup goes to
+`gs://calvary-scribblings-default-rtdb-backups/guard/edition-board/<stamp>/` or
+`…/guard/edition-close/<stamp>/` (private, 30-day lifecycle); the log names the location only. The
+audit writes nothing and backs nothing up. `edition.yml` uploads no artifact.
+
+**The founder preview** (QUIZ-2.1). A founder can walk the edition before it has dates, as readers
+will see it once it does: as if it had opened at 00:00 London today.
+
+- **The flag** is `founder_preview/{uid}/edition = true`, the `edition` child of the node the web and
+  the app already share for the founder preview (W4b). Off is its absence. Only that founder reads or
+  writes it; `true` is the only value and `edition` the only child (the archive preview's old leaf
+  `true` stays valid, and does nothing since 30 Sept). The policy is
+  `app/lib/editionPreviewPolicy.js` (`previewEditionBoard`): a founder, the flag on, an edition with
+  no dates. Once the dates are set it does nothing.
+- **What it shows**: the banners (/leaderboard, /rewards, the home feed) and the /reading-program
+  entry in the edition's open state; the board page, empty until the edition runs ("No scores yet.");
+  the draft terms, dated as if it opened today; and on a quiz the founder has taken, the card's
+  edition line, TAKE IT FOR THE EDITION and the "Edition points only" pill, with the review waiting
+  as a reader's would.
+- **The server is untouched.** No edition attempt is possible before the opening, so in the preview
+  the card asks `/api/quiz` nothing about editions and TAKE IT FOR THE EDITION sends nothing.
+- **On and off**: /admin, "FOUNDER PREVIEW — THE WINTER 2026 EDITION", TURN THE PREVIEW ON / OFF; and
+  the pill at the foot of every page while it is on, FOUNDER PREVIEW · WINTER 2026 EDITION, TURN OFF.
+  It follows the account to every device the founder is signed in on.
+- **For the app's edition round**: read `founder_preview/{uid}/edition` for a founder uid only, and
+  draw the edition as if `opensAt` were 00:00 London today and `closesAt` fourteen London days later.
+  Send nothing to `/api/quiz` for it. A quiz first taken after that opening holds no edition attempt
+  (it would have scored for the edition already), so the card's edition line shows only on quizzes
+  submitted before today.
+- **A line it may need (not written).** In the preview TAKE IT FOR THE EDITION does nothing, silently.
+  If Ikenna wants it to say so, the line would sit under the button, e.g. "In the preview this does
+  nothing: no edition attempt is possible before the opening." Wording is his.
+
+**The card's pill** (QUIZ-2.1, measured on the emulator card, Chromium). The pill is the last item of
+the header row (📚, TEST YOUR READING, Take the Quiz, the pill) and follows the title at a 0.6rem gap:
+9 px at 1024, 10 px at 390. Nothing anchors it to the card's right inset. At 1024 the card is 204–820
+and the pill 530–624 (196 px inside the card's edge, 172 px inside its 24 px padding). At 390 the
+card is 32–358 and the pill 239–333 (25 px inside the edge, 1 px inside the padding) only because the
+row has run out of room: "TEST YOUR READING" wraps to three lines (54 px tall) and "Take the Quiz" to
+three (76 px). It is the same header the card draws in every state with "Up to 50 Scribbles", so it was
+left as it is; the squeeze at 390 is recorded here, not fixed.
+
+**What the board job reads** (QUIZ-2.1). Every tick reads `memberships/` whole. On 30 Nov 2026 a
+shallow read of production counted 11 records. A record is 445 bytes as `buildDetail` writes it with
+Stripe references, about 620 with a pass and an ended subscription: 4.9–6.8 KB of membership data a
+tick, beside the scores node, the test lists and up to 50 names. Fourteen days at `*/5` are 4,032
+ticks (8,064 if the clock's dispatch and GitHub's schedule both start one every five minutes; the
+group queues them, it does not drop them): 20–55 MB in all, inside the Blaze plan's free download
+allowance.
+
 **Switching it on, in order** (none of this has run):
 
 1. Deploy the rules for `editions/{id}/board`, `editions/{id}/close` and `ops/edition_test_accounts`

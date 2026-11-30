@@ -18,8 +18,9 @@
 
 import { useSyncExternalStore } from 'react';
 import { editionInView } from './leaderboards.js';
-import { openEdition } from './quizEditions.js';
+import { openEdition, editionWindow } from './quizEditions.js';
 import { clientQuizEditions } from './editionSeam.js';
+import { useEditionPreviewBoard } from './editionPreview.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
@@ -90,9 +91,14 @@ export function useContestPhase(board, leadInDays = 7, tailDays = 14) {
 // setting WINTER_2026.opensAt is the one edit that puts the edition on every banner, a week before it
 // opens, and the banners let it go a fortnight after it closes, as they did for Summer 2026.
 /** @returns {{ board: object|null, visible, open, closed, phase }} */
+//
+// QUIZ-2.1: a founder with the edition preview on (app/lib/editionPreview.js) gets the previewed
+// edition here instead, as if it had opened today, so every banner draws it as readers will. For
+// anyone else `previewed` is null and nothing changes.
 export function useProgramEdition() {
   const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
-  const board = now ? editionInView(now) : null;
+  const previewed = useEditionPreviewBoard();
+  const board = previewed ?? (now ? editionInView(now) : null);
   const p = useContestPhase(board);
   return { board, ...p };
 }
@@ -100,7 +106,13 @@ export function useProgramEdition() {
 // QUIZ-2 — THE QUIZ EDITION OPEN NOW, for the quiz card: { id, opensAt, closesAt } or null. The card
 // asks the endpoint about edition attempts only while this is not null, so between editions it makes
 // no extra call. The server decides what an attempt scores; this only decides whether to ask.
+//
+// QUIZ-2.1: for a founder with the edition preview on, the previewed edition's window, marked
+// `preview: true`. The server knows nothing of it, so the card asks the endpoint nothing for it.
 export function useOpenQuizEdition() {
   const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
-  return now ? openEdition(clientQuizEditions(), now) : null;
+  const previewed = useEditionPreviewBoard();
+  if (!now) return null;
+  if (previewed) return { ...editionWindow(previewed), preview: true };
+  return openEdition(clientQuizEditions(), now);
 }

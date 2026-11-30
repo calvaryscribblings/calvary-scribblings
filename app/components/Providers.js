@@ -12,6 +12,7 @@ import ProfileCompletion from './ProfileCompletion';
 import DobCheck from './DobCheck';
 import SaveToast from './SaveToast';
 import GatePreviewBanner from './GatePreview';
+import { EditionPreviewPill } from './EditionPreview';
 import { KeyboardReveal } from './useKeyboard';
 
 export default function Providers({ children }) {
@@ -123,6 +124,8 @@ export default function Providers({ children }) {
         <SaveToast />
         <CookieBanner />
         <GatePreviewBanner />
+        {/* QUIZ-2.1 — founders only: the edition preview is on, and TURN OFF. */}
+        <EditionPreviewPill />
         {/* W55.2 — a field in the page's flow is kept above the phone keyboard — app/components/useKeyboard.js. */}
         <KeyboardReveal />
       </MembershipProvider>

@@ -36,6 +36,7 @@
 // edition that has already happened, not as a pattern.
 
 import Navbar from '../components/Navbar';
+import { useEditionPreviewBoard } from '../lib/editionPreview';
 import {
   PROGRAM_NAME, PROGRAM_PRIZE_POOL, SUMMER_2026, WINTER_2026, isDated, prizePool,
 } from '../lib/leaderboards';
@@ -60,6 +61,26 @@ const h2 = {
   color: GOLD,
   margin: '2.6rem 0 1rem',
 };
+
+function WinterEntry() {
+  const winter = useEditionPreviewBoard(WINTER_2026) ?? WINTER_2026;
+  if (!isDated(winter)) return null;
+  return (
+    <p data-edition-entry={winter.boardId} style={para}>
+      <a href={`/leaderboard/${winter.boardId}`} style={{ color: '#a78bfa', textDecoration: 'underline' }}>
+        {winter.edition}
+      </a>{' '}
+      — {winter.windowLabel}. Quiz points only; {winter.prizes.length} places,
+      £{prizePool(winter)} shared, for Gold and Platinum members.
+      {winter.termsApproved && (
+        <>
+          {' '}
+          <a href={winter.termsHref} style={{ color: '#a78bfa', textDecoration: 'underline' }}>Its terms</a>.
+        </>
+      )}
+    </p>
+  );
+}
 
 export default function ReadingProgramPage() {
   const money = `£${PROGRAM_PRIZE_POOL}`;
@@ -195,22 +216,9 @@ export default function ReadingProgramPage() {
           </p>
 
           {/* QUIZ-2: Winter 2026 joins this list the day its dates are set (WINTER_2026.opensAt), and
-              not before: a config fact read at build time, never the clock. Wording DRAFT (rule 13). */}
-          {isDated(WINTER_2026) && (
-            <p data-edition-entry={WINTER_2026.boardId} style={para}>
-              <a href={`/leaderboard/${WINTER_2026.boardId}`} style={{ color: '#a78bfa', textDecoration: 'underline' }}>
-                {WINTER_2026.edition}
-              </a>{' '}
-              — {WINTER_2026.windowLabel}. Quiz points only; {WINTER_2026.prizes.length} places,
-              £{prizePool(WINTER_2026)} shared, for Gold and Platinum members.
-              {WINTER_2026.termsApproved && (
-                <>
-                  {' '}
-                  <a href={WINTER_2026.termsHref} style={{ color: '#a78bfa', textDecoration: 'underline' }}>Its terms</a>.
-                </>
-              )}
-            </p>
-          )}
+              not before: a config fact read at build time, never the clock. Wording DRAFT (rule 13).
+              QUIZ-2.1: a founder with the edition preview on sees it as if it opened today. */}
+          <WinterEntry />
 
           <p style={{ fontFamily: DISPLAY, fontSize: '0.95rem', color: 'rgba(245,240,232,0.4)', margin: '2.5rem 0 0', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.07)', lineHeight: 1.7 }}>
             Questions about the programme go to{' '}

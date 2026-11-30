@@ -160,3 +160,87 @@ describe('QUIZ-2 · the close', () => {
     assert.ok(q.lines.some((l) => /LATE/.test(l)), q.lines.join('\n'));
   });
 });
+
+// QUIZ-2.1 — TWO RUNS AT ONCE. calvary-clock's dispatch and GitHub's own schedule can start edition.yml
+// in the same minute. The workflow's concurrency group queues one behind the other
+// (tests/quiz/edition-workflow.test.mjs); these prove the jobs hold even if two did run together.
+describe('QUIZ-2.1 · two runs at once', () => {
+  // A guard whose read of one path returns what it held BEFORE another run wrote it: the window in
+  // which a run has read the node and not yet written it.
+  const staleRead = (g, path, value) => ({ ...g, get: (p, o) => (p === path ? Promise.resolve(value) : g.get(p, o)) });
+
+  test('two closes in the same minute: exactly one captures; the other stands down; one capture, one final board', async () => {
+    const q = quiet();
+    const [a, b] = await Promise.all([
+      guard('edition-close', true, q.log).then((g) => runClose(g, { edition: ED, now: CLOSE + 60000, log: q.log })),
+      guard('edition-close', true, q.log).then((g) => runClose(g, { edition: ED, now: CLOSE + 61000, log: q.log })),
+    ]);
+    assert.equal([a.action, b.action].filter((x) => x === 'captured').length, 1, `${a.action} / ${b.action}`);
+    const c = await rget(`editions/${ED.id}/close`);
+    const winner = a.action === 'captured' ? CLOSE + 60000 : CLOSE + 61000;
+    assert.equal(c.capturedAt, winner, 'the capture is the winner\'s, whole');
+    assert.equal(c.claim.at, winner, 'and carries the winner\'s claim');
+    assert.equal((await rget(`editions/${ED.id}/board`)).as, 'final');
+    noUids(q.lines);
+  });
+
+  test('five at once: still exactly one capture', async () => {
+    const q = quiet();
+    const rs = await Promise.all([0, 1, 2, 3, 4].map((i) => guard('edition-close', true, q.log).then((g) => runClose(g, { edition: ED, now: CLOSE + 60000 + i, log: q.log }))));
+    assert.equal(rs.filter((r) => r.action === 'captured').length, 1, rs.map((r) => r.action).join(', '));
+    assert.ok(rs.every((r) => ['captured', 'claimed-elsewhere', 'already'].includes(r.action)));
+  });
+
+  test('a run that read "no close" just before another claimed it: its claim fails, it writes nothing', async () => {
+    const q = quiet();
+    await runClose(await guard('edition-close', true, q.log), { edition: ED, now: CLOSE + 60000, log: q.log });
+    const first = await rget(`editions/${ED.id}/close`);
+    const late = staleRead(await guard('edition-close', true, q.log), `editions/${ED.id}/close`, null);
+    const r = await runClose(late, { edition: ED, now: CLOSE + 90000, log: q.log });
+    assert.equal(r.action, 'already');
+    assert.deepEqual(await rget(`editions/${ED.id}/close`), first, 'the first capture stands, untouched');
+  });
+
+  test('a claim that never became a capture: younger than 15 minutes, stand down; older, STALE CLAIM, nothing written', async () => {
+    await rpatch({ [`editions/${ED.id}/close`]: { claim: { at: CLOSE + 60000, run: 'abc123' } } });
+    const q = quiet();
+    assert.equal((await runClose(await guard('edition-close', true, q.log), { edition: ED, now: CLOSE + 5 * 60000, log: q.log })).action, 'claimed-elsewhere');
+    assert.equal((await runClose(await guard('edition-close', true, q.log), { edition: ED, now: CLOSE + 20 * 60000, log: q.log })).action, 'stale-claim');
+    assert.ok(q.lines.some((l) => /STALE CLAIM/.test(l)), q.lines.join('\n'));
+    assert.deepEqual(await rget(`editions/${ED.id}/close`), { claim: { at: CLOSE + 60000, run: 'abc123' } });
+    assert.equal(await rget(`editions/${ED.id}/board`), null);
+  });
+
+  test('a board run that began before the close and writes after it: the final board stands', async () => {
+    const q = quiet();
+    await runClose(await guard('edition-close', true, q.log), { edition: ED, now: CLOSE + 60000, log: q.log });
+    const final = await rget(`editions/${ED.id}/board`);
+    assert.equal(final.as, 'final');
+    // It read the board before the close wrote it (null), and is writing as the window ends.
+    const slow = staleRead(await guard('edition-board', true, q.log), `editions/${ED.id}/board`, null);
+    const r = await runBoard(slow, { edition: ED, now: CLOSE - 1, log: q.log });
+    assert.equal(r.action, 'closed');
+    assert.deepEqual(await rget(`editions/${ED.id}/board`), final);
+  });
+
+  test('two board runs: the slower never puts the board back in time', async () => {
+    const q = quiet();
+    await runBoard(await guard('edition-board', true, q.log), { edition: ED, now: DURING + 120000, log: q.log });
+    const newer = await rget(`editions/${ED.id}/board`);
+    // A run from a minute earlier, whose data differed, finishing second.
+    await rpatch({ [`editions/${ED.id}/scores/${U.ada}/points`]: 95, [`editions/${ED.id}/scores/${U.ada}/rankKey`]: rankKey(95, OPENS + 5000, OPENS) });
+    const slow = staleRead(await guard('edition-board', true, q.log), `editions/${ED.id}/board`, null);
+    const r = await runBoard(slow, { edition: ED, now: DURING + 60000, log: q.log });
+    assert.equal(r.action, 'newer');
+    assert.deepEqual(await rget(`editions/${ED.id}/board`), newer);
+  });
+
+  test('two board runs at once, on the same data: both finish, the board is written once and is whole', async () => {
+    const q = quiet();
+    const rs = await Promise.all([DURING, DURING].map(async (t) => runBoard(await guard('edition-board', true, q.log), { edition: ED, now: t, log: q.log })));
+    assert.equal(rs.filter((r) => r.action === 'written').length, 1, rs.map((r) => r.action).join(', '));
+    const b = await rget(`editions/${ED.id}/board`);
+    assert.equal(b.as, 'live');
+    assert.deepEqual(b.rows.map((x) => x.rank), [1, 2, 3, 4]);
+  });
+});

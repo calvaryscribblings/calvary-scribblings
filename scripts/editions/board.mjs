@@ -13,6 +13,11 @@
 // stand, at most BOARD_MAX_ROWS rows. It writes only when the board has changed, so a quiet hour costs
 // reads and no writes. After the close it writes nothing: scripts/editions/close.mjs settles the board.
 //
+// QUIZ-2.1 — TWO RUNS AT ONCE. The workflow's concurrency group queues a second run behind the first,
+// and the write does not lean on that alone: it is an ETag-conditional transaction that writes only
+// over a board that is not final (the close's board always wins, even when this run began before the
+// close) and not newer than this one (a slow run never puts the board back in time).
+//
 // Counts only on screen (W12): never a uid, a name or a score.
 import { pathToFileURL } from 'node:url';
 import { openGuard } from '../safety/guard.mjs';
@@ -22,6 +27,17 @@ import { datedEditions, testAccountSet, memberships, namesFor } from './data.mjs
 // Key order is not content: the database hands keys back sorted.
 const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((x) => [x, v[x]])) : v));
 const same = (a, b) => !!a && !!b && a.as === b.as && a.eligible === b.eligible && canon(a.rows || []) === canon(b.rows || []);
+
+/**
+ * Whether this run's board may replace what is there: never over the final board, never over a newer
+ * one, and not when nothing has changed. Pure; the transaction calls it with the value it read.
+ */
+export function boardWrite(current, next) {
+  if (current && current.as === 'final') return 'final';
+  if (current && Number(current.at) > Number(next.at)) return 'newer';
+  if (same(current, next)) return 'unchanged';
+  return 'write';
+}
 
 /** One edition, one tick. Returns { action, rows?, eligible? }. */
 export async function runBoard(g, { edition, now = Date.now(), log = console.log }) {
@@ -39,9 +55,19 @@ export async function runBoard(g, { edition, now = Date.now(), log = console.log
   const board = { as: 'live', at: now, updatedAt: now, eligible, rows };
 
   log(`edition-board: ${Object.keys(scores).length} reader(s) with an edition score; ${eligible} can win and have scored; ${rows.length} row(s) on the board.`);
-  if (same(current, board)) { log('edition-board: unchanged; nothing written.'); return { action: 'unchanged', rows: rows.length, eligible }; }
-  await g.update({ [BOARD_PATH(edition.id)]: board }, { label: 'board' });
-  return { action: g.apply ? 'written' : 'dry', rows: rows.length, eligible };
+  const say = { final: 'the close has settled the board; nothing written.', newer: 'a newer board is already there; nothing written.', unchanged: 'unchanged; nothing written.' };
+  const first = boardWrite(current, board);
+  if (first === 'final') { log(`edition-board: ${say.final}`); return { action: 'closed', rows: rows.length, eligible }; }
+  if (first !== 'write') { log(`edition-board: ${say[first]}`); return { action: first, rows: rows.length, eligible }; }
+  if (!g.apply) {
+    await g.update({ [BOARD_PATH(edition.id)]: board }, { label: 'board' });
+    return { action: 'dry', rows: rows.length, eligible };
+  }
+  // The write itself: conditional on what is there at that moment, not on what was read above.
+  let why = 'write';
+  const [r] = await g.transact([BOARD_PATH(edition.id)], (cur) => { why = boardWrite(cur, board); return why === 'write' ? board : undefined; }, { label: 'board' });
+  if (!r.committed) { log(`edition-board: ${say[why] || 'nothing written.'}`); return { action: why === 'final' ? 'closed' : why, rows: rows.length, eligible }; }
+  return { action: 'written', rows: rows.length, eligible };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
