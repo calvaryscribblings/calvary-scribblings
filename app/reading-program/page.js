@@ -37,7 +37,7 @@
 
 import Navbar from '../components/Navbar';
 import {
-  PROGRAM_NAME, PROGRAM_PRIZE_POOL, SUMMER_2026, prizePool,
+  PROGRAM_NAME, PROGRAM_PRIZE_POOL, SUMMER_2026, WINTER_2026, isDated, prizePool,
 } from '../lib/leaderboards';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
@@ -193,6 +193,24 @@ export default function ReadingProgramPage() {
             </a>{' '}
             stand as they were written.
           </p>
+
+          {/* QUIZ-2: Winter 2026 joins this list the day its dates are set (WINTER_2026.opensAt), and
+              not before: a config fact read at build time, never the clock. Wording DRAFT (rule 13). */}
+          {isDated(WINTER_2026) && (
+            <p data-edition-entry={WINTER_2026.boardId} style={para}>
+              <a href={`/leaderboard/${WINTER_2026.boardId}`} style={{ color: '#a78bfa', textDecoration: 'underline' }}>
+                {WINTER_2026.edition}
+              </a>{' '}
+              — {WINTER_2026.windowLabel}. Quiz points only; {WINTER_2026.prizes.length} places,
+              £{prizePool(WINTER_2026)} shared, for Gold and Platinum members.
+              {WINTER_2026.termsApproved && (
+                <>
+                  {' '}
+                  <a href={WINTER_2026.termsHref} style={{ color: '#a78bfa', textDecoration: 'underline' }}>Its terms</a>.
+                </>
+              )}
+            </p>
+          )}
 
           <p style={{ fontFamily: DISPLAY, fontSize: '0.95rem', color: 'rgba(245,240,232,0.4)', margin: '2.5rem 0 0', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.07)', lineHeight: 1.7 }}>
             Questions about the programme go to{' '}

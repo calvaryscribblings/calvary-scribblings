@@ -32,10 +32,10 @@ import { shelfLine } from '../lib/series/format';
 import { useReleaseRecheck } from '../lib/series/releaseRecheck';
 import { useArrivalReady, useArrivalRise } from '../components/ArrivalVeil';
 import {
-  SUMMER_2026, prizePool, programStatusLabel, programBoardCta,
-  PROGRAM_DETAILS_HREF, SHOW_SUMMER_2026_BUTTON,
+  prizePool, programStatusLabel, programBoardCta,
+  PROGRAM_DETAILS_HREF,
 } from '../lib/leaderboards';
-import { useContestPhase } from '../lib/useContestPhase';
+import { useProgramEdition } from '../lib/useContestPhase';
 // R32 — the reader's line on the trailer card. Everything about it that is not pixels
 // (which comments may be promoted, how one is abridged, which one a rotation shows, how the
 // identity resolves) lives in the lib; this file draws it.
@@ -959,15 +959,13 @@ function SquareFAB({ squareOpen, countdown }) {
 // describes the board — "See the results" pointing at an explainer would be the
 // same class of lie as "See the prizes" pointing at a closed one.
 //
-// WHAT HAPPENS WHEN SHOW_SUMMER_2026_BUTTON IS FLIPPED OFF: the pill goes and the
-// home feed keeps its route to the certified board, two taps instead of one —
-// card to /reading-program, then the Summer 2026 link under Editions. That page
-// reads neither the switch nor the phase, so nothing about flipping the switch
-// can reach it; tests/leaderboard/program.test.mjs asserts that second tap.
+// QUIZ-2: THE BANNER FOLLOWS THE EDITION IN VIEW (useProgramEdition), which replaced the
+// hand-flipped SHOW_SUMMER_2026_BUTTON. Between editions, and while the next one has no dates, there
+// is no banner at all; a past edition's board stays two taps away (card to /reading-program, then
+// its link under Editions), and tests/leaderboard/program.test.mjs asserts that second tap.
 function SummerProgramBanner() {
-  const board = SUMMER_2026;
-  const { visible, phase } = useContestPhase(board);
-  if (!visible) return null;
+  const { board, visible, phase } = useProgramEdition();
+  if (!board || !visible) return null;
   const status = programStatusLabel(phase);
   const pool = prizePool(board);
 
@@ -998,10 +996,8 @@ function SummerProgramBanner() {
           </span>
         </a>
 
-        {/* The pill — this edition's standings. Temporary by design: one edit
-            removes it (SHOW_SUMMER_2026_BUTTON in app/lib/leaderboards.js), and
-            the card above keeps the reader's route to the board via Editions. */}
-        {SHOW_SUMMER_2026_BUTTON && (
+        {/* The pill — this edition's standings, while it is in view. */}
+        {(
           <a data-edition-button href={`/leaderboard/${board.boardId}`} style={{ ...seeAllStyle, flexShrink: 0 }}>
             {programBoardCta(phase)}{seeAllChevron}
           </a>

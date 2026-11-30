@@ -37,6 +37,7 @@ export const SCHEDULES = [
   { workflow: 'account-scrub.yml', crons: ['*/15 * * * *'], inputs: { apply: 'true' } },
   { workflow: 'backup-liveness.yml', crons: ['0 9 * * *'], inputs: {} },
   { workflow: 'covers.yml', crons: ['*/15 * * * *'], inputs: { apply: 'true' } },
+  { workflow: 'edition.yml', crons: ['*/5 * * * *'], inputs: { apply: 'true' } },
   { workflow: 'index-reconcile.yml', crons: ['*/15 * * * *'], inputs: { apply: 'true' } },
   { workflow: 'launch-check.yml', crons: ['10 23 29 9 *', '5 7 30 9 *', '10 23 * * 0', '10 0 * * 1', '5 7 * * *', '5 8 * * *'], inputs: {} },
   { workflow: 'proofs-mail.yml', crons: ['7,22,37,52 * * * *'], inputs: {} },

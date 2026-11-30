@@ -1,6 +1,6 @@
-// QUIZ-1 — THE SEASONAL READING PROGRAM'S QUIZ EDITIONS. Pure, no imports: the quiz endpoint
-// (functions/api/quiz.js), the founders' reset (functions/api/admin/reset-attempt.js) and the tests
-// all read it.
+// QUIZ-1 — THE SEASONAL READING PROGRAM'S QUIZ EDITIONS. Pure; imports only the board config: the
+// quiz endpoint (functions/api/quiz.js), the founders' reset (functions/api/admin/reset-attempt.js)
+// and the tests all read it.
 //
 // An edition is one window, [opensAt, closesAt), in ms. While one is open (Ikenna's rulings, 28 Nov):
 //   · every reader gets ONE edition attempt at each approved quiz, including quizzes they took
@@ -10,13 +10,19 @@
 //   · the marker's site-wide cap is EDITION_MARKER_DAY_CAP a day instead of MARKER_DAY_CAP;
 //   · a founder reset gives a scored edition retake only when the first attempt broke on our side.
 //
-// NOTHING IS OPEN. QUIZ-2 sets the Winter 2026 Edition's dates here, after Ikenna walks the app's
-// quizzes and announces them. The tests pass their own edition through the endpoint's test seam.
+// QUIZ-2: THE DATES ARE NOT SET HERE. They are WINTER_2026.opensAt in app/lib/leaderboards.js (the
+// one place), and this list is derived from every DATED quiz edition there, so the endpoint, the
+// board, the close and the banners can never disagree about a window. While no date is set it is
+// empty and nothing is open. The tests pass their own edition through the endpoint's test seam.
+import { PROGRAM_EDITIONS, isDated } from './leaderboards.js';
 
 /** @typedef {{ id: string, opensAt: number, closesAt: number }} QuizEdition */
 
+/** The endpoint's view of an edition board: [opensAt, closesAt), closesAt exclusive. */
+export const editionWindow = (b) => ({ id: b.boardId, opensAt: b.startsAt, closesAt: b.endsAt + 1 });
+
 /** @type {ReadonlyArray<QuizEdition>} */
-export const QUIZ_EDITIONS = Object.freeze([]);
+export const QUIZ_EDITIONS = Object.freeze(PROGRAM_EDITIONS.filter((b) => b.kind === 'quiz-edition' && isDated(b)).map(editionWindow));
 
 export const MARKER_DAY_CAP = 1000;
 export const EDITION_MARKER_DAY_CAP = 2000;

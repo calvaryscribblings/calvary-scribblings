@@ -295,12 +295,86 @@ only in the website's terms.
 - **How ties are settled.** Whoever reached the score first ranks higher. There is never a draw.
 - **Your score.** `status.edition.points`.
 - **The notice**, on the edition's screen, in full:
-  - iOS: "Apple is not a sponsor of this edition and is not involved with it in any way."
-  - Android: "Google is not a sponsor of this edition and is not involved with it in any way."
-- **"The full terms are on the website"**, linking to the edition's terms page.
+  - iOS: "Apple is not a sponsor of, or involved in, this competition."
+  - Android: "Google is not a sponsor of, or involved in, this competition."
+
+  (QUIZ-2: these are the website's lines, word for word, on the board and the terms page. The app
+  carried "…is not a sponsor of this edition and is not involved with it in any way." until then;
+  one wording on both surfaces is the point.)
+- **"The full terms are on the website"**, linking to the edition's terms page (§7a).
 
 The words here are the substance, not final copy. The house style (rule 13) and Ikenna's ruling set
 the copy.
+
+### 7a. The edition's contract (QUIZ-2, built dark)
+
+Everything below exists on the website and shows nothing until Ikenna sets the dates. **The one
+edit that opens the edition is `WINTER_2026.opensAt`** in `app/lib/leaderboards.js` (opening day,
+00:00 London). The close is derived from it: fourteen London days later. `QUIZ_EDITIONS`, which the
+endpoint reads, is generated from that entry, so the endpoint, the board, the close and the banners
+can't disagree about a window.
+
+**Status during an edition.** `POST /api/quiz {action: 'status'}` answers as in §3, and while an
+edition is open:
+
+| field | meaning |
+|---|---|
+| `edition` | `{ id: 'winter-2026', opensAt, closesAt, attempted, points }`; `null` outside an edition. `closesAt` is exclusive. |
+| `edition.attempted` | the reader has used their edition attempt at THIS quiz |
+| `edition.points` | the reader's edition score, all quizzes together (their private `editions/{id}/scores/{uid}`) |
+| `scores.edition` | the edition id when a new attempt at this quiz would score for the edition, else `null` |
+| `scores.allTime` | whether it would score all-time too (`false` on a quiz taken before) |
+| `submitted` + `scores.edition` | **a quiz taken before, with its edition attempt still open**: the card's edition line (below) |
+
+**The card on a quiz taken before** (Ikenna's rulings 16 and 17, pending; built as written): the old
+result stays; under it "Your Winter edition attempt is open." and a button, TAKE IT FOR THE EDITION,
+which starts the quiz from the guidelines. The "Up to 50 Scribbles" pill reads "Edition points only".
+The result screen says "+N edition points" (`scored.allTime` false). While the attempt is still to be
+taken, `review` answers `409 edition_pending` and the card says "The answers show once you've taken
+this quiz for the edition."
+
+**The public board** is a projection, built on the server every 5 minutes while the edition is open
+and settled once at the close. One bounded read:
+
+```
+editions/{id}/board            anyone reads; nobody writes (the service account builds it)
+{
+  as: 'live' | 'final',        live = judged as things stand; final = settled by the close
+  at,                          the moment eligibility was judged (ms)
+  updatedAt,                   when it was built (ms)
+  eligible,                    how many readers who can win have scored
+  rows: [{ rank, name, points, reachedAt }]   at most 50, rank 1…n, never shared; name '' = withheld
+}
+```
+
+Only readers who can win are on it (`app/lib/editionEligibility.js`). A reader finds themselves by
+their own score: the row whose `points` and `reachedAt` equal their `editions/{id}/scores/{uid}`. If
+no row does, the app shows their score beneath the board. A reader who hid themselves from
+leaderboards is ranked, unnamed (`name: ''`; the website prints "A reader").
+
+**Who can win**, applied at the close (and, on the live board, as things stand): Gold or Platinum on
+a monthly or annual plan, status `active`, paid up past the moment (`currentPeriodEnd` after it).
+Cancelled-but-paid-up counts; a failed payment (`past_due`) and a day or week pass don't; founders,
+comped memberships (no billing rail or subscription) and test accounts (a private list) are out.
+
+**The close.** `editions/{id}/close` (founders read) records each candidate's membership state (no
+billing identifier) and verdict, and the final standings, in the same write as the final board.
+
+**The terms** are at `https://calvaryscribblings.co.uk/leaderboard/winter-2026/terms`: no join
+button and no prices, because the app links to it. They are a draft for founders only until Ikenna
+has read them (`WINTER_2026.termsApproved`). The board is `/leaderboard/winter-2026`.
+
+**Switching it on, in order** (none of this has run):
+
+1. Deploy the rules for `editions/{id}/board`, `editions/{id}/close` and `ops/edition_test_accounts`
+   (`rules:check` on its own, then `rules:deploy`). Before the push: the board page reads the board node.
+2. Re-upload the clock Worker (`scripts/workers/upload-clock.mjs`) so it dispatches `edition.yml`
+   every 5 minutes. Until then GitHub's own schedule runs it, and keeps poor time (docs/CLOCK-1.md).
+3. List any test accounts in `ops/edition_test_accounts/{uid}: true` (through the guard). The W17 test
+   reader and any `ops/test_buyers` are excluded already.
+4. Ikenna reads the terms; set `termsApproved: true`.
+5. Set `opensAt`, push (outside 19:30–00:00 London). From then the banners point at the edition a week
+   ahead, the endpoint scores it from the opening, the board refreshes, and the close runs itself.
 
 ## 8. Going live (the go round): DONE, 29 Nov 2026
 
@@ -445,3 +519,25 @@ was down, so the next call answered `busy`. Nothing checked the lock itself. The
 
 The harness gained two seams for this: `marker.before` (awaited while the marker is "thinking") and
 `counters.writes` (every non-GET the endpoint sends the database).
+
+### 9a. Proof the edition's tests can fail (QUIZ-2)
+
+45 hand-made mutations of the edition, each applied to one file, its suite run, and the file copied
+back (never `git stash`). **44 were killed by the first run. One survived, B4: the specs read the
+not-a-sponsor lines back from the module that prints them, so deleting a line removed it from the
+expectation as well. Both lines are now pinned word for word in `tests/quiz/edition.test.mjs` and
+`tests/quiz/edition-board.spec.mjs`, and B4 is killed by both.** Every mutant is killed now.
+
+| # | mutation | suite that kills it |
+|---|---|---|
+| E1–E12 | eligibility: founders not excluded · the test list ignored · any tier · a pass treated as a subscription · comps not excluded · a comp flag ignored · any interval · a failed payment counts · cancelling excluded · paid-up at the very moment counts · period end unchecked · judged at the wall clock instead of `at` | `test:edition` |
+| P1–P6 | projection: ineligible readers on the board · unbounded rows · shared ranks on equal points · the uid in a row · zero scores listed · an opted-out name shown | `test:edition` |
+| T1–T3 | ties: the later reacher first · the later attempt first on the same ms · points only | `test:edition` |
+| C1–C8 | close: runs twice · judged at capture time · runs before the close · final board left `live` · no standings · the billing record captured whole · the private test list unread · a uid printed | `test:edition:emulator` |
+| J1–J2 | board job: writes while unchanged · writes after the close | `test:edition:emulator` |
+| R1–R4 | rules: scores readable by anyone · board writable · close readable by readers · test list readable by founders | `test:rules` (`tests/rules/quiz-2.test.mjs`) |
+| B1–B4 | board page: reads the whole scores node · shows readers the edition before dates · own-score line never shows · one not-a-sponsor line | `test:quiz:card` (edition-board), B4 also `test:edition` |
+| W1–W6 | card: the edition button does nothing · the edition line between editions · the pill unchanged · the review left blank while pending · `status` asked between editions · the ready line fixed at 10 + 2 | `test:quiz:card` (edition-card) |
+
+The rules test was also run against the rules as committed before QUIZ-2: 3 of its 7 tests fail there
+(the board and the close have no read grant), and all 7 pass on the new rules.

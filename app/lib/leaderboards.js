@@ -48,18 +48,12 @@ export const PROGRAM_CURRENCY = 'GBP';
 // come and go; this page is the constant.
 export const PROGRAM_DETAILS_HREF = '/reading-program';
 
-// ── THE ONE EDIT ────────────────────────────────────────────────────────────
-// The Summer 2026 button beside the programme banner. Ikenna asked for it to be
-// removable in a single edit, in about a week from 3 Sept 2026.
-//
-//   THAT EDIT IS THIS LINE. Set it to false (or delete the constant's `true`)
-//   and the button disappears from every banner at once — /leaderboard and
-//   /rewards both read it, and neither has a copy of the decision.
-//
-// The certified board is NOT temporary. /leaderboard/summer-2026 stays reachable
-// forever, keeps its route file, its config entry and its terms; the programme
-// details page links to it as a past edition. Only the shortcut goes.
-export const SHOW_SUMMER_2026_BUTTON = true;
+// ── THE EDITION BUTTON ──────────────────────────────────────────────────────
+// Until QUIZ-2 the Summer 2026 button beside the programme banner was SHOW_SUMMER_2026_BUTTON, a
+// hand-flipped boolean naming one edition. It is gone. Every banner now points at the edition IN
+// VIEW (editionInView below, useProgramEdition in app/lib/useContestPhase.js): the dated edition
+// whose lead-in, window or tail holds now, or nothing. A past board is never taken down: every
+// dated board stays reachable from /reading-program, and keeps its route file, config and terms.
 
 // The Summer 2026 edition — the board this contest inaugurated.
 //
@@ -114,7 +108,118 @@ export const SUMMER_2026 = {
   provisional: true,
 };
 
-export const BOARDS = { [SUMMER_2026.boardId]: SUMMER_2026 };
+// ── QUIZ-2: THE WINTER 2026 EDITION ─────────────────────────────────────────
+//
+// Ikenna's rulings (29 Nov 2026): Winter 2026 Edition; two weeks from opening day; every approved
+// quiz counts, one fresh edition attempt each; quiz points only; ties to whoever reached the score
+// first, the same millisecond to the earlier attempt; £50 / £30 / £20 to the top three, named on
+// the website only; only Gold or Platinum members on a monthly or annual plan when the edition
+// closes can win (passes don't count; cancelled-but-paid-up past the close does; a failed payment
+// doesn't; founders, comped memberships and test accounts are excluded); the board shows only
+// readers who can win, and everyone else sees their own score beneath it.
+//
+// ⭑ THE ONE EDIT THAT OPENS IT IS `opensAt` BELOW: opening day, 00:00 London, as epoch ms
+// (londonMidnight(2026, 12, d) gives it). The close is derived: fourteen London days later, so the
+// two can never disagree. While it is null the edition is DARK: QUIZ_EDITIONS is empty (the quiz
+// endpoint scores no edition), no banner or button points at it, and its board and terms pages show
+// nothing to readers (founders see a preview). Everything reads this entry; nothing restates a date.
+//
+// The rule itself is app/lib/editionEligibility.js; `eligibility` here is its parameters, so the
+// terms page, the board and the close print and apply the same thing.
+
+export const EDITION_LENGTH_DAYS = 14;
+
+/** Epoch ms of 00:00 Europe/London on a calendar date (month 1–12), whatever the clocks are doing. */
+export function londonMidnight(year, month, day) {
+  const guess = Date.UTC(year, month - 1, day);
+  const at = (ms) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+      .formatToParts(new Date(ms)).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - ms;   // London's offset at `ms`
+  };
+  let ms = guess - at(guess);
+  ms = guess - at(ms);
+  return ms;
+}
+
+const londonParts = (ms) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: 'long', day: 'numeric' })
+  .formatToParts(new Date(ms)).filter((x) => x.type !== 'literal').map((x) => [x.type, x.value]));
+
+/** "1 – 14 December 2026": the window's London calendar days, inclusive. */
+export function londonWindowLabel(startsAt, endsAt) {
+  const a = londonParts(startsAt);
+  const b = londonParts(endsAt);
+  if (a.year !== b.year) return `${a.day} ${a.month} ${a.year} – ${b.day} ${b.month} ${b.year}`;
+  if (a.month !== b.month) return `${a.day} ${a.month} – ${b.day} ${b.month} ${b.year}`;
+  return `${a.day} – ${b.day} ${b.month} ${b.year}`;
+}
+
+/**
+ * A quiz edition from its opening day. `opensAt` null = dark. The window is [startsAt, endsAt],
+ * endsAt inclusive (the summer board's convention); the quiz endpoint's is [opensAt, closesAt).
+ */
+export function quizEdition({ opensAt, ...rest }) {
+  if (opensAt === null || opensAt === undefined) return { ...rest, opensAt: null, startsAt: null, endsAt: null, windowLabel: null };
+  if (!Number.isFinite(opensAt)) throw new Error('quizEdition: opensAt must be epoch ms or null');
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: 'numeric', day: 'numeric' })
+    .formatToParts(new Date(opensAt)).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
+  if (londonMidnight(p.year, p.month, p.day) !== opensAt) throw new Error('quizEdition: opensAt must be 00:00 London (midnight) on opening day');
+  const closesAt = londonMidnight(p.year, p.month, p.day + EDITION_LENGTH_DAYS);
+  return { ...rest, opensAt, startsAt: opensAt, endsAt: closesAt - 1, windowLabel: londonWindowLabel(opensAt, closesAt - 1) };
+}
+
+export const WINTER_2026 = quizEdition({
+  boardId: 'winter-2026',
+  kind: 'quiz-edition',
+  title: PROGRAM_NAME,
+  edition: 'Winter 2026',
+  season: 'Winter',
+  kicker: 'WINTER 2026 EDITION',
+  blurb: 'Every approved quiz counts, once each, for this edition. Quiz points only.',
+
+  // ⭑ THE ONE EDIT. Null until Ikenna announces the dates.
+  opensAt: null,
+  timeZone: 'Europe/London',
+
+  prizes: [
+    { place: 1, amount: 50 },
+    { place: 2, amount: 30 },
+    { place: 3, amount: 20 },
+  ],
+  currency: 'GBP',
+
+  // Who can win: app/lib/editionEligibility.js applies these, at the close (and, during the
+  // edition, as things stand). Day and week passes never count.
+  eligibility: { tiers: ['gold', 'platinum'], intervals: ['monthly', 'annual'] },
+
+  termsHref: '/leaderboard/winter-2026/terms',
+  // The terms are a DRAFT until Ikenna has read them: while false, only founders see the page.
+  termsApproved: false,
+  provisional: true,
+});
+
+/** Every edition of the programme, oldest first. */
+export const PROGRAM_EDITIONS = Object.freeze([SUMMER_2026, WINTER_2026]);
+
+export const isDated = (b) => !!b && Number.isFinite(b.startsAt) && Number.isFinite(b.endsAt);
+
+/**
+ * The edition a banner should point at, at `now`: the latest DATED edition whose lead-in, window or
+ * tail holds now. Null between editions, and while the next one is undated: no chip, no button.
+ * The same lead-in (7 days) and tail (14 days) as useContestPhase.
+ */
+export function editionInView(now, editions = PROGRAM_EDITIONS, leadInDays = 7, tailDays = 14) {
+  const DAY_MS = 86400000;
+  let best = null;
+  for (const b of editions) {
+    if (!isDated(b)) continue;
+    if (now < b.startsAt - leadInDays * DAY_MS || now > b.endsAt + tailDays * DAY_MS) continue;
+    if (!best || b.startsAt > best.startsAt) best = b;
+  }
+  return best;
+}
+
+export const BOARDS = { [SUMMER_2026.boardId]: SUMMER_2026, [WINTER_2026.boardId]: WINTER_2026 };
 
 export function getBoard(boardId) {
   return BOARDS[boardId] ?? null;

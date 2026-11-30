@@ -52,9 +52,9 @@ describe('CLOCK-1 · the clock reads the workflows\' own schedules', () => {
       for (const c of s.crons) assert.doesNotThrow(() => parseCron(c), c);
     }
   });
-  test('none is held: all nine are dispatched (CLOCK-1.1 made the last two safe to run twice)', () => {
+  test('none is held: all ten are dispatched (CLOCK-1.1 made the last two safe to run twice; QUIZ-2 added edition.yml)', () => {
     assert.deepEqual(SCHEDULES.filter((s) => s.held), []);
-    assert.equal(SCHEDULES.length, 9);
+    assert.equal(SCHEDULES.length, 10);
   });
   test('a held workflow is listed and never fired (the mechanism stays, for the next one found unsafe)', () => {
     const r = due(at('2026-11-16T10:45:00Z'), {}, { schedules: [{ workflow: 'x.yml', crons: ['*/15 * * * *'], inputs: {}, held: 'reason' }] });
@@ -167,9 +167,10 @@ const count = (fired, wf) => fired.filter((f) => f.workflow === wf).length;
 
 describe('CLOCK-1 · what is due', () => {
   const T = at('2026-11-16T10:45:00Z');
-  test('on the minute: the */15 jobs', () => {
+  test('on the minute: the */15 jobs, and the */5 edition tick (QUIZ-2)', () => {
     const r = due(T, {});
-    assert.deepEqual(r.fire.map((f) => f.workflow).sort(), ['account-scrub.yml', 'covers.yml', 'index-reconcile.yml', 'push-announce.yml']);
+    assert.deepEqual(r.fire.map((f) => f.workflow).sort(), ['account-scrub.yml', 'covers.yml', 'edition.yml', 'index-reconcile.yml', 'push-announce.yml']);
+    assert.deepEqual(r.fire.find((f) => f.workflow === 'edition.yml').inputs, { apply: 'true', clock: '*/5 * * * *' });
     assert.deepEqual(r.fire.find((f) => f.workflow === 'push-announce.yml').inputs, { mode: 'apply', clock: '*/15 * * * *' });
     for (const f of r.fire) assert.equal(f.slot, T);
   });
@@ -324,7 +325,7 @@ describe('CLOCK-1 · the tick', () => {
     const out = await tick(s, { GITHUB_DISPATCH_TOKEN: TOKEN }, T, { fetchImpl: f, log: (l) => lines.push(l) });
     assert.equal(f.calls.length, 0);
     assert.equal(out.mode, 'dry-run');
-    assert.equal(lines.length, 4);
+    assert.equal(lines.length, 5);
     for (const l of lines) assert.match(l, /dry run — would dispatch [a-z-]+\.yml for 2026-11-16T10:45Z/);
     const again = []; await tick(s, {}, T, { fetchImpl: f, log: (l) => again.push(l) });
     assert.equal(again.length, 0, 'once per slot, as live would');
@@ -343,8 +344,8 @@ describe('CLOCK-1 · the tick', () => {
     const env = { CLOCK_MODE: 'live', GITHUB_DISPATCH_TOKEN: TOKEN };
     const now = T + 2000;
     await tick(s, env, T, { fetchImpl: f, log: (l) => lines.push(l), now });
-    assert.equal(f.calls.length, 4);
-    for (const c of f.calls) {
+    assert.equal(f.calls.length, 5, 'the four */15 jobs and the */5 edition tick');
+    for (const c of f.calls.filter((x) => !x.url.includes('/edition.yml/'))) {
       assert.match(c.url, new RegExp(`^https://api\\.github\\.com/repos/${REPO}/actions/workflows/[a-z-]+\\.yml/dispatches$`));
       assert.equal(c.init.method, 'POST');
       assert.equal(c.init.headers.Authorization, `Bearer ${TOKEN}`);
@@ -356,7 +357,7 @@ describe('CLOCK-1 · the tick', () => {
     assert.equal((await s.get('heartbeat')).lastOkAt, now);
     await tick(s, env, T, { fetchImpl: f, log: quiet });
     await tick(s, env, T + MINUTE, { fetchImpl: f, log: quiet });
-    assert.equal(f.calls.length, 4, 'a repeated or later minute does not fire the slot again');
+    assert.equal(f.calls.length, 5, 'a repeated or later minute does not fire the slot again');
   });
   test('a refused or unanswered dispatch releases its claim; the next tick inside the window tries again', async () => {
     const s = memStorage(); const env = { CLOCK_MODE: 'live', GITHUB_DISPATCH_TOKEN: TOKEN };
@@ -393,7 +394,7 @@ describe('CLOCK-1 · the tick', () => {
     await new Promise((r) => setTimeout(r, 5));
     await tick(s, env, T, { fetchImpl: f, log: quiet });
     await a;
-    assert.equal(f.calls.length, 4);
+    assert.equal(f.calls.length, 5);
   });
   test('dispatch() never throws and never reports more than a status', async () => {
     assert.equal(await dispatch(fakeFetch(() => 'throw'), TOKEN, { workflow: 'covers.yml', inputs: {} }), 'unreachable');

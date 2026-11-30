@@ -62,7 +62,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
   PROGRAM_NAME, PROGRAM_PRIZE_POOL, PROGRAM_DETAILS_HREF,
-  SUMMER_2026, BOARDS, prizePool, programStatusLabel, programBoardCta,
+  SUMMER_2026, BOARDS, PROGRAM_EDITIONS, isDated, editionInView, prizePool, programStatusLabel, programBoardCta,
 } from '../../app/lib/leaderboards.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -111,7 +111,8 @@ function sweepPhaseBanners() {
     const src = codeOf(path);
     if (!src.includes('useContestPhase')) continue;
     const decls = declarations(src);
-    for (const m of src.matchAll(/useContestPhase\s*\(/g)) {
+    // QUIZ-2: a banner reaches the phase through useProgramEdition() (which calls useContestPhase) too.
+    for (const m of src.matchAll(/(useContestPhase|useProgramEdition)\s*\(/g)) {
       // The import line sits above every declaration; it owns no component.
       const owner = decls.find((d) => m.index > d.at && m.index < d.end);
       if (!owner) continue;
@@ -355,63 +356,47 @@ describe('the phase word comes from one place', () => {
   });
 });
 
-describe('the temporary edition button is one edit', () => {
-  test('every entry banner reads the same switch and none hard-codes the decision', () => {
+// QUIZ-2 — THE EDITION BUTTON FOLLOWS THE EDITION IN VIEW. It was SHOW_SUMMER_2026_BUTTON, a
+// hand-flipped boolean naming one edition; with a second edition that became a second switch to
+// forget. Now every entry banner asks useProgramEdition() which dated edition is in view (lead-in,
+// window or tail), and shows no button, and no chip, when none is: between editions, and while the
+// next one has no dates. Setting WINTER_2026.opensAt is the one edit that brings the button back.
+describe('the edition button follows the edition in view', () => {
+  test('every entry banner reads useProgramEdition, and nothing reads the old switch', () => {
     for (const banner of ENTRY_BANNERS) {
       const src = bannerSource(banner);
-      assert.ok(
-        src.includes('SHOW_SUMMER_2026_BUTTON'),
-        `${banner.path} renders the edition button without reading SHOW_SUMMER_2026_BUTTON — the button `
-        + 'would then take two edits to remove, not one.',
-      );
+      assert.ok(src.includes('useProgramEdition()'), `${banner.path}'s banner does not ask which edition is in view`);
+      assert.equal(src.includes('SHOW_SUMMER_2026_BUTTON'), false, `${banner.path} still reads the retired switch`);
     }
-    // And the switch is a bare boolean, not an expression that would need reading
-    // to know what flipping it does.
-    assert.match(
-      read('app/lib/leaderboards.js'),
-      /export const SHOW_SUMMER_2026_BUTTON = (true|false);/,
-      'SHOW_SUMMER_2026_BUTTON is no longer a plain literal — the one edit stops being one edit',
-    );
+    assert.equal(/export const SHOW_SUMMER_2026_BUTTON/.test(read('app/lib/leaderboards.js')), false, 'the retired switch is still exported');
+  });
+  test('with no edition in view there is nothing to point at (the state today: Winter 2026 has no dates)', () => {
+    assert.equal(editionInView(Date.now()), null);
   });
 
-  // R34b — THE SECOND TAP, which is what makes flipping the switch safe.
-  //
-  // Every entry banner reduces to a single link to /reading-program once the pill
-  // is gone. From there the reader must still be able to reach the certified
-  // board, or flipping a switch that is documented as cosmetic would quietly
-  // strand thirteen winners' standings behind a URL nobody has.
-  //
-  // Two things have to hold, and they are separate failures: the details page
-  // must LINK to the board, and it must not read the switch or the phase — a
-  // conditional Editions list would satisfy the first guard and still vanish.
-  test('the details page reaches every board, and no switch can take that away', () => {
+  // R34b — THE SECOND TAP. Every entry banner reduces to a single link to /reading-program between
+  // editions. From there a reader must still reach every certified board, so the details page links
+  // every DATED board and reads neither the clock nor the edition in view.
+  test('the details page reaches every dated board, and no clock can take that away', () => {
     const details = codeOf(DETAILS_PAGE);
-
-    for (const boardId of Object.keys(BOARDS)) {
+    for (const b of PROGRAM_EDITIONS.filter(isDated)) {
       assert.ok(
-        details.includes(`/leaderboard/${boardId}`) || details.includes('${SUMMER_2026.boardId}')
+        details.includes(`/leaderboard/${b.boardId}`) || details.includes('${SUMMER_2026.boardId}')
           || details.includes('board.boardId') || details.includes('.boardId}'),
-        `${DETAILS_PAGE} does not link to the ${boardId} board. It is the only route to the `
-        + 'certified standings once SHOW_SUMMER_2026_BUTTON is off — the home feed, /leaderboard '
-        + 'and /rewards all reduce to a link to this page.',
+        `${DETAILS_PAGE} does not link to the ${b.boardId} board, the only route to it between editions.`,
       );
     }
-
     assert.equal(
-      /SHOW_SUMMER_2026_BUTTON|useContestPhase/.test(details), false,
-      `${DETAILS_PAGE} now reads the button switch or the contest phase. Its Editions list is the `
-      + 'second tap of the only surviving route to the board; gating any of it on the switch means '
-      + 'flipping the switch removes the route it was supposed to leave behind.',
+      /SHOW_SUMMER_2026_BUTTON|useContestPhase|useProgramEdition/.test(details), false,
+      `${DETAILS_PAGE} now reads the clock or the edition in view; its Editions list must not vanish between editions.`,
     );
   });
 
-  test('the certified board itself is not gated on it', () => {
-    // The button goes; the board stays reachable forever.
-    const route = codeOf(`app/leaderboard/${SUMMER_2026.boardId}/page.js`);
-    assert.equal(
-      route.includes('SHOW_SUMMER_2026_BUTTON'), false,
-      'the board route reads the button switch — flipping it would take the certified board down with it',
-    );
+  test('a certified board itself is never gated on the clock', () => {
+    for (const b of PROGRAM_EDITIONS.filter(isDated)) {
+      const route = codeOf(`app/leaderboard/${b.boardId}/page.js`);
+      assert.equal(/SHOW_SUMMER_2026_BUTTON|useProgramEdition/.test(route), false, `${b.boardId}'s route is gated on the edition in view`);
+    }
   });
 });
 

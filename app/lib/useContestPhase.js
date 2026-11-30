@@ -17,6 +17,9 @@
 // the client snapshot on hydration.
 
 import { useSyncExternalStore } from 'react';
+import { editionInView } from './leaderboards.js';
+import { openEdition } from './quizEditions.js';
+import { clientQuizEditions } from './editionSeam.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
@@ -70,11 +73,34 @@ const serverSnapshot = () => 0;
  */
 export function useContestPhase(board, leadInDays = 7, tailDays = 14) {
   const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
-  if (!now) return { visible: false, open: false, closed: false, phase: 'hidden' };
+  // QUIZ-2: a board with no dates (an edition not yet announced) is hidden, like the prerender.
+  if (!now || !board || !Number.isFinite(board.startsAt) || !Number.isFinite(board.endsAt)) return { visible: false, open: false, closed: false, phase: 'hidden' };
 
   const visible = now >= board.startsAt - leadInDays * DAY && now <= board.endsAt + tailDays * DAY;
   const open    = now >= board.startsAt && now <= board.endsAt;
   const closed  = now > board.endsAt;
 
   return { visible, open, closed, phase: !visible ? 'hidden' : open ? 'open' : closed ? 'closed' : 'pre' };
+}
+
+// QUIZ-2 — THE EDITION A BANNER POINTS AT. Replaces SHOW_SUMMER_2026_BUTTON: instead of a hand-flipped
+// boolean naming one edition, the banners ask which DATED edition's lead-in, window or tail holds now
+// (editionInView in app/lib/leaderboards.js). Between editions, and while the next one has no dates
+// (Winter 2026, until Ikenna announces them), the answer is null: no chip and no edition button. So
+// setting WINTER_2026.opensAt is the one edit that puts the edition on every banner, a week before it
+// opens, and the banners let it go a fortnight after it closes, as they did for Summer 2026.
+/** @returns {{ board: object|null, visible, open, closed, phase }} */
+export function useProgramEdition() {
+  const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
+  const board = now ? editionInView(now) : null;
+  const p = useContestPhase(board);
+  return { board, ...p };
+}
+
+// QUIZ-2 — THE QUIZ EDITION OPEN NOW, for the quiz card: { id, opensAt, closesAt } or null. The card
+// asks the endpoint about edition attempts only while this is not null, so between editions it makes
+// no extra call. The server decides what an attempt scores; this only decides whether to ask.
+export function useOpenQuizEdition() {
+  const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
+  return now ? openEdition(clientQuizEditions(), now) : null;
 }

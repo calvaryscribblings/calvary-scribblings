@@ -73,6 +73,8 @@
     "test:reads": "node --test tests/reads/read-hit.test.mjs tests/reads/read-credit.test.mjs",
     "test:quiz:emulator": "firebase emulators:exec --only database --project demo-calvary-quiz \"node --test --test-concurrency=1 tests/quiz/quiz.emulator.test.mjs\"",
     "test:quiz:migration": "firebase emulators:exec --only database,storage --project demo-calvary-quiz-split \"node --test --test-concurrency=1 tests/quiz/split-answers.emulator.test.mjs\"",
+    "test:edition": "node --test tests/quiz/edition.test.mjs",
+    "test:edition:emulator": "firebase emulators:exec --only database,storage --project demo-calvary-edition \"node --test --test-concurrency=1 tests/quiz/edition-jobs.emulator.test.mjs\"",
     "test:quiz:card": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/quiz/playwright.card.config.mjs\"",
     "test:reads:emulator": "firebase emulators:exec --only database --project demo-calvary-reads \"node --test --test-concurrency=1 tests/reads/*.emulator.test.mjs\"",
     "test:series-notes": "node --test \"tests/series-notes/*.test.mjs\" tests/series-notes/ui/room-model.test.mjs tests/series-notes/admin/model.test.mjs",

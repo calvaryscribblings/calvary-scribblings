@@ -5,10 +5,10 @@ import { db } from '../lib/firebaseCore';
 import Navbar from '../components/Navbar';
 import { RARITY_STYLES, pickHighestBadge } from '../lib/badges';
 import {
-  SUMMER_2026, PROGRAM_NAME, PROGRAM_DETAILS_HREF,
-  SHOW_SUMMER_2026_BUTTON, programStatusLabel,
+  PROGRAM_NAME, PROGRAM_DETAILS_HREF,
+  programStatusLabel,
 } from '../lib/leaderboards';
-import { useContestPhase } from '../lib/useContestPhase';
+import { useProgramEdition } from '../lib/useContestPhase';
 
 const BADGE_LADDER = [
   { tier: 'reader',   label: 'Reader',                 color: '#b4b2a9', threshold: 25,   description: "You've begun. The page is turning." },
@@ -119,8 +119,9 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // Two links, and the difference between them is the point of the rename. The
 // banner is THE PROGRAMME: permanent, and it goes to the page explaining how an
 // edition works. The button is ONE EDITION's board, and it is temporary — it is
-// gated on SHOW_SUMMER_2026_BUTTON in app/lib/leaderboards.js, which is the
-// single line to edit when Ikenna asks for it to go.
+// QUIZ-2: it points at the edition IN VIEW (useProgramEdition: the dated edition whose lead-in,
+// window or tail holds now), which replaced the hand-flipped SHOW_SUMMER_2026_BUTTON. Between
+// editions, and while the next one has no dates, there is no button and no chip.
 //
 // The banner no longer self-hides outside the contest window. It used to, which
 // made sense when it was advertising a contest; it does not now that it names a
@@ -129,8 +130,7 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // IS window-gated is the status chip: outside a window there is no honest word
 // for where the edition stands, so nothing is printed.
 function ProgramBanner() {
-  const board = SUMMER_2026;
-  const { phase } = useContestPhase(board);
+  const { board, phase } = useProgramEdition();
   const status = programStatusLabel(phase);
 
   return (
@@ -157,7 +157,7 @@ function ProgramBanner() {
         </span>
       </a>
 
-      {SHOW_SUMMER_2026_BUTTON && (
+      {board && phase !== 'hidden' && (
         <a data-edition-button href={`/leaderboard/${board.boardId}`} style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           textDecoration: 'none', padding: '0.7rem 0.95rem', flexShrink: 0,

@@ -3,9 +3,9 @@ import { useState, useEffect } from 'react';
 import Navbar from '../components/Navbar';
 import {
   SUMMER_2026, prizePool, PROGRAM_NAME, PROGRAM_DETAILS_HREF,
-  SHOW_SUMMER_2026_BUTTON, programStatusLabel,
+  programStatusLabel,
 } from '../lib/leaderboards';
-import { useContestPhase } from '../lib/useContestPhase';
+import { useProgramEdition } from '../lib/useContestPhase';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -42,8 +42,10 @@ function timeAgo(ts) {
 // The copy no longer names August or a date of any kind. The programme is
 // seasonal and the pool is £100; the edition's own window is on its own board.
 function ProgramCard() {
-  const board = SUMMER_2026;
-  const { phase } = useContestPhase(board);
+  // QUIZ-2: the edition in view (useProgramEdition), or null between editions. The sentence below
+  // describes the last edition while none is in view, exactly as it did before (Summer 2026).
+  const { board: inView, phase } = useProgramEdition();
+  const board = inView ?? SUMMER_2026;
   const status = programStatusLabel(phase);
 
   return (
@@ -69,9 +71,8 @@ function ProgramCard() {
         <a href={PROGRAM_DETAILS_HREF} style={{ fontSize: '0.85rem', fontFamily: 'Cormorant Garamond, Georgia, serif', color: '#a78bfa', fontWeight: 600, textDecoration: 'none' }}>
           How it works &rarr;
         </a>
-        {/* Temporary. One edit removes it: SHOW_SUMMER_2026_BUTTON in
-            app/lib/leaderboards.js. The board itself stays reachable. */}
-        {SHOW_SUMMER_2026_BUTTON && (
+        {/* QUIZ-2: only while an edition is in view. Past boards stay reachable from /reading-program. */}
+        {inView && phase !== 'hidden' && (
           <a data-edition-button href={`/leaderboard/${board.boardId}`} style={{ fontSize: '0.85rem', fontFamily: 'Cormorant Garamond, Georgia, serif', color: '#c9a44c', fontWeight: 600, textDecoration: 'none' }}>
             {board.edition} board &rarr;
           </a>

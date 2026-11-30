@@ -18,6 +18,10 @@
 // round changed the rules on points/{uid}. The claim was inaccurate, so it is gone. The
 // rules file is the only authority on what a client may write; never a comment.)
 //
+// A QUIZ EDITION (QUIZ-2, kind 'quiz-edition', e.g. winter-2026) is audited differently: every score
+// is rebuilt from the server's edition attempts and the close's capture is checked. See
+// auditQuizEdition at the foot of this file. Everything below up to there is the Summer 2026 audit.
+//
 // WINDOW  Taken from the board config in app/lib/leaderboards.js — one source of
 // truth with the board page — and applied as a closed interval on ms epoch:
 // 1 Aug 00:00:00.000 to 31 Aug 23:59:59.999 Europe/London (BST, UTC+1 all month).
@@ -79,6 +83,11 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getDatabase } from 'firebase-admin/database';
 import { getBoard } from '../app/lib/leaderboards.js';
 import { quizPointsInWindow } from '../app/lib/quizAttempt.js';
+import { isDated } from '../app/lib/leaderboards.js';
+import { editionWindow } from '../app/lib/quizEditions.js';
+import { auditEdition } from '../app/lib/editionAudit.js';
+import { editionNodes, testAccountSet } from './editions/data.mjs';
+import { LATE_MS } from './editions/close.mjs';
 import { readOnlyDb } from './safety/guard.mjs'; // SAFETY-1: read-only, enforced (any write throws)
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +127,9 @@ async function main() {
   const serviceAccount = JSON.parse(await readFile(resolve(ROOT, 'serviceAccountKey.json'), 'utf8'));
   initializeApp({ credential: cert(serviceAccount), databaseURL: DB_URL });
   const db = readOnlyDb(getDatabase());
+
+  // QUIZ-2: a quiz edition is certified from its own server-written records, not from points totals.
+  if (board.kind === 'quiz-edition') return auditQuizEdition(board, db);
 
   const [boardSnap, pointsSnap, usersSnap, quizSnap, commentsSnap, exerciseSnap, displaySnap] =
     await Promise.all([
@@ -304,6 +316,44 @@ async function main() {
 
   console.log(`  READ-ONLY: this script performed no writes.\n`);
   process.exit(0);
+}
+
+// ── QUIZ-2: A QUIZ EDITION ───────────────────────────────────────────────────────────────
+//
+// Every edition score is REBUILT from editions/{id}/attempts (the server's own record of each edition
+// attempt, one per quiz) and compared field by field with editions/{id}/scores: the points are the
+// sum, reachedAt and attemptKey name the attempt that last moved the score, rankKey follows from them,
+// and every attempt and score falls inside the window. Then the close is checked: it was taken at the
+// close, its standings are the scores, every verdict is what editionEligibility gives for the state it
+// captured, and the final board is exactly the eligible standings in order (app/lib/editionAudit.js).
+//
+// Counts only: a problem is named by its check and how many readers it touches, never by uid. To look
+// one up, read the edition's nodes as a founder.
+async function auditQuizEdition(board, db) {
+  if (!isDated(board)) fail(`${board.edition} has no dates yet (WINTER_2026.opensAt in app/lib/leaderboards.js) — nothing to audit.`);
+  const g = { get: async (p) => (await db.ref(p).get()).val() };
+  const edition = editionWindow(board);
+  const [nodes, testAccounts] = await Promise.all([editionNodes(g, edition.id), testAccountSet(g)]);
+  const a = auditEdition({ edition, ...nodes, testAccounts });
+
+  console.log(`\n  ${board.title} — ${board.edition} (quiz edition)`);
+  console.log(`  Window: ${londonStamp(edition.opensAt)} → ${londonStamp(edition.closesAt - 1)} London\n`);
+  console.log(`  ${a.counts.readers} reader(s) with an edition attempt or score; ${a.counts.attempts} edition attempt(s).`);
+  if (nodes.close) {
+    const c = nodes.close;
+    console.log(`  Close captured ${londonStamp(c.capturedAt)} London, ${Math.round((Number(c.lateByMs) || 0) / 60000)} minute(s) after the close`
+      + `${Number(c.lateByMs) > LATE_MS ? ' — LATE: membership states are as of the capture, not the close' : ''}.`);
+    console.log(`  ${a.counts.eligible} could win at the close; the final board shows ${a.counts.boardRows} row(s).`);
+  } else {
+    console.log(`  No close captured yet${Date.now() >= edition.closesAt ? ' — the edition HAS closed: run scripts/editions/close.mjs' : ''}.`);
+  }
+  if (!a.problems.length) console.log(`\n  ✓ Every score rebuilds from its attempts${nodes.close ? ', and the close checks out' : ''}.`);
+  else {
+    console.log(`\n  ✗ ${a.problems.length} check(s) failed:`);
+    for (const p of a.problems) console.log(`      ${pad(p.check, 22)} ${p.count} reader(s)`);
+  }
+  console.log(`\n  READ-ONLY: this script performed no writes.\n`);
+  process.exit(a.problems.length ? 1 : 0);
 }
 
 main().catch((e) => fail(e.stack || e.message));

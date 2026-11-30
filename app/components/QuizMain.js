@@ -81,7 +81,8 @@ export default function QuizMain({ quizData, onSubmit }) {
           fontFamily: 'Cormorant Garamond, Georgia, serif',
           marginBottom: '1.75rem',
         }}>
-          10 Multiple Choice
+          {/* The app found it (QUIZ-2 item 9): this said 10 for every quiz. */}
+          {mcqs.length} Multiple Choice
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

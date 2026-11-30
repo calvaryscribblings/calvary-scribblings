@@ -1,0 +1,92 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# EDITION — the Seasonal Reading Program's quiz edition (QUIZ-2): the public board while it is
+# open, and the close at its end.
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# Every 5 minutes, dispatched by calvary-clock (CLOCK-1; GitHub's own schedule is the fallback and
+# keeps poor time). Each tick:
+#
+#   · asks the config whether any quiz edition is dated (WINTER_2026.opensAt in
+#     app/lib/leaderboards.js). While none is, it stops there: no credential, no database read.
+#     That is every tick until Ikenna sets the dates.
+#   · while one is open, rebuilds editions/{id}/board (scripts/editions/board.mjs): eligible
+#     readers only, as things stand, written only when it has changed.
+#   · at the first tick after the close, captures who could win and the final standings
+#     (scripts/editions/close.mjs), once. Every later tick finds the capture and stands down.
+#
+# Both write through the guard (backup, verify, write), print counts only, and are piped through the
+# log guard (W12: Actions logs are public). Safe to run twice: the board is idempotent and the close
+# runs once; runs never overlap (concurrency below).
+#
+# COST. Dark (now): a checkout and one `node -e`, ~15 s of runner time per tick, no database traffic.
+# During the edition: the scores node (one record per reader who has taken an edition quiz), the
+# membership records (one per member), the test-account list and up to 50 display names per tick, a
+# few tens of KB; a write (and its guard backup) only when the board changed. Actions minutes are
+# free on this public repository.
+name: edition
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      clock:
+        description: 'Set by calvary-clock (CLOCK-1): the cron it fired. Leave blank by hand.'
+        required: false
+        default: ''
+        type: string
+      apply:
+        description: 'Write. Unticked, this only reports what the board and the close would be.'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: edition
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # No `npm ci`: the jobs import only Node's built-ins and app/lib.
+      - name: Is an edition dated?
+        id: dated
+        run: node --input-type=module -e "import { QUIZ_EDITIONS } from './app/lib/quizEditions.js'; console.log('yes=' + (QUIZ_EDITIONS.length > 0));" >> "$GITHUB_OUTPUT"
+
+      - name: Write the service account
+        if: steps.dated.outputs.yes == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT is not set. The edition cannot run."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > serviceAccountKey.json
+
+      - name: The board
+        if: steps.dated.outputs.yes == 'true'
+        shell: bash   # pipefail: the script's own exit status still fails the step (W12)
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.apply }}" = "true" ]; then ARGS="--apply"; fi
+          node scripts/editions/board.mjs $ARGS 2>&1 | node scripts/ops/log-guard.mjs
+
+      - name: The close
+        if: steps.dated.outputs.yes == 'true'
+        shell: bash   # pipefail: the script's own exit status still fails the step (W12)
+        run: |
+          ARGS=""
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.apply }}" = "true" ]; then ARGS="--apply"; fi
+          node scripts/editions/close.mjs $ARGS 2>&1 | node scripts/ops/log-guard.mjs
+
+      - name: Shred the credential
+        if: always()
+        run: rm -f serviceAccountKey.json

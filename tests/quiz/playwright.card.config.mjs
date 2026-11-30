@@ -10,7 +10,7 @@ const PORT = process.env.QUIZ_CARD_PORT || 4391;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: /(card|stacking)\.spec\.mjs$/,
+  testMatch: /(card|stacking|edition-card|edition-board)\.spec\.mjs$/,
   workers: 1,
   fullyParallel: false,
   retries: 0,

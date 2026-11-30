@@ -1,5 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { useReliableLoad } from '../lib/useReliable';
+import Unavailable from '../components/Unavailable';
 import { ref, get } from 'firebase/database';
 import { db } from '../lib/firebaseCore';
 import { resolveAuthorNames, withCurrentAuthorNames } from '../lib/resolveAuthorNames';
@@ -18,32 +20,28 @@ const FILTER_LABELS = { all: 'All', unattempted: 'Unattempted', completed: 'Comp
 
 export default function QuizzesPage() {
   const { user } = useAuth();
-  const [stories, setStories] = useState(null);
+
   const [userSubs, setUserSubs] = useState(null);
   const [filter, setFilter] = useState('all');
   const [showAuth, setShowAuth] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const snap = await get(ref(db, 'cms_stories'));
-        if (!snap.exists()) { setStories([]); return; }
-        const raw = snap.val();
-        const list = Object.entries(raw)
-          // R7.3 §A: the collection's quizzes are not takeable anywhere, so listing them
-          // here would send a reader to a story page whose quiz card no longer renders.
-          // The records stay in the database; this index just stops pointing at them.
-          .filter(([, s]) => advertisesQuiz(s))
-          .map(([slug, s]) => ({ slug, ...s }))
-          .sort((a, b) => (b.quizMeta?.attemptCount ?? 0) - (a.quizMeta?.attemptCount ?? 0));
-        const nameMap = await resolveAuthorNames(list);
-        setStories(withCurrentAuthorNames(list, nameMap));
-      } catch (e) {
-        console.error('[quizzes] cms_stories load failed:', e);
-        setStories([]);
-      }
-    })();
+  // QUIZ-2 item 9 (the app found it): a failed read used to land as an empty list, "No quizzes
+  // available", which is a claim about the catalogue, not about the read. It is a read now: the
+  // skeleton while it loads, <Unavailable> with Retry when it fails (W2), the list when it lands.
+  const storiesRead = useReliableLoad(async () => {
+    const snap = await get(ref(db, 'cms_stories'));
+    if (!snap.exists()) return [];
+    const list = Object.entries(snap.val())
+      // R7.3 §A: the collection's quizzes are not takeable anywhere, so listing them
+      // here would send a reader to a story page whose quiz card no longer renders.
+      // The records stay in the database; this index just stops pointing at them.
+      .filter(([, s]) => advertisesQuiz(s))
+      .map(([slug, s]) => ({ ...s, slug }))
+      .sort((a, b) => (b.quizMeta?.attemptCount ?? 0) - (a.quizMeta?.attemptCount ?? 0));
+    const nameMap = await resolveAuthorNames(list);
+    return withCurrentAuthorNames(list, nameMap);
   }, []);
+  const stories = storiesRead.phase === 'ready' || storiesRead.data ? storiesRead.data : null;
 
   useEffect(() => {
     if (!user) { setUserSubs(null); return; }
@@ -96,8 +94,10 @@ export default function QuizzesPage() {
             </div>
           )}
 
-          {stories === null ? (
-            <div style={{ color: 'rgba(255,255,255,0.25)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
+          {storiesRead.phase === 'failed' && !storiesRead.data ? (
+            <Unavailable kind={storiesRead.failure} onRetry={storiesRead.retry} refreshing={storiesRead.refreshing} subject="the quizzes" />
+          ) : stories === null ? (
+            <div data-quizzes-loading style={{ color: 'rgba(255,255,255,0.25)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
               Loading…
             </div>
           ) : visible.length === 0 ? (

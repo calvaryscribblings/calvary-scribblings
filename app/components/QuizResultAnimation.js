@@ -369,7 +369,8 @@ export default function QuizResultAnimation({ result, onDone }) {
                 fontWeight: 300,
                 color: '#c9a44c',
               }}>
-                +{result.pointsAwarded} Scribbles
+                {/* QUIZ-2: an edition-only attempt (a quiz taken before the edition) pays edition points. */}
+                +{result.pointsAwarded} {result.editionOnly ? 'edition points' : 'Scribbles'}
               </div>
               <div style={{
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
@@ -380,7 +381,7 @@ export default function QuizResultAnimation({ result, onDone }) {
                 textTransform: 'uppercase',
                 marginTop: '0.25rem',
               }}>
-                Added to your wallet
+                {result.editionOnly ? 'Added to your edition score' : 'Added to your wallet'}
               </div>
               <Particles visible={phase === 3} />
             </div>

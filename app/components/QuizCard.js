@@ -7,6 +7,8 @@ import QuizGuidelinesModal from './QuizGuidelinesModal';
 import QuizHardball from './QuizHardball';
 import QuizMain from './QuizMain';
 import QuizResultAnimation from './QuizResultAnimation';
+import { useOpenQuizEdition } from '../lib/useContestPhase';
+import { WINTER_2026, PROGRAM_EDITIONS } from '../lib/leaderboards';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -225,11 +227,17 @@ function SocialProofLine({ text }) {
   );
 }
 
-function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof, mode = 'story', readPercent = 0 }) {
+// QUIZ-2: the season word an edition's lines use ("Your Winter edition attempt is open."), from the
+// config entry whose id the server named; Winter until another quiz edition exists.
+const seasonOf = (editionId) => (PROGRAM_EDITIONS.find((b) => b.boardId === editionId)?.season) || WINTER_2026.season;
+
+function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof, mode = 'story', readPercent = 0, counts = null, editionAttempt = null, onBeginEdition }) {
   const isReader = mode === 'reader';
   const topReward = isReader ? 100 : 50;
-  const mcqCount = isReader ? 15 : 10;
-  const essayCount = isReader ? 3 : 2;
+  // The app found it (QUIZ-2 item 9): the ready line said 10 questions + 2 essays for every quiz. It
+  // counts the quiz's own questions now; the old numbers stand only until the quiz has loaded.
+  const mcqCount = counts?.mcqs ?? (isReader ? 15 : 10);
+  const essayCount = counts?.essays ?? (isReader ? 3 : 2);
   const headerLine = (
     <div style={{
       display: 'flex',
@@ -266,7 +274,9 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         padding: '0.15em 0.6em',
         whiteSpace: 'nowrap',
       }}>
-        Up to {topReward} Scribbles
+        {/* Ikenna's ruling 17 (pending, built as written): on a quiz taken before the edition, the
+            attempt scores edition points only. */}
+        {editionAttempt ? 'Edition points only' : `Up to ${topReward} Scribbles`}
       </span>
     </div>
   );
@@ -363,7 +373,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
           margin: '0 0 1.25rem',
           lineHeight: 1.65,
         }}>
-          {mcqCount} questions + {essayCount} essays. One attempt. Test your close reading.
+          {mcqCount} {mcqCount === 1 ? 'question' : 'questions'} + {essayCount} {essayCount === 1 ? 'essay' : 'essays'}. One attempt. Test your close reading.
         </p>
         <SocialProofLine text={socialProof} />
         <button
@@ -400,12 +410,13 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
     const passed = submission.hardballPassed;
 
     return (
-      <div style={{
+      <div data-quiz-state="D" style={{
         border: `1px solid ${tierCfg ? tierCfg.border : 'rgba(255,255,255,0.08)'}`,
         borderRadius: 14,
         padding: '1.5rem',
         background: tierCfg ? tierCfg.bg : 'rgba(255,255,255,0.02)',
       }}>
+        {editionAttempt && headerLine}
         {tierCfg ? (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
@@ -515,6 +526,27 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             marginTop: '0.6rem',
           }}>
             Submitted {timeAgo(submission.submittedAt)}
+          </div>
+        )}
+        {/* Ikenna's ruling 16 (pending, built as written): the old result stays; under it, the
+            edition attempt and the way in. */}
+        {editionAttempt && (
+          <div data-edition-attempt style={{ marginTop: '1.1rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+            <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', margin: '0 0 0.85rem', lineHeight: 1.55 }}>
+              Your {seasonOf(editionAttempt)} edition attempt is open.
+            </p>
+            <button
+              onClick={onBeginEdition}
+              style={{
+                background: '#6b2fad', border: 'none', borderRadius: 8, padding: '0.65rem 1.5rem', color: '#fff',
+                fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.8rem', fontWeight: 600,
+                letterSpacing: '0.12em', textTransform: 'uppercase', cursor: 'pointer', transition: 'background 0.2s',
+              }}
+              onMouseEnter={e => e.currentTarget.style.background = '#7c3aed'}
+              onMouseLeave={e => e.currentTarget.style.background = '#6b2fad'}
+            >
+              Take it for the edition
+            </button>
           </div>
         )}
       </div>
@@ -661,14 +693,38 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
 
   // QUIZ-1: the review's correct answers come from /api/quiz, for the reader's own finished attempt.
   const [review, setReview] = useState(null);
+  // QUIZ-2: while the reader still holds an edition attempt at this quiz the endpoint withholds the
+  // answers (409 edition_pending), and the card says why instead of showing nothing.
+  const [reviewPending, setReviewPending] = useState(false);
+  // Bumped when an attempt finishes, so the review and the edition status are asked again (an
+  // edition-only attempt leaves the all-time submission, and so submittedAt, unchanged).
+  const [attemptsDone, setAttemptsDone] = useState(0);
   const submittedAt = submission?.submittedAt ?? null;
   useEffect(() => {
-    setReview(null);
-    if (!user || !submittedAt) return;
     let live = true;
-    quizCall(user, { action: 'review', slug }).then(({ ok, data }) => { if (live && ok) setReview(data); }).catch(() => {});
+    if (user && submittedAt) {
+      quizCall(user, { action: 'review', slug }).then(({ ok, data }) => {
+        if (!live) return;
+        setReview(ok ? data : null);
+        setReviewPending(!ok && data?.code === 'edition_pending');
+      }).catch(() => {});
+    }
     return () => { live = false; };
-  }, [user, slug, submittedAt]);
+  }, [user, slug, submittedAt, attemptsDone]);
+
+  // QUIZ-2: an edition attempt at a quiz this reader took before. Asked only while an edition is open.
+  const openEditionNow = useOpenQuizEdition();
+  const openId = openEditionNow?.id ?? null;
+  const [editionAttempt, setEditionAttempt] = useState(null);
+  useEffect(() => {
+    let live = true;
+    if (user && submittedAt && openId) {
+      quizCall(user, { action: 'status', slug }).then(({ ok, data }) => {
+        if (live) setEditionAttempt(ok && data?.submitted && data?.scores?.edition ? data.scores.edition : null);
+      }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [user, slug, submittedAt, openId, attemptsDone]);
   const reviewQuiz = review && quizData ? withReview(quizData, review) : null;
 
   // Derive quiz state
@@ -699,7 +755,9 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
       e.status = status;
       throw e;
     }
-    return { ...data.result, mcqAnswers, essayAnswers };
+    // QUIZ-2: an edition-only attempt pays edition points, not Scribbles; the animation says which.
+    const editionOnly = !!data.scored && !data.scored.allTime && !!data.scored.edition;
+    return { ...data.result, mcqAnswers, essayAnswers, editionOnly, edition: editionOnly ? data.scored.edition : null };
   }
 
   // Flow handlers
@@ -721,6 +779,7 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   function handleHardballFail() {
     setPendingResult(null);
     setView('card');
+    setAttemptsDone((n) => n + 1);
   }
 
   async function handleMainSubmit(mcqAnswers, essayAnswers) {
@@ -816,6 +875,7 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   async function handleAnimationDone() {
     setAnimResult(null);
     setView('card');
+    setAttemptsDone((n) => n + 1);
     if (badgeCheckRef.current) {
       const earned = await badgeCheckRef.current;
       badgeCheckRef.current = null;
@@ -878,14 +938,23 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
               socialProof={socialProof}
               mode={quizMode}
               readPercent={readPercent}
+              counts={quizData ? { mcqs: quizData.mcqs?.length ?? 0, essays: quizData.essays?.length ?? 0 } : null}
+              editionAttempt={quizState === 'D' && openId ? editionAttempt : null}
+              // The edition attempt is the same quiz, through the same guidelines → check → questions:
+              // the server decides it scores for the edition only (functions/api/quiz.js availability).
+              onBeginEdition={handleBeginQuiz}
             />
           )}
         </div>
 
         {/* Failed-question review (state D only) */}
-        {quizState === 'D' && !inProgress && (
+        {quizState === 'D' && !inProgress && (reviewPending ? (
+          <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: 'rgba(240,234,216,0.55)', lineHeight: 1.6 }}>
+            The answers show once you&rsquo;ve taken this quiz for the edition.
+          </p>
+        ) : (
           <QuizReview submission={submission} quizData={reviewQuiz} />
-        )}
+        ))}
 
         {/* Guidelines modal (fixed overlay) */}
         {view === 'guidelines' && toBody(

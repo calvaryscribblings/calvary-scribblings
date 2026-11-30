@@ -26,6 +26,7 @@ const LIES = [
   /\b0 (stories|poems|articles)\b/, /BY FORM\s*0/i, /Nothing under that word/, /No such series/,
   /The first series is being written/, /No posts yet/, /\b0 in the room\b/, /This page doesn.t exist/,
   /Books you buy/,
+  /No quizzes available/,   // QUIZ-2: /quizzes drew a failed read as an empty catalogue
 ];
 
 /** Make the database unreachable, with a switch to bring it back. */
@@ -66,6 +67,7 @@ const SURFACES = [
   ['bookstore', '/bookstore'],
   ['book detail', `/bookstore/${BOOK}`],
   ['square (open hours)', '/square'],
+  ['quizzes', '/quizzes'],
 ];
 
 test.describe('unreachable database → a designed failure, never an empty page', () => {
