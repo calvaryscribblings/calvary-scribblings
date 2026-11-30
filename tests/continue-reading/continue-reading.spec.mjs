@@ -47,7 +47,9 @@ const svg = (fill) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http
 const POSTER = svg('#3a2a5a'), OWN_COVER = svg('#5a2a3a'), STORY_COVER = svg('#2a3a5a');
 const para = (n, t) => Array.from({ length: n }, (_, i) => `<p>${t}, paragraph ${i + 1}. ${'The tide came in over the stones and went out again, and the light moved with it. '.repeat(5)}</p>`).join('');
 
-function story(title, { daysAgo = 1, category = 'short', subcategory = '', readTime = 12, paras = 60 } = {}) {
+// Published a minute before the run, not a day: the gate is the London calendar week, so a story
+// from "yesterday" is last week's on every Monday and draws locked (failed Mon 30 Nov 2026).
+function story(title, { daysAgo = 1 / 1440, category = 'short', subcategory = '', readTime = 12, paras = 60 } = {}) {
   const at = Date.now() - daysAgo * DAY;
   const rec = {
     title, author: 'Ada Fixture', authorUid: 'cr2author', category, subcategory, cover: STORY_COVER,
