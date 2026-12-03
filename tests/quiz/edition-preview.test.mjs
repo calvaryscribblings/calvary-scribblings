@@ -9,7 +9,11 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { editionPreviewPath, editionPreviewOn, previewEditionBoard, EDITION_PREVIEW_CHILD } from '../../app/lib/editionPreviewPolicy.js';
-import { WINTER_2026, SUMMER_2026, londonMidnight, isDated, quizEdition, EDITION_LENGTH_DAYS } from '../../app/lib/leaderboards.js';
+import { WINTER_2026, SUMMER_2026, londonMidnight, isDated, quizEdition } from '../../app/lib/leaderboards.js';
+
+// QUIZ-2.2: Winter now has its dates. The undated case (as if it opened today) is kept on an undated
+// copy; the dated case (the real dates, drawn open) is tests/quiz/edition-gate.test.mjs.
+const UNDATED = quizEdition({ ...WINTER_2026, opensAt: null });
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { founderPreviewPath } from '../../app/lib/gatePreviewPolicy.js';
 
@@ -33,27 +37,28 @@ describe('QUIZ-2.1 · the flag', () => {
 });
 
 describe('QUIZ-2.1 · the previewed edition', () => {
-  test('a founder with the preview on sees Winter 2026 as if it opened at 00:00 London today: open, two weeks long', () => {
-    assert.equal(isDated(WINTER_2026), false, 'the shipped config has no dates (this round leaves opensAt null)');
-    const b = previewEditionBoard(WINTER_2026, { uid: FA, stored: true, now: NOW });
+  test('an UNDATED edition is previewed as if it opened at 00:00 London today: open, its own lengthDays long', () => {
+    assert.equal(isDated(UNDATED), false);
+    const b = previewEditionBoard(UNDATED, { uid: FA, stored: true, now: NOW });
     assert.ok(b);
     assert.equal(b.preview, true);
     assert.equal(b.boardId, 'winter-2026');
     assert.equal(b.startsAt, londonMidnight(2026, 11, 30));
-    assert.equal(b.endsAt + 1, londonMidnight(2026, 11, 30 + EDITION_LENGTH_DAYS));
+    assert.equal(b.endsAt + 1, londonMidnight(2026, 11, 30 + WINTER_2026.lengthDays));
     assert.ok(b.startsAt <= NOW && NOW <= b.endsAt, 'open now');
-    assert.equal(b.windowLabel, '30 November – 13 December 2026');
+    assert.equal(b.windowLabel, '30 November – 14 December 2026');
+    assert.equal(b.previewAt, NOW);
     // Everything else is the config, untouched.
-    for (const k of ['prizes', 'eligibility', 'termsHref', 'termsApproved', 'edition', 'season', 'kicker', 'blurb']) assert.deepEqual(b[k], WINTER_2026[k], k);
+    for (const k of ['prizes', 'eligibility', 'termsHref', 'termsApproved', 'edition', 'season', 'kicker', 'blurb', 'lengthDays']) assert.deepEqual(b[k], WINTER_2026[k], k);
   });
   test('at 23:59 London it is still today; at 00:00 the preview has opened a day later', () => {
     const late = londonMidnight(2026, 12, 1) - 60000;
-    assert.equal(previewEditionBoard(WINTER_2026, { uid: FA, stored: true, now: late }).startsAt, londonMidnight(2026, 11, 30));
-    assert.equal(previewEditionBoard(WINTER_2026, { uid: FA, stored: true, now: late + 60000 }).startsAt, londonMidnight(2026, 12, 1));
+    assert.equal(previewEditionBoard(UNDATED, { uid: FA, stored: true, now: late }).startsAt, londonMidnight(2026, 11, 30));
+    assert.equal(previewEditionBoard(UNDATED, { uid: FA, stored: true, now: late + 60000 }).startsAt, londonMidnight(2026, 12, 1));
   });
   test('in summer time the day is London\'s, not UTC\'s: at 00:30 BST it opened that morning', () => {
     const early = londonMidnight(2027, 6, 15) + 30 * 60000;   // 00:30 London = 23:30 UTC on the 14th
-    assert.equal(previewEditionBoard(WINTER_2026, { uid: FA, stored: true, now: early }).startsAt, londonMidnight(2027, 6, 15));
+    assert.equal(previewEditionBoard(UNDATED, { uid: FA, stored: true, now: early }).startsAt, londonMidnight(2027, 6, 15));
   });
   test('nobody else: a reader, signed out, a founder with it off', () => {
     assert.equal(previewEditionBoard(WINTER_2026, { uid: READER, stored: true, now: NOW }), null);
@@ -61,12 +66,18 @@ describe('QUIZ-2.1 · the previewed edition', () => {
     assert.equal(previewEditionBoard(WINTER_2026, { uid: FA, stored: false, now: NOW }), null);
     assert.equal(previewEditionBoard(WINTER_2026, { uid: FA, stored: null, now: NOW }), null);
   });
-  test('once the edition has real dates there is nothing to preview: the real dates win', () => {
+  test('once the edition is ON (dated and approved) there is nothing to preview: the real edition wins', () => {
+    const live = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 7), termsApproved: true });
+    assert.equal(previewEditionBoard(live, { uid: FA, stored: true, now: NOW }), null);
+    // QUIZ-2.2: dated but NOT approved, the preview stays, at the real dates.
     const dated = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 7) });
-    assert.equal(previewEditionBoard(dated, { uid: FA, stored: true, now: NOW }), null);
+    assert.equal(previewEditionBoard(dated, { uid: FA, stored: true, now: NOW }).startsAt, londonMidnight(2026, 12, 7));
   });
   test('only a quiz edition is previewed, never a past seasonal board', () => {
     assert.equal(previewEditionBoard(SUMMER_2026, { uid: FA, stored: true, now: NOW }), null);
+    // QUIZ-2.2: Summer is approved (live), which would answer null by itself. A seasonal board that is
+    // NOT live is still never previewed: the kind check is what refuses it.
+    assert.equal(previewEditionBoard({ ...SUMMER_2026, termsApproved: false }, { uid: FA, stored: true, now: NOW }), null);
   });
 });
 
@@ -99,6 +110,11 @@ describe('QUIZ-2.1 · every surface takes the preview from one place', () => {
   });
   test('the switch: a toggle in /admin, and a pill with TURN OFF on every page, founders only', () => {
     assert.match(read('app/admin/page.js'), /<EditionPreviewToggle \/>/);
+    // /admin also admits an admin by EMAIL who is not a founder; the toggle's own check hides it from
+    // them (the flag's rule is founder-only, so the switch would only fail for them).
+    const sw = read('app/components/EditionPreview.js');
+    const toggle = sw.slice(sw.indexOf('export function EditionPreviewToggle'), sw.indexOf('export function EditionPreviewPill'));
+    assert.match(toggle, /if \(!isFounder\(user\?\.uid\) \|\| editionLive\(WINTER_2026\)\) return null;/);
     assert.match(read('app/components/Providers.js'), /<EditionPreviewPill \/>/);
   });
 });

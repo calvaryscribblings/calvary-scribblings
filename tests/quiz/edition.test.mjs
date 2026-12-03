@@ -5,8 +5,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WINTER_2026, SUMMER_2026, BOARDS, PROGRAM_PRIZE_POOL, PROGRAM_EDITIONS, EDITION_LENGTH_DAYS,
-  prizePool, quizEdition, isDated, editionInView, londonMidnight,
+  WINTER_2026, SUMMER_2026, BOARDS, PROGRAM_PRIZE_POOL, PROGRAM_EDITIONS,
+  prizePool, quizEdition, isDated, editionLive, editionInView, londonMidnight,
 } from '../../app/lib/leaderboards.js';
 import { QUIZ_EDITIONS, openEdition, rankKey, compareStanding } from '../../app/lib/quizEditions.js';
 import { editionEligibility, ELIGIBLE_TIERS, ELIGIBLE_INTERVALS } from '../../app/lib/editionEligibility.js';
@@ -40,7 +40,7 @@ describe('QUIZ-2 · the terms: the ruled lines, word for word', () => {
   });
 });
 
-describe('QUIZ-2 · the config: one place, dark until dated', () => {
+describe('QUIZ-2 · the config: one place, off until dated AND approved (QUIZ-2.2)', () => {
   test('Winter 2026: board winter-2026, three prizes of £50 / £30 / £20, the programme pool', () => {
     assert.equal(WINTER_2026.boardId, 'winter-2026');
     assert.equal(WINTER_2026.edition, 'Winter 2026');
@@ -49,10 +49,11 @@ describe('QUIZ-2 · the config: one place, dark until dated', () => {
     assert.equal(BOARDS['winter-2026'], WINTER_2026);
     assert.ok(PROGRAM_EDITIONS.includes(WINTER_2026) && PROGRAM_EDITIONS.includes(SUMMER_2026));
   });
-  test('no dates yet: undated, no edition open, nothing for the endpoint', () => {
-    assert.equal(WINTER_2026.opensAt, null);
-    assert.equal(isDated(WINTER_2026), false);
-    assert.deepEqual(QUIZ_EDITIONS, [], 'the endpoint sees no edition until a date is set');
+  test('QUIZ-2.2: dated, terms not approved: no edition open, nothing for the endpoint', () => {
+    assert.equal(isDated(WINTER_2026), true);
+    assert.equal(WINTER_2026.termsApproved, false);
+    assert.equal(editionLive(WINTER_2026), false);
+    assert.deepEqual(QUIZ_EDITIONS, [], 'the endpoint sees no edition until the terms are approved');
     assert.equal(editionInView(Date.now()), null, 'no banner, no button');
   });
   test('the eligibility rule lives in the config: Gold or Platinum, monthly or annual', () => {
@@ -61,11 +62,10 @@ describe('QUIZ-2 · the config: one place, dark until dated', () => {
     assert.deepEqual(ELIGIBLE_TIERS, ['gold', 'platinum']);
     assert.deepEqual(ELIGIBLE_INTERVALS, ['monthly', 'annual']);
   });
-  test('dated: two weeks from opening day, London midnight to London midnight, and the endpoint sees the same window', () => {
+  test('dated: lengthDays from opening day, London midnight to London midnight, and the endpoint sees the same window', () => {
     const opensAt = londonMidnight(2026, 12, 1);
     assert.equal(opensAt, Date.UTC(2026, 11, 1, 0, 0, 0), 'GMT in December');
-    const w = quizEdition({ ...WINTER_2026, opensAt });
-    assert.equal(EDITION_LENGTH_DAYS, 14);
+    const w = quizEdition({ ...WINTER_2026, opensAt, lengthDays: 14 });
     assert.equal(w.startsAt, opensAt);
     assert.equal(w.endsAt + 1, londonMidnight(2026, 12, 15), 'closes at 00:00 London on day 15');
     assert.equal(w.windowLabel, '1 – 14 December 2026');
@@ -73,15 +73,15 @@ describe('QUIZ-2 · the config: one place, dark until dated', () => {
   });
   test('two weeks across a clock change are still fourteen London days (a spring edition)', () => {
     const opensAt = londonMidnight(2027, 3, 20);
-    const w = quizEdition({ ...WINTER_2026, opensAt });
+    const w = quizEdition({ ...WINTER_2026, opensAt, lengthDays: 14 });
     assert.equal(w.endsAt + 1, londonMidnight(2027, 4, 3));
     assert.equal(w.endsAt + 1 - opensAt, 14 * DAY - 3600000, 'BST starts in the window: one hour shorter');
   });
   test('an opening time that is not London midnight is refused', () => {
     assert.throws(() => quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 1) + 3600000 }), /midnight/);
   });
-  test('editionInView: the dated edition whose lead-in / window / tail holds now, else nothing', () => {
-    const w = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 1) });
+  test('editionInView: the live edition whose lead-in / window / tail holds now, else nothing', () => {
+    const w = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 1), lengthDays: 14, termsApproved: true });
     const eds = [SUMMER_2026, w];
     assert.equal(editionInView(w.startsAt - 8 * DAY, eds), null);
     assert.equal(editionInView(w.startsAt - 6 * DAY, eds), w);

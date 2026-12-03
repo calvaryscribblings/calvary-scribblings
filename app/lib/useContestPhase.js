@@ -73,7 +73,10 @@ const serverSnapshot = () => 0;
  *          During prerender and first paint everything is false and phase is 'hidden'.
  */
 export function useContestPhase(board, leadInDays = 7, tailDays = 14) {
-  const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
+  const clock = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);
+  // QUIZ-2.2: a founder's preview is judged at its own instant (previewAt), so an edition previewed
+  // at its real dates draws open before they come. Every other board is judged at the clock.
+  const now = clock && board && board.preview && Number.isFinite(board.previewAt) ? board.previewAt : clock;
   // QUIZ-2: a board with no dates (an edition not yet announced) is hidden, like the prerender.
   if (!now || !board || !Number.isFinite(board.startsAt) || !Number.isFinite(board.endsAt)) return { visible: false, open: false, closed: false, phase: 'hidden' };
 
@@ -86,14 +89,15 @@ export function useContestPhase(board, leadInDays = 7, tailDays = 14) {
 
 // QUIZ-2 — THE EDITION A BANNER POINTS AT. Replaces SHOW_SUMMER_2026_BUTTON: instead of a hand-flipped
 // boolean naming one edition, the banners ask which DATED edition's lead-in, window or tail holds now
-// (editionInView in app/lib/leaderboards.js). Between editions, and while the next one has no dates
-// (Winter 2026, until Ikenna announces them), the answer is null: no chip and no edition button. So
-// setting WINTER_2026.opensAt is the one edit that puts the edition on every banner, a week before it
-// opens, and the banners let it go a fortnight after it closes, as they did for Summer 2026.
+// (editionInView in app/lib/leaderboards.js). Between editions, and while the next one is not on
+// (QUIZ-2.2: dated AND its terms approved — Winter 2026 has its dates and waits on the terms), the
+// answer is null: no chip and no edition button. So approving the terms is the edit that puts the
+// edition on every banner, a week before it opens, and the banners let it go a fortnight after it
+// closes, as they did for Summer 2026.
 /** @returns {{ board: object|null, visible, open, closed, phase }} */
 //
 // QUIZ-2.1: a founder with the edition preview on (app/lib/editionPreview.js) gets the previewed
-// edition here instead, as if it had opened today, so every banner draws it as readers will. For
+// edition here instead, drawn open (QUIZ-2.2: at its real dates), so every banner draws it as readers will. For
 // anyone else `previewed` is null and nothing changes.
 export function useProgramEdition() {
   const now = useSyncExternalStore(subscribe, nowSnapshot, serverSnapshot);

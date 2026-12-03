@@ -8,11 +8,11 @@
 // which is how they find themselves: on the board their row is the one with their points at their
 // reachedAt; if no row is, their score shows beneath the board instead.
 //
-// DARK. Until WINTER_2026.opensAt is set there are no dates, and a reader sees nothing about the
-// edition here: a plain "nothing here yet" and the way to the programme. QUIZ-2.1: a founder with
-// the edition preview on (app/lib/editionPreview.js) sees the page as readers will once the dates
-// are set, as if the edition had opened today, marked as a preview, with whatever the board node
-// holds. With the preview off a founder sees what readers see.
+// DARK. Until the edition is on (QUIZ-2.2: dated AND its terms approved, editionLive), a reader
+// sees nothing about it here: a plain "nothing here yet" and the way to the programme. QUIZ-2.1: a
+// founder with the edition preview on (app/lib/editionPreview.js) sees the page as readers will once
+// it is on, open, at its real dates (as if opened today while it has none), marked as a preview,
+// with whatever the board node holds. With the preview off a founder sees what readers see.
 //
 // No join button and no prices anywhere on this page: the app links to it.
 import { ref, get } from 'firebase/database';
@@ -20,7 +20,7 @@ import { db } from '../lib/firebaseCore';
 import { useAuth } from '../lib/AuthContext';
 import { isFounder } from '../lib/founders';
 import { useEditionPreviewBoard, useEditionPreviewState } from '../lib/editionPreview';
-import { isDated, prizePool, ordinal, programStatusLabel, PROGRAM_DETAILS_HREF } from '../lib/leaderboards';
+import { editionLive, prizePool, ordinal, programStatusLabel, PROGRAM_DETAILS_HREF } from '../lib/leaderboards';
 import { BOARD_PATH } from '../lib/editionBoard';
 import { useContestPhase } from '../lib/useContestPhase';
 import { useReliableLoad } from '../lib/useReliable';
@@ -48,9 +48,8 @@ export default function EditionBoard({ board: configBoard }) {
   const uid = user?.uid || null;
   const founder = isFounder(uid);
   const { known: previewKnown } = useEditionPreviewState(user);
-  const dated = isDated(board);
   const { phase } = useContestPhase(board);
-  const show = dated;
+  const show = !!previewed || editionLive(board);
 
   const boardRead = useReliableLoad(async () => {
     if (!show) return null;
@@ -70,7 +69,7 @@ export default function EditionBoard({ board: configBoard }) {
   const rows = Array.isArray(data?.rows) ? data.rows : Object.values(data?.rows || {});
   const mine = mineRead.data && Number(mineRead.data.points) > 0 ? mineRead.data : null;
   const myRow = mine ? rows.find((r) => r.points === mine.points && r.reachedAt === mine.reachedAt) : null;
-  const status = dated ? programStatusLabel(phase) : null;
+  const status = programStatusLabel(phase);
 
   return (
     <>
@@ -129,7 +128,7 @@ export default function EditionBoard({ board: configBoard }) {
             </div>
           ) : rows.length === 0 ? (
             <p data-edition-empty style={{ fontFamily: DISPLAY, fontSize: '1rem', color: SOFT, textAlign: 'center', padding: '2rem 0' }}>
-              {dated && phase !== 'pre' ? 'No scores yet.' : 'The board opens with the edition.'}
+              {phase !== 'pre' ? 'No scores yet.' : 'The board opens with the edition.'}
             </p>
           ) : (
             <ol data-edition-rows style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -140,7 +139,7 @@ export default function EditionBoard({ board: configBoard }) {
                   <li key={r.rank} data-edition-row={r.rank} data-me={me ? '' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', padding: '0.7rem 0.9rem', borderRadius: 10, border: `1px solid ${me ? 'rgba(167,139,250,0.55)' : prize ? 'rgba(201,168,76,0.25)' : 'rgba(255,255,255,0.07)'}`, background: me ? 'rgba(107,47,173,0.14)' : prize ? 'rgba(201,168,76,0.05)' : 'rgba(255,255,255,0.02)' }}>
                     <span style={{ fontFamily: LABEL, fontSize: '0.8rem', width: 34, flexShrink: 0, color: RANK_COLOUR[r.rank] || SOFT }}>{ordinal(r.rank)}</span>
                     <span style={{ fontFamily: DISPLAY, fontSize: '1.05rem', color: '#f5f0e8', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-                      {r.name || 'A reader'}{me && <span style={{ color: '#c4b5fd', fontSize: '0.85rem' }}> · you</span>}
+                      {r.name || 'A member'}{me && <span style={{ color: '#c4b5fd', fontSize: '0.85rem' }}> · you</span>}
                     </span>
                     <span style={{ fontFamily: DISPLAY, fontSize: '1.05rem', color: GOLD, flexShrink: 0 }}>{r.points}</span>
                   </li>

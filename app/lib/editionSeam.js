@@ -17,8 +17,14 @@ export function clientQuizEditions() {
   return QUIZ_EDITIONS;
 }
 
-/** A board config with the test's opening day (emulator tests only), or the config as it is. */
+/**
+ * A board config with the test's opening day (emulator tests only), or the config as it is. A test
+ * that dates an edition means it to be ON, so the seam approves it too (QUIZ-2.2: editionLive needs
+ * both), unless the test sets window.__EDITION_TERMS_APPROVED__ = false to see the gate hold.
+ */
 export function clientEditionBoard(board) {
-  if (fenced() && Number.isFinite(window.__EDITION_OPENS_AT__)) return quizEdition({ ...board, opensAt: window.__EDITION_OPENS_AT__ });
+  if (fenced() && Number.isFinite(window.__EDITION_OPENS_AT__)) {
+    return quizEdition({ ...board, opensAt: window.__EDITION_OPENS_AT__, termsApproved: window.__EDITION_TERMS_APPROVED__ !== false });
+  }
   return board;
 }

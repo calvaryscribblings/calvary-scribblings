@@ -50,6 +50,9 @@ function Chevron() {
 function Page({ state, children }) {
   return (
     <AccountFrame>
+      {/* QUIZ-2.2: the tab title. React 19 hoists a <title> into the document head from anywhere,
+          and the static export carries it, so no layout is added above /account (see the test). */}
+      <title>{ACCOUNT_COPY.tabTitle}</title>
       <style>{CSS}</style>
       <main className="ac-body" data-account={state}>
         <h1 className="ac-title" data-account-heading>{ACCOUNT_COPY.heading}</h1>

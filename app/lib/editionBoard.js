@@ -36,7 +36,7 @@ export function projectBoard({ scores = {}, memberships = {}, names = {}, testAc
   const standing = rankEligible({ scores, memberships, testAccounts, at });
   const rows = standing.slice(0, BOARD_MAX_ROWS).map((r, i) => {
     const n = names[r.uid] || {};
-    // '' (not null: the database drops a null field) = the reader hid their name; the page prints "A reader".
+    // '' (not null: the database drops a null field) = the reader hid their name; the page prints "A member" (QUIZ-2.2).
     return { rank: i + 1, name: n.optedOut ? '' : (n.displayName || 'Reader'), points: r.points, reachedAt: r.reachedAt };
   });
   return { rows, eligible: standing.length };

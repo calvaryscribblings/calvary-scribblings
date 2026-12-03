@@ -79,3 +79,10 @@
 # own metadata says so too; this covers a crawler that reads headers and not markup.
 /proofs
   X-Robots-Tag: noindex
+
+# QUIZ-2.2 — /editions.json, the app's list of quiz editions (docs/QUIZZES.md §7a). Written at build
+# from the config. Revalidated on every request, stated rather than inherited (as /sw.js is), so a
+# fetch — cache-busted or not — gets the file of the live deployment. The service worker does not
+# touch it (public/sw.js answers navigations and shelf payloads only).
+/editions.json
+  Cache-Control: public, max-age=0, must-revalidate

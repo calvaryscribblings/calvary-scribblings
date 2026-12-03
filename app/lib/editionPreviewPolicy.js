@@ -8,18 +8,21 @@
 // since the gate went on (30 Sept: previewInForce answers false), and the rules still accept it, so
 // the live code that writes it keeps working. Turning the edition preview on over it replaces it.
 //
-// WHAT A FOUNDER SEES. The edition as readers will once its dates are set: as if it had opened at
-// 00:00 London today, so it is open, and every surface that follows the edition (the banners, the
-// board, the terms, the quiz card) draws its open state. Nothing is written for it and the server
+// WHAT A FOUNDER SEES. The edition as readers will once it is on, drawn OPEN, so every surface that
+// follows the edition (the banners, the board, the terms, the quiz card) draws its open state.
+// QUIZ-2.2: an edition with dates is previewed AT THEM (Winter: 2 – 16 January 2027), standing on
+// `previewAt`, the instant the preview pretends it is: now if now is inside the window, else the
+// nearest end of it (the opening, before 2 January). An edition still undated is previewed as if it
+// had opened at 00:00 London today, for its own lengthDays, as in QUIZ-2.1. Nothing is written for it and the server
 // knows nothing of it: no edition attempt is possible before the real opening, so in the preview
 // TAKE IT FOR THE EDITION sends nothing.
 //
-// WHO. A founder, with the flag on, while the edition has no dates. Nobody else, ever: a reader's
-// browser never reads the flag, and the rules refuse them one. Once the dates are set the real
-// edition is what everyone sees, founders included.
+// WHO. A founder, with the flag on, while the edition is not on (editionLive: dated AND its terms
+// approved). Nobody else, ever: a reader's browser never reads the flag, and the rules refuse them
+// one. Once it is on, the real edition is what everyone sees, founders included.
 import { isFounder } from './founders.js';
 import { founderPreviewPath } from './gatePreviewPolicy.js';
-import { isDated, londonMidnight, quizEdition } from './leaderboards.js';
+import { isDated, editionLive, londonMidnight, quizEdition } from './leaderboards.js';
 
 export const EDITION_PREVIEW_CHILD = 'edition';
 export const editionPreviewPath = (uid) => `${founderPreviewPath(uid)}/${EDITION_PREVIEW_CHILD}`;
@@ -35,12 +38,15 @@ export function londonToday(now) {
 }
 
 /**
- * The edition a founder previews: `board` as if it opened at 00:00 London today, marked
- * `preview: true`. Null unless the uid is a founder with the flag on, the board is a quiz edition,
- * and it has no dates of its own.
+ * The edition a founder previews, marked `preview: true` and carrying `previewAt` (the instant every
+ * surface judges its phase at, so it draws open). At its own dates when it has them; as if it opened
+ * at 00:00 London today when it has none. Null unless the uid is a founder with the flag on, the
+ * board is a quiz edition, and it is not yet on (editionLive).
  */
 export function previewEditionBoard(board, { uid, stored, now }) {
-  if (!board || board.kind !== 'quiz-edition' || isDated(board)) return null;
+  if (!board || board.kind !== 'quiz-edition' || editionLive(board)) return null;
   if (!editionPreviewOn(uid, stored) || !Number.isFinite(now)) return null;
-  return { ...quizEdition({ ...board, opensAt: londonToday(now) }), preview: true };
+  const base = isDated(board) ? board : quizEdition({ ...board, opensAt: londonToday(now) });
+  const previewAt = Math.min(Math.max(now, base.startsAt), base.endsAt);
+  return { ...base, preview: true, previewAt };
 }

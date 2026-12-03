@@ -106,6 +106,8 @@ export const SUMMER_2026 = {
   // delta is a display, not a result. Places are certified by the recompute at
   // the window boundaries (R2). The board must say so.
   provisional: true,
+  // QUIZ-2.2: the gate every edition passes (editionLive below). Summer's terms were published with it.
+  termsApproved: true,
 };
 
 // ── QUIZ-2: THE WINTER 2026 EDITION ─────────────────────────────────────────
@@ -118,16 +120,20 @@ export const SUMMER_2026 = {
 // doesn't; founders, comped memberships and test accounts are excluded); the board shows only
 // readers who can win, and everyone else sees their own score beneath it.
 //
-// ⭑ THE ONE EDIT THAT OPENS IT IS `opensAt` BELOW: opening day, 00:00 London, as epoch ms
-// (londonMidnight(2026, 12, d) gives it). The close is derived: fourteen London days later, so the
-// two can never disagree. While it is null the edition is DARK: QUIZ_EDITIONS is empty (the quiz
-// endpoint scores no edition), no banner or button points at it, and its board and terms pages show
-// nothing to readers (founders see a preview). Everything reads this entry; nothing restates a date.
+// ⭑ QUIZ-2.2 — THE DATES ARE SET, AND THE SWITCH IS `termsApproved`. Ikenna's dates (3 Dec 2026):
+// opens Saturday 2 January 2027 at 00:00 London, and Saturday 16 January is its last day, so it
+// closes as Sunday 17 January begins: `opensAt` below, and `lengthDays: 15` (London days, so a
+// clock change inside an edition never moves its close). The close is derived from the two, so it
+// can never disagree with the opening. Everything reads this entry; nothing restates a date.
+//
+// AN EDITION IS ON ONLY WHEN IT IS DATED AND ITS TERMS ARE APPROVED: editionLive(), below, is the
+// one derivation. Until Ikenna has read the terms in the founder preview and `termsApproved` is
+// set, it is in view nowhere, the endpoint scores nothing for it (QUIZ_EDITIONS is empty), the
+// board and close jobs stand down, editions.json lists nothing, and its board and terms pages show
+// readers nothing. The founder preview shows it at its real dates (app/lib/editionPreviewPolicy.js).
 //
 // The rule itself is app/lib/editionEligibility.js; `eligibility` here is its parameters, so the
 // terms page, the board and the close print and apply the same thing.
-
-export const EDITION_LENGTH_DAYS = 14;
 
 /** Epoch ms of 00:00 Europe/London on a calendar date (month 1–12), whatever the clocks are doing. */
 export function londonMidnight(year, month, day) {
@@ -155,16 +161,18 @@ export function londonWindowLabel(startsAt, endsAt) {
 }
 
 /**
- * A quiz edition from its opening day. `opensAt` null = dark. The window is [startsAt, endsAt],
- * endsAt inclusive (the summer board's convention); the quiz endpoint's is [opensAt, closesAt).
+ * A quiz edition from its opening day and its length in London days (`lengthDays`, a field of the
+ * entry). `opensAt` null = undated. The window is [startsAt, endsAt], endsAt inclusive (the summer
+ * board's convention); the quiz endpoint's is [opensAt, closesAt).
  */
 export function quizEdition({ opensAt, ...rest }) {
+  if (!Number.isInteger(rest.lengthDays) || rest.lengthDays < 1) throw new Error('quizEdition: lengthDays must be a whole number of London days, 1 or more');
   if (opensAt === null || opensAt === undefined) return { ...rest, opensAt: null, startsAt: null, endsAt: null, windowLabel: null };
   if (!Number.isFinite(opensAt)) throw new Error('quizEdition: opensAt must be epoch ms or null');
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: 'numeric', day: 'numeric' })
     .formatToParts(new Date(opensAt)).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
   if (londonMidnight(p.year, p.month, p.day) !== opensAt) throw new Error('quizEdition: opensAt must be 00:00 London (midnight) on opening day');
-  const closesAt = londonMidnight(p.year, p.month, p.day + EDITION_LENGTH_DAYS);
+  const closesAt = londonMidnight(p.year, p.month, p.day + rest.lengthDays);
   return { ...rest, opensAt, startsAt: opensAt, endsAt: closesAt - 1, windowLabel: londonWindowLabel(opensAt, closesAt - 1) };
 }
 
@@ -177,8 +185,10 @@ export const WINTER_2026 = quizEdition({
   kicker: 'WINTER 2026 EDITION',
   blurb: 'Every approved quiz counts, once each, for this edition. Quiz points only.',
 
-  // ⭑ THE ONE EDIT. Null until Ikenna announces the dates.
-  opensAt: null,
+  // Ikenna's dates (QUIZ-2.2): 00:00 London on Saturday 2 January 2027, for fifteen London days,
+  // so the 16th is the last day and it closes as Sunday 17 January begins.
+  opensAt: londonMidnight(2027, 1, 2),
+  lengthDays: 15,
   timeZone: 'Europe/London',
 
   prizes: [
@@ -193,7 +203,8 @@ export const WINTER_2026 = quizEdition({
   eligibility: { tiers: ['gold', 'platinum'], intervals: ['monthly', 'annual'] },
 
   termsHref: '/leaderboard/winter-2026/terms',
-  // The terms are a DRAFT until Ikenna has read them: while false, only founders see the page.
+  // ⭑ THE SWITCH. The terms are a DRAFT until Ikenna has read them in the founder preview. While
+  // false the edition is off everywhere (editionLive). Setting it is its own round: docs/QUIZZES.md §7a.
   termsApproved: false,
   provisional: true,
 });
@@ -204,15 +215,28 @@ export const PROGRAM_EDITIONS = Object.freeze([SUMMER_2026, WINTER_2026]);
 export const isDated = (b) => !!b && Number.isFinite(b.startsAt) && Number.isFinite(b.endsAt);
 
 /**
- * The edition a banner should point at, at `now`: the latest DATED edition whose lead-in, window or
- * tail holds now. Null between editions, and while the next one is undated: no chip, no button.
- * The same lead-in (7 days) and tail (14 days) as useContestPhase.
+ * ⭑ QUIZ-2.2 — IS THIS EDITION ON? Dated AND its terms approved. The ONE derivation: the banners
+ * (editionInView), the endpoint and the founders' reset (QUIZ_EDITIONS), the board and close jobs
+ * (the same list), editions.json, the board page and the Reading Program entry all ask this, and
+ * nothing else decides from the dates alone.
  */
-export function editionInView(now, editions = PROGRAM_EDITIONS, leadInDays = 7, tailDays = 14) {
+export const editionLive = (b) => isDated(b) && b.termsApproved === true;
+
+/** How long before the opening, and after the close, the website shows an edition (days of 24h). */
+export const SHOW_LEAD_IN_DAYS = 7;
+export const SHOW_TAIL_DAYS = 14;
+
+/**
+ * The edition a banner should point at, at `now`: the latest LIVE edition whose lead-in, window or
+ * tail holds now. Null between editions, and while the next one is undated or unapproved: no chip,
+ * no button. Shown from opensAt − 7 days to closesAt + 14 days, the end exclusive (editions.json's
+ * showFrom and showUntil are exactly these).
+ */
+export function editionInView(now, editions = PROGRAM_EDITIONS, leadInDays = SHOW_LEAD_IN_DAYS, tailDays = SHOW_TAIL_DAYS) {
   const DAY_MS = 86400000;
   let best = null;
   for (const b of editions) {
-    if (!isDated(b)) continue;
+    if (!editionLive(b)) continue;
     if (now < b.startsAt - leadInDays * DAY_MS || now > b.endsAt + tailDays * DAY_MS) continue;
     if (!best || b.startsAt > best.startsAt) best = b;
   }

@@ -13,7 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { getDatabase } from 'firebase-admin/database';
 import { getAuth } from 'firebase-admin/auth';
 import { adminApp, closeApp } from '../series/harness.mjs';
-import { londonMidnight, quizEdition, WINTER_2026 } from '../../app/lib/leaderboards.js';
+import { londonMidnight, WINTER_2026 } from '../../app/lib/leaderboards.js';
 import { winterTerms, CONTACT_EMAIL } from '../../app/lib/editionTerms.js';
 // The two lines word for word, as ruled: never read back from the module the page prints, or a line
 // deleted there would vanish from the expectation too (QUIZ-2 mutation B4 survived exactly so).
@@ -78,7 +78,7 @@ const NO_SALE = [/\bjoin\b/i, /subscribe/i, /\/\s*(month|year)\b/i, /per (month|
 
 test.beforeEach(seed);
 
-test.describe('no dates yet', () => {
+test.describe('dated, its terms not yet approved (QUIZ-2.2: the shipped config)', () => {
   for (const [who, as] of [['signed out', null], ['a reader', OFF]]) {
     test(`${who}: nothing about the edition, on the board or the terms`, async ({ page, context }) => {
       await open(page, context, { as });
@@ -107,10 +107,9 @@ test.describe('no dates yet', () => {
     await link.click({ timeout: 15000 });
     await expect(page.locator('[data-terms-draft]')).toBeVisible({ timeout: 60000 });
     const text = await visibleText(page);
-    // In the preview the terms are dated as if the edition opened at 00:00 London today.
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: 'numeric', day: 'numeric' })
-      .formatToParts(new Date()).filter((x) => x.type !== 'literal').map((x) => [x.type, Number(x.value)]));
-    for (const line of winterTerms(quizEdition({ ...WINTER_2026, opensAt: londonMidnight(p.year, p.month, p.day) }))) expect(text).toContain(line);
+    // QUIZ-2.2: in the preview the terms are dated at the edition's real dates, 2 – 16 January 2027.
+    expect(text).toContain('The Winter 2026 Edition runs 2 – 16 January 2027, London time.');
+    for (const line of winterTerms(WINTER_2026)) expect(text).toContain(line);
     for (const line of NOT_SPONSORS) expect(text).toContain(line);
     expect(text).toContain(CONTACT_EMAIL);
     for (const re of NO_SALE) expect(text).not.toMatch(re);
@@ -127,10 +126,13 @@ for (const [w, h] of [[390, 844], [1024, 768]]) {
       expect(await page.locator('[data-edition-row]').evaluateAll((els) => els.map((e) => e.getAttribute('data-edition-row')))).toEqual(['1', '2', '3', '4']);
       await expect(page.locator('[data-edition-row="3"]')).toHaveAttribute('data-me', '');
       await expect(page.locator('[data-me]')).toHaveCount(1);
-      await expect(page.locator('[data-edition-row="2"]')).toContainText('A reader');
+      await expect(page.locator('[data-edition-row="2"]')).toContainText('A member');   // QUIZ-2.2
       await expect(page.locator('[data-edition-mine]')).toHaveCount(0);
       await expect(page.locator('[data-edition-preview]')).toHaveCount(0);
-      await expect(page.getByRole('link', { name: /the terms/i })).toHaveCount(0, { timeout: 1 });
+      // QUIZ-2.2: an edition that is on has its terms approved (the seam approves what it dates), so
+      // the board links them, plainly: never the founders' draft label.
+      await expect(page.getByRole('link', { name: /^the terms$/i })).toHaveCount(1);
+      await expect(page.getByText(/draft, founders only/i)).toHaveCount(0);
       await expect(page.locator('[data-not-sponsor]')).toHaveText(NOT_SPONSORS);
       const text = await visibleText(page);
       for (const re of NO_SALE) expect(text).not.toMatch(re);

@@ -599,6 +599,13 @@ jobs:
         run: npm run test:account:export
         if: ${{ !cancelled() }}
 
+      # QUIZ-2.2 — /editions.json (the app's list of quiz editions) is in the export, exactly what
+      # the config makes, matched by no redirect; and /account has its tab title. The stamp runs
+      # here because this job builds with `next build` alone (npm run build stamps it itself).
+      - name: /editions.json is in the export, and /account has its title
+        run: npm run test:editions:export
+        if: ${{ !cancelled() }}
+
       # R45 — THE QUIZ MARKER IS OFF THE CARDS, proved against what PAINTS.
       #
       # It runs HERE, after the build, and not in the hygiene job, for the same reason as the

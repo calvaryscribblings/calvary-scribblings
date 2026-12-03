@@ -20,7 +20,9 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { rankKey } from '../../app/lib/quizEditions.js';
-import { londonMidnight, EDITION_LENGTH_DAYS } from '../../app/lib/leaderboards.js';
+import { londonMidnight, WINTER_2026 } from '../../app/lib/leaderboards.js';
+
+const LENGTH_DAYS = WINTER_2026.lengthDays;   // QUIZ-2.2: the entry's own length (15)
 import { findIdentifiers } from '../../scripts/ops/redact.mjs';
 import { BACKUP_BUCKET } from '../../scripts/safety/guard.mjs';
 
@@ -55,7 +57,7 @@ const SECRETS = R.flatMap((r) => [r.uid, r.name, r.email, r.name.split(' ')[0], 
 
 async function seed(opensAt) {
   await fetch(`${DB}/.json?ns=${NS}`, { method: 'DELETE', headers: OWNER });
-  const closesAt = opensAt + EDITION_LENGTH_DAYS * DAY + 3600000 * 2;   // past any clock change; only "after the close" matters here
+  const closesAt = opensAt + LENGTH_DAYS * DAY + 3600000 * 2;   // past any clock change; only "after the close" matters here
   const scores = {}, attempts = {}, memberships = {}, leaderboard = {}, users = {};
   R.forEach((r, i) => {
     const at = opensAt + (i + 1) * 60000;
@@ -153,7 +155,7 @@ describe('QUIZ-2.1 · nothing from the edition jobs reaches a log', () => {
 
   test('a stale claim fails the job, and still prints no reader', async () => {
     await seed(CLOSED);
-    await rpatch({ [`editions/${ED}/close`]: { claim: { at: CLOSED + EDITION_LENGTH_DAYS * DAY, run: 'f00d00' } } });
+    await rpatch({ [`editions/${ED}/close`]: { claim: { at: CLOSED + LENGTH_DAYS * DAY, run: 'f00d00' } } });
     const r = run('scripts/editions/close.mjs', ['--apply'], CLOSED);
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /STALE CLAIM/);

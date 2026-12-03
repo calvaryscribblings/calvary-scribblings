@@ -284,12 +284,12 @@ A reader reads their own score. The board (QUIZ-2) shows only readers who can wi
 As Ikenna ruled. **No mention of cash prizes, amounts or money anywhere in the app.** Prizes appear
 only in the website's terms.
 
-- **How it works.** A two-week edition of the Seasonal Reading Program, scored on **quiz points
-  only**.
+- **How it works.** An edition of the Seasonal Reading Program, scored on **quiz points only**.
+  Winter 2026 runs fifteen London days, 2 – 16 January 2027.
 - **Who can win.** Gold and Platinum members on a **monthly or annual** plan when the edition
   closes. Day and week passes don't count.
-- **The dates.** The opening and closing times, from `status.edition` (`opensAt`, `closesAt`).
-  Ikenna announces the date after walking the app's quizzes.
+- **The dates.** The opening and closing times, from `status.edition` (`opensAt`, `closesAt`) while
+  it is open, and from `/editions.json` (§7a) before and after.
 - **How it's scored.** Each quiz's points, by the tier table, for quizzes taken between the opening
   and the close. Everyone gets one edition attempt per quiz, including quizzes taken before.
 - **How ties are settled.** Whoever reached the score first ranks higher. There is never a draw.
@@ -306,13 +306,63 @@ only in the website's terms.
 The words here are the substance, not final copy. The house style (rule 13) and Ikenna's ruling set
 the copy.
 
-### 7a. The edition's contract (QUIZ-2, built dark)
+### 7a. The edition's contract (QUIZ-2; dates and the approval gate, QUIZ-2.2)
 
-Everything below exists on the website and shows nothing until Ikenna sets the dates. **The one
-edit that opens the edition is `WINTER_2026.opensAt`** in `app/lib/leaderboards.js` (opening day,
-00:00 London). The close is derived from it: fourteen London days later. `QUIZ_EDITIONS`, which the
-endpoint reads, is generated from that entry, so the endpoint, the board, the close and the banners
-can't disagree about a window.
+**The dates (QUIZ-2.2, Ikenna, 3 Dec 2026).** The Winter 2026 Edition opens **Saturday 2 January 2027
+at 00:00 London** and **Saturday 16 January is its last day**, so it closes as Sunday 17 January
+begins (00:00 London): fifteen London days. The name stays "Winter 2026 Edition". In
+`app/lib/leaderboards.js`, `WINTER_2026.opensAt = londonMidnight(2027, 1, 2)` (1798848000000) and
+`lengthDays: 15`, a field of the entry (there is no fourteen-day constant any more); the close is
+derived, 1800144000000, exclusive. Printed: "2 – 16 January 2027", and in the terms "2 – 16 January
+2027, London time". The endpoint, the board and close jobs, the banners, the terms and
+`/editions.json` all read the entry; none restates a date.
+
+**Nothing is on until the terms are approved.** An edition is in view, open, scored, listed and
+closed only when it is dated **and** `termsApproved` is true: `editionLive(b)` in
+`app/lib/leaderboards.js`, the one derivation. While Winter is dated and `termsApproved` is false:
+
+| consumer | reads | with the terms unapproved | test |
+|---|---|---|---|
+| the quiz endpoint, the founders' reset, account deletion | `QUIZ_EDITIONS` (`quizEditionsFrom`, live only) | empty: no edition scores, at any instant | `tests/quiz/edition-gate.test.mjs`; `tests/quiz/quiz.emulator.test.mjs` (the shipped config at 5 Jan 2027) |
+| the banners (/leaderboard, /rewards, the home feed) | `editionInView` | nothing in view, lead-in to tail | `edition-gate.test.mjs`; `edition-preview.spec.mjs` (reader, signed out) |
+| the board page, the Reading Program entry | `editionLive` | the plain "Nothing here yet"; no entry | `edition-gate.test.mjs`; `edition-preview.spec.mjs` |
+| the terms page | `termsApproved` | "Nothing here yet" | `edition-preview.spec.mjs` |
+| the board and close jobs (`edition.yml`) | `QUIZ_EDITIONS` / `datedEditions()` | the workflow stands down before any credential | `edition-gate.test.mjs` |
+| `/editions.json` | `editionsFeed()` | `{"editions":[]}` | `edition-gate.test.mjs`; `tests/build/editions-export.test.mjs` |
+| the audit (`scripts/leaderboard-audit.mjs`) | `editionLive` | refuses: nothing to audit | `edition-gate.test.mjs` |
+
+The founder preview keeps working, at the real dates (below). **Switching it on** is setting
+`termsApproved: true`, after Ikenna has read the terms in the preview and the promoter's address
+placeholder has been replaced (a test refuses approval while it stands), and pushing outside
+19:30–00:00 London.
+
+**`/editions.json`** (QUIZ-2.2; the contract the app was given in QUIZ-A4):
+
+```
+GET https://calvaryscribblings.co.uk/editions.json
+{"editions":[{"id","name","season","opensAt","closesAt","showFrom","showUntil","termsUrl"}]}
+```
+
+| field | meaning |
+|---|---|
+| `id` | the edition id, the website's id rule (`EDITION_ID`): `winter-2026` |
+| `name` | the config's edition name: `Winter 2026` |
+| `season` | `Winter` |
+| `opensAt` | ms, the opening, 00:00 London |
+| `closesAt` | ms, **exclusive**: the first instant after the last day |
+| `showFrom` | ms, when the website starts showing the edition: `opensAt` − 7 days |
+| `showUntil` | ms, **exclusive**, when it stops: `closesAt` + 14 days (exactly `editionInView`'s span) |
+| `termsUrl` | the edition's terms page, on `https://calvaryscribblings.co.uk/` |
+
+It lists only quiz editions that are dated **and** approved, so today it is `{"editions":[]}`; once
+Winter is approved it will be one entry: `winter-2026`, `Winter 2026`, `Winter`, 1798848000000,
+1800144000000, 1798243200000, 1801353600000, `https://calvaryscribblings.co.uk/leaderboard/winter-2026/terms`.
+It is generated at build from the config entry (`app/lib/editionsFeed.js`, written by
+`scripts/stamp-editions.mjs` after `stamp-build-info`), so it changes only with a deploy. An entry the
+app would not take whole (a time not a number, `closesAt` not after `opensAt`, the id rule, a terms URL
+off the site) fails the build rather than ship. `public/_headers` states `Cache-Control: public,
+max-age=0, must-revalidate` for it and the service worker never answers it, so any fetch, cache-busted
+or not, gets the live deployment's file.
 
 **Status during an edition.** `POST /api/quiz {action: 'status'}` answers as in §3, and while an
 edition is open:
@@ -362,7 +412,11 @@ billing identifier) and verdict, and the final standings, in the same write as t
 
 **The terms** are at `https://calvaryscribblings.co.uk/leaderboard/winter-2026/terms`: no join
 button and no prices, because the app links to it. They are a draft for founders only until Ikenna
-has read them (`WINTER_2026.termsApproved`). The board is `/leaderboard/winter-2026`.
+has read them (`WINTER_2026.termsApproved`). The board is `/leaderboard/winter-2026`. QUIZ-2.2 draft
+changes, for Ikenna to judge in the preview: winners are contacted "within seven days of the close"
+(was "of certification"); "Prizes are for readers aged 18 or over, in any country."; and a last
+line, "The promoter is Calvary Media UK Ltd, [PROMOTER'S ADDRESS — FOR IKENNA TO ADD BEFORE THE
+TERMS ARE APPROVED]." No address is in the code.
 
 **Two runs at once** (QUIZ-2.1). calvary-clock's dispatch and GitHub's own schedule can start
 `edition.yml` in the same minute. The workflow has one concurrency group (`edition`,
@@ -386,30 +440,32 @@ record they read) and fails if any of it reaches stdout or stderr. Each write's 
 `…/guard/edition-close/<stamp>/` (private, 30-day lifecycle); the log names the location only. The
 audit writes nothing and backs nothing up. `edition.yml` uploads no artifact.
 
-**The founder preview** (QUIZ-2.1). A founder can walk the edition before it has dates, as readers
-will see it once it does: as if it had opened at 00:00 London today.
+**The founder preview** (QUIZ-2.1; QUIZ-2.2). A founder can walk the edition before it is on, as
+readers will see it once it is: drawn open. **QUIZ-2.2: an edition with dates is previewed at them**
+(Winter: 2 – 16 January 2027), standing on `previewAt`, the opening while that is ahead; an
+undated one, as if it had opened at 00:00 London today.
 
 - **The flag** is `founder_preview/{uid}/edition = true`, the `edition` child of the node the web and
   the app already share for the founder preview (W4b). Off is its absence. Only that founder reads or
   writes it; `true` is the only value and `edition` the only child (the archive preview's old leaf
   `true` stays valid, and does nothing since 30 Sept). The policy is
-  `app/lib/editionPreviewPolicy.js` (`previewEditionBoard`): a founder, the flag on, an edition with
-  no dates. Once the dates are set it does nothing.
+  `app/lib/editionPreviewPolicy.js` (`previewEditionBoard`): a founder, the flag on, an edition that
+  is not on (`editionLive`). Once it is on it does nothing.
 - **What it shows**: the banners (/leaderboard, /rewards, the home feed) and the /reading-program
   entry in the edition's open state; the board page, empty until the edition runs ("No scores yet.");
-  the draft terms, dated as if it opened today; and on a quiz the founder has taken, the card's
-  edition line, TAKE IT FOR THE EDITION and the "Edition points only" pill, with the review waiting
-  as a reader's would.
+  the draft terms, at the real dates; and on a quiz the founder has taken before the opening, the
+  card's edition line, TAKE IT FOR THE EDITION and the "Edition points only" pill, with the review
+  waiting as a reader's would.
 - **The server is untouched.** No edition attempt is possible before the opening, so in the preview
   the card asks `/api/quiz` nothing about editions and TAKE IT FOR THE EDITION sends nothing.
 - **On and off**: /admin, "FOUNDER PREVIEW — THE WINTER 2026 EDITION", TURN THE PREVIEW ON / OFF; and
   the pill at the foot of every page while it is on, FOUNDER PREVIEW · WINTER 2026 EDITION, TURN OFF.
   It follows the account to every device the founder is signed in on.
 - **For the app's edition round**: read `founder_preview/{uid}/edition` for a founder uid only, and
-  draw the edition as if `opensAt` were 00:00 London today and `closesAt` fourteen London days later.
-  Send nothing to `/api/quiz` for it. A quiz first taken after that opening holds no edition attempt
-  (it would have scored for the edition already), so the card's edition line shows only on quizzes
-  submitted before today.
+  draw the edition open at its real dates (2 – 16 January 2027; `/editions.json` lists nothing until
+  it is approved, so take them from the config's values above). Send nothing to `/api/quiz` for it. A
+  quiz first taken after the opening holds no edition attempt (it would have scored for the edition
+  already), so the card's edition line shows on quizzes submitted before 2 January.
 - **A line it may need (not written).** In the preview TAKE IT FOR THE EDITION does nothing, silently.
   If Ikenna wants it to say so, the line would sit under the button, e.g. "In the preview this does
   nothing: no edition attempt is possible before the opening." Wording is his.
@@ -423,6 +479,12 @@ row has run out of room: "TEST YOUR READING" wraps to three lines (54 px tall) a
 three (76 px). It is the same header the card draws in every state with "Up to 50 Scribbles", so it was
 left as it is; the squeeze at 390 is recorded here, not fixed.
 
+**The copy QUIZ-2.2 drafted for Ikenna** (seen in the preview): with Winter in view, /rewards says
+Winter's own line, "Every approved quiz counts, once each, for this edition. Quiz points only.", in
+place of the summer board's Scribbles sentence; the withheld-name row on the board reads "A member";
+the Reading Program entry ends " The terms." (was " Its terms."); /account's browser tab reads "Your
+account". The quiz card's header is unchanged (a ruling is pending).
+
 **What the board job reads** (QUIZ-2.1). Every tick reads `memberships/` whole. On 30 Nov 2026 a
 shallow read of production counted 11 records. A record is 445 bytes as `buildDetail` writes it with
 Stripe references, about 620 with a pass and an ended subscription: 4.9–6.8 KB of membership data a
@@ -431,17 +493,19 @@ ticks (8,064 if the clock's dispatch and GitHub's schedule both start one every 
 group queues them, it does not drop them): 20–55 MB in all, inside the Blaze plan's free download
 allowance.
 
-**Switching it on, in order** (none of this has run):
+**Switching it on, in order:**
 
-1. Deploy the rules for `editions/{id}/board`, `editions/{id}/close` and `ops/edition_test_accounts`
-   (`rules:check` on its own, then `rules:deploy`). Before the push: the board page reads the board node.
-2. Re-upload the clock Worker (`scripts/workers/upload-clock.mjs`) so it dispatches `edition.yml`
-   every 5 minutes. Until then GitHub's own schedule runs it, and keeps poor time (docs/CLOCK-1.md).
+1. ~~Deploy the rules for `editions/{id}/board`, `editions/{id}/close` and `ops/edition_test_accounts`.~~
+   Done in QUIZ-2.1 (30 Nov 2026).
+2. ~~Re-upload the clock Worker so it dispatches `edition.yml` every 5 minutes.~~ QUIZ-2.2 (see its
+   report). Every tick stands down until step 5.
 3. List any test accounts in `ops/edition_test_accounts/{uid}: true` (through the guard). The W17 test
    reader and any `ops/test_buyers` are excluded already.
-4. Ikenna reads the terms; set `termsApproved: true`.
-5. Set `opensAt`, push (outside 19:30–00:00 London). From then the banners point at the edition a week
-   ahead, the endpoint scores it from the opening, the board refreshes, and the close runs itself.
+4. ~~Set `opensAt`.~~ QUIZ-2.2: 2 January 2027, fifteen days.
+5. Ikenna reads the terms in the founder preview and supplies the promoter's address; replace the
+   placeholder, set `termsApproved: true`, push (outside 19:30–00:00 London; before 26 December, when
+   the lead-in starts). From the deploy the banners point at the edition (a week ahead), `/editions.json`
+   lists it, the endpoint scores it from the opening, the board refreshes, and the close runs itself.
 
 ## 8. Going live (the go round): DONE, 29 Nov 2026
 

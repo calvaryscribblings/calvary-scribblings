@@ -38,7 +38,7 @@
 import Navbar from '../components/Navbar';
 import { useEditionPreviewBoard } from '../lib/editionPreview';
 import {
-  PROGRAM_NAME, PROGRAM_PRIZE_POOL, SUMMER_2026, WINTER_2026, isDated, prizePool,
+  PROGRAM_NAME, PROGRAM_PRIZE_POOL, SUMMER_2026, WINTER_2026, editionLive, prizePool,
 } from '../lib/leaderboards';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
@@ -64,7 +64,8 @@ const h2 = {
 
 function WinterEntry() {
   const winter = useEditionPreviewBoard(WINTER_2026) ?? WINTER_2026;
-  if (!isDated(winter)) return null;
+  // QUIZ-2.2: on only when dated AND approved (editionLive); a founder's preview shows it before.
+  if (!winter.preview && !editionLive(winter)) return null;
   return (
     <p data-edition-entry={winter.boardId} style={para}>
       <a href={`/leaderboard/${winter.boardId}`} style={{ color: '#a78bfa', textDecoration: 'underline' }}>
@@ -72,10 +73,10 @@ function WinterEntry() {
       </a>{' '}
       — {winter.windowLabel}. Quiz points only; {winter.prizes.length} places,
       £{prizePool(winter)} shared, for Gold and Platinum members.
-      {winter.termsApproved && (
+      {(winter.termsApproved || winter.preview) && (
         <>
           {' '}
-          <a href={winter.termsHref} style={{ color: '#a78bfa', textDecoration: 'underline' }}>Its terms</a>.
+          <a href={winter.termsHref} style={{ color: '#a78bfa', textDecoration: 'underline' }}>The terms</a>.
         </>
       )}
     </p>
@@ -215,9 +216,10 @@ export default function ReadingProgramPage() {
             stand as they were written.
           </p>
 
-          {/* QUIZ-2: Winter 2026 joins this list the day its dates are set (WINTER_2026.opensAt), and
-              not before: a config fact read at build time, never the clock. Wording DRAFT (rule 13).
-              QUIZ-2.1: a founder with the edition preview on sees it as if it opened today. */}
+          {/* QUIZ-2: Winter 2026 joins this list the day it is on (QUIZ-2.2: dated AND its terms
+              approved, editionLive), and not before: a config fact read at build time, never the
+              clock. Wording DRAFT (rule 13). A founder with the edition preview on sees it at its
+              dates, with the terms link, before then. */}
           <WinterEntry />
 
           <p style={{ fontFamily: DISPLAY, fontSize: '0.95rem', color: 'rgba(245,240,232,0.4)', margin: '2.5rem 0 0', paddingTop: '1.5rem', borderTop: '1px solid rgba(255,255,255,0.07)', lineHeight: 1.7 }}>

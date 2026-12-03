@@ -2,7 +2,7 @@
 // function takes the guard (or a read-only handle) and only calls get().
 //
 // It prints nothing. The callers print counts only (W12: Actions logs are public).
-import { QUIZ_EDITIONS, editionWindow } from '../../app/lib/quizEditions.js';
+import { QUIZ_EDITIONS, quizEditionsFrom } from '../../app/lib/quizEditions.js';
 import { WINTER_2026, quizEdition } from '../../app/lib/leaderboards.js';
 import { isId } from '../../app/lib/ids.js';
 
@@ -22,13 +22,15 @@ export const TEST_BUYERS_PATH = 'ops/test_buyers';
  */
 export function testEditionBoard(env = process.env) {
   if (!env.FIREBASE_DATABASE_EMULATOR_HOST || !env.EDITION_TEST_OPENS_AT) return null;
-  return quizEdition({ ...WINTER_2026, opensAt: Number(env.EDITION_TEST_OPENS_AT) });
+  // A test that dates the edition means it to be ON (QUIZ-2.2: dated AND approved).
+  return quizEdition({ ...WINTER_2026, opensAt: Number(env.EDITION_TEST_OPENS_AT), termsApproved: true });
 }
 
-/** The dated quiz editions, from the config (app/lib/leaderboards.js → QUIZ_EDITIONS). */
+/** The LIVE quiz editions (dated AND approved), from the config (app/lib/leaderboards.js → QUIZ_EDITIONS). */
 export const datedEditions = (env = process.env) => {
   const t = testEditionBoard(env);
-  return t ? [editionWindow(t)] : QUIZ_EDITIONS;
+  // Through the same gate as the config's own list (QUIZ-2.2), even for a test's edition.
+  return t ? quizEditionsFrom([t]) : QUIZ_EDITIONS;
 };
 
 /** { [uid]: true } for every test account: the private list, the live test reader, the test buyers. */

@@ -9,7 +9,8 @@ import { handleQuiz } from '../../functions/api/quiz.js';
 import { handleReset } from '../../functions/api/admin/reset-attempt.js';
 import { EVAL_CAPS } from '../../functions/api/_quizMarker.js';
 import { SYSTEM_PROMPT_SOFT, SYSTEM_PROMPT_STRICT } from '../../functions/api/_quizMarker.js';
-import { compareStanding, rankKey } from '../../app/lib/quizEditions.js';
+import { compareStanding, rankKey, quizEditionsFrom } from '../../app/lib/quizEditions.js';
+import { WINTER_2026 } from '../../app/lib/leaderboards.js';
 import { quizPointsInWindow } from '../../app/lib/quizAttempt.js';
 
 const SLUG = 'quiz1-fixture-story';
@@ -395,6 +396,34 @@ describe('QUIZ-1.1 · an edition counts only inside its window, on the server cl
     await set(all, 2000);
     const full = await call('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS }, { editions: openNow() });
     assert.deepEqual([full.status, full.code], [429, 'rate_limited']);
+  });
+});
+
+describe('QUIZ-2.2 · the shipped config: Winter is dated, its terms are not approved, so nothing scores', () => {
+  // The endpoint's OWN default list (no `editions` passed), at a server clock inside 2 – 16 January 2027.
+  const IN_WINTER = Date.UTC(2027, 0, 5, 12);
+  async function shipped(action, body = {}) {
+    const { ctx, settle } = context(request('/api/quiz', { body: { action, slug: SLUG, ...body }, token: tokenFor(UID) }));
+    const res = await handleQuiz(ctx, { now: () => IN_WINTER });
+    await settle();
+    return { status: res.status, ...(await res.json()) };
+  }
+  test('status says no edition, and a whole attempt scores all-time only, writing nothing under editions/', async () => {
+    const st = await shipped('status');
+    assert.equal(st.status, 200);
+    assert.equal(st.edition, null, 'the endpoint opened an unapproved edition');
+    const h = await shipped('hardball', { answer: 'by the lantern at the harbour' });
+    assert.equal(h.passed, true, JSON.stringify(h));
+    const r = await shipped('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS });
+    assert.equal(r.scored?.edition ?? null, null);
+    assert.equal(await get('editions'), null);
+  });
+  test('TWIN: the same config with its terms approved WOULD open at that clock (the check above can fail)', async () => {
+    const approved = quizEditionsFrom([{ ...WINTER_2026, termsApproved: true }]);
+    const { ctx, settle } = context(request('/api/quiz', { body: { action: 'status', slug: SLUG }, token: tokenFor(UID) }));
+    const res = await handleQuiz(ctx, { editions: approved, now: () => IN_WINTER });
+    await settle();
+    assert.equal((await res.json()).edition?.id, 'winter-2026');
   });
 });
 

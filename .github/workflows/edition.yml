@@ -6,9 +6,10 @@
 # Every 5 minutes, dispatched by calvary-clock (CLOCK-1; GitHub's own schedule is the fallback and
 # keeps poor time). Each tick:
 #
-#   · asks the config whether any quiz edition is dated (WINTER_2026.opensAt in
-#     app/lib/leaderboards.js). While none is, it stops there: no credential, no database read.
-#     That is every tick until Ikenna sets the dates.
+#   · asks the config whether any quiz edition is ON: dated AND its terms approved (QUIZ-2.2,
+#     editionLive in app/lib/leaderboards.js; QUIZ_EDITIONS lists only those). While none is, it
+#     stops there: no credential, no database read. Winter 2026 has its dates (2–16 January 2027)
+#     and every tick stands down until Ikenna approves its terms.
 #   · while one is open, rebuilds editions/{id}/board (scripts/editions/board.mjs): eligible
 #     readers only, as things stand, written only when it has changed.
 #   · at the first tick after the close, captures who could win and the final standings
@@ -56,7 +57,7 @@ jobs:
           node-version: 22
 
       # No `npm ci`: the jobs import only Node's built-ins and app/lib.
-      - name: Is an edition dated?
+      - name: Is an edition on (dated and approved)?
         id: dated
         run: node --input-type=module -e "import { QUIZ_EDITIONS } from './app/lib/quizEditions.js'; console.log('yes=' + (QUIZ_EDITIONS.length > 0));" >> "$GITHUB_OUTPUT"
 

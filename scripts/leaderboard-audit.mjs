@@ -83,7 +83,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getDatabase } from 'firebase-admin/database';
 import { getBoard } from '../app/lib/leaderboards.js';
 import { quizPointsInWindow } from '../app/lib/quizAttempt.js';
-import { isDated } from '../app/lib/leaderboards.js';
+import { editionLive } from '../app/lib/leaderboards.js';
 import { editionWindow } from '../app/lib/quizEditions.js';
 import { auditEdition } from '../app/lib/editionAudit.js';
 import { editionNodes, testAccountSet, testEditionBoard } from './editions/data.mjs';
@@ -339,7 +339,7 @@ async function main() {
 // Counts only: a problem is named by its check and how many readers it touches, never by uid. To look
 // one up, read the edition's nodes as a founder.
 async function auditQuizEdition(board, db) {
-  if (!isDated(board)) fail(`${board.edition} has no dates yet (WINTER_2026.opensAt in app/lib/leaderboards.js) — nothing to audit.`);
+  if (!editionLive(board)) fail(`${board.edition} is not on (dated and its terms approved: app/lib/leaderboards.js) — nothing to audit.`);
   const g = { get: async (p) => (await db.ref(p).get()).val() };
   const edition = editionWindow(board);
   const [nodes, testAccounts] = await Promise.all([editionNodes(g, edition.id), testAccountSet(g)]);

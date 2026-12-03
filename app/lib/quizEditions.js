@@ -10,19 +10,23 @@
 //   · the marker's site-wide cap is EDITION_MARKER_DAY_CAP a day instead of MARKER_DAY_CAP;
 //   · a founder reset gives a scored edition retake only when the first attempt broke on our side.
 //
-// QUIZ-2: THE DATES ARE NOT SET HERE. They are WINTER_2026.opensAt in app/lib/leaderboards.js (the
-// one place), and this list is derived from every DATED quiz edition there, so the endpoint, the
-// board, the close and the banners can never disagree about a window. While no date is set it is
-// empty and nothing is open. The tests pass their own edition through the endpoint's test seam.
-import { PROGRAM_EDITIONS, isDated } from './leaderboards.js';
+// QUIZ-2: THE DATES ARE NOT SET HERE. They are WINTER_2026.opensAt and .lengthDays in
+// app/lib/leaderboards.js (the one place), and this list is derived from every LIVE quiz edition
+// there (QUIZ-2.2: dated AND termsApproved, editionLive), so the endpoint, the board, the close and
+// the banners can never disagree about a window. While none is live it is empty and nothing is open.
+// The tests pass their own edition through the endpoint's test seam.
+import { PROGRAM_EDITIONS, editionLive } from './leaderboards.js';
 
 /** @typedef {{ id: string, opensAt: number, closesAt: number }} QuizEdition */
 
 /** The endpoint's view of an edition board: [opensAt, closesAt), closesAt exclusive. */
 export const editionWindow = (b) => ({ id: b.boardId, opensAt: b.startsAt, closesAt: b.endsAt + 1 });
 
+/** The endpoint's windows for the LIVE quiz editions among `boards` (editionLive: dated and approved). */
+export const quizEditionsFrom = (boards) => (boards || []).filter((b) => b && b.kind === 'quiz-edition' && editionLive(b)).map(editionWindow);
+
 /** @type {ReadonlyArray<QuizEdition>} */
-export const QUIZ_EDITIONS = Object.freeze(PROGRAM_EDITIONS.filter((b) => b.kind === 'quiz-edition' && isDated(b)).map(editionWindow));
+export const QUIZ_EDITIONS = Object.freeze(quizEditionsFrom(PROGRAM_EDITIONS));
 
 export const MARKER_DAY_CAP = 1000;
 export const EDITION_MARKER_DAY_CAP = 2000;
@@ -41,7 +45,7 @@ export function openEdition(editions, now) {
 /**
  * The board's single sort key: more points first, then whoever reached the score first.
  *   rankKey = points × 10¹⁰ + (10¹⁰ − 1 − (reachedAt − opensAt))
- * An edition runs two weeks (1.21 × 10⁹ ms), well inside 10¹⁰, and 900,000 points still fit a
+ * An edition runs a few weeks (fifteen days is 1.3 × 10⁹ ms), well inside 10¹⁰, and 900,000 points still fit a
  * double exactly. Two readers on the same points at the same millisecond share a rankKey; the
  * earlier attempt key wins (compareStanding), so there is never a draw.
  */

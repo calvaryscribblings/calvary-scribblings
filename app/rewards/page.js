@@ -63,9 +63,12 @@ function ProgramCard() {
         {PROGRAM_NAME}
       </div>
       <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.95rem', color: 'rgba(240,234,216,0.6)', lineHeight: 1.6, margin: '0 0 0.85rem' }}>
-        A reading contest each season, ranked on the Scribbles you earn inside
-        the edition&rsquo;s window. {board.prizes.length} prize places,
-        &pound;{prizePool(board)} in total.
+        {/* QUIZ-2.2 (DRAFT, for Ikenna in the preview): a quiz edition in view says its own line, not
+            the summer board's Scribbles sentence, which is wrong for it (quiz points only). */}
+        {board.kind === 'quiz-edition'
+          ? board.blurb
+          : <>A reading contest each season, ranked on the Scribbles you earn inside the edition&rsquo;s window.</>}
+        {' '}{board.prizes.length} prize places, &pound;{prizePool(board)} in total.
       </p>
       <div style={{ display: 'flex', gap: '1.1rem', flexWrap: 'wrap', alignItems: 'baseline' }}>
         <a href={PROGRAM_DETAILS_HREF} style={{ fontSize: '0.85rem', fontFamily: 'Cormorant Garamond, Georgia, serif', color: '#a78bfa', fontWeight: 600, textDecoration: 'none' }}>
