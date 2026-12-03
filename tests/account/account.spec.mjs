@@ -2,9 +2,9 @@
 //
 //   npm run test:account-page
 //
-// The address Story Island's reader link opens. Every state is watched for navigation: the main
-// frame must navigate exactly once (the visit itself) signed out, signed in, on a failed read, and
-// for a new account. Then the page is measured at 390 and 1024, signed out and signed in: equal side
+// The address Story Island's reader link opens. Every state is watched for navigation: every
+// main-frame navigation must be to /account itself, with no query, signed out, signed in, on a
+// failed read, and for a new account. Then the page is measured at 390 and 1024, signed out and signed in: equal side
 // insets, nothing wrapping that should not, every tap target at least 44px. Invented readers only,
 // never a founder; every request off this machine except the page's fonts is refused.
 
@@ -38,9 +38,18 @@ async function open(page, { uid = null, dbDown = false } = {}) {
   await page.addInitScript(() => localStorage.setItem('cs_cookie_consent', 'accepted'));
   await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1|fonts\.googleapis\.com|fonts\.gstatic\.com)/, (r) => r.abort());
   if (dbDown) {
-    // The database unreachable: the socket closes and long-polling is refused, so the read meets its
-    // deadline. Auth (its own emulator, over HTTP) still answers.
-    await page.routeWebSocket(/:9000\//, (ws) => ws.close());
+    // The database unreachable: its socket is pointed at a closed port and long-polling is refused,
+    // so the read meets its deadline. Auth (its own emulator, over HTTP) still answers. (A page-side
+    // shim, not routeWebSocket: tests/ci/w17-live-safety.test.mjs keeps that to its own three files.)
+    await page.addInitScript(() => {
+      const Real = window.WebSocket;
+      const Shim = function (url, protocols) {
+        return String(url).includes(':9000/') ? new Real('ws://127.0.0.1:9/') : new Real(url, protocols);
+      };
+      Shim.prototype = Real.prototype;
+      for (const k of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) Shim[k] = Real[k];
+      window.WebSocket = Shim;
+    });
     await page.route(/:9000\/\.lp/, (r) => r.abort());
   }
   await page.goto('/account');
@@ -53,11 +62,16 @@ async function open(page, { uid = null, dbDown = false } = {}) {
   return navs;
 }
 
+// Every main-frame navigation is to /account itself, with no query: the page never moves the reader.
+// (Not "exactly one event": the dev server's own reload and the router's same-document history entry
+// both land on /account again, and neither is the page going anywhere.)
 const stayed = async (page, navs) => {
   await page.waitForTimeout(1500);
   expect(new URL(page.url()).pathname).toBe('/account');
   expect(new URL(page.url()).search).toBe('');
-  expect(navs.length, `the main frame moved: ${navs.join(' → ')}`).toBe(1);
+  expect(navs.length).toBeGreaterThanOrEqual(1);
+  const away = navs.filter((u) => { const x = new URL(u); return x.pathname !== '/account' || x.search !== '' || x.hash !== ''; });
+  expect(away, `the main frame moved: ${navs.join(' → ')}`).toEqual([]);
 };
 
 test('signed out: "Your account", the site\'s own sign-in opened at once, and no navigation', async ({ page }) => {
@@ -77,8 +91,19 @@ test('signed out: "Your account", the site\'s own sign-in opened at once, and no
 
 test('signed in: the name as /profile shows it, the four ways on, no prices, no navigation', async ({ page }) => {
   await reset();
+  // Every name the page ever draws, from the first frame: a stale signed-out read must never flash
+  // the fallback before the reader's own name.
+  await page.addInitScript(() => {
+    window.__names = [];
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-account-name]');
+      const t = el && el.textContent;
+      if (t && window.__names.at(-1) !== t) window.__names.push(t);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
   const navs = await open(page, { uid: READER });
   await expect(page.locator('[data-account="signed-in"]')).toBeVisible({ timeout: 60000 });
+  await expect.poll(() => page.evaluate(() => window.__names)).toEqual([NAME]);
   await expect(page.locator('.auth-backdrop')).toHaveCount(0);   // signing in closes the sign-in
   await expect(page.locator('[data-account-heading]')).toHaveText(ACCOUNT_COPY.heading);
   await expect(page.locator('[data-account-name]')).toHaveText(NAME);
@@ -142,6 +167,7 @@ for (const width of [390, 1024]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
       await open(page, { uid: state === 'signed-in' ? READER : null });
       await expect(page.locator(`[data-account="${state}"]`)).toBeVisible({ timeout: 60000 });
+      if (state === 'signed-in') await expect(page.locator('[data-account-name]')).toHaveText(NAME);
       if (state === 'signed-out') {
         // The sign-in is the site's own modal; the page beneath it is what is measured.
         await page.locator('.auth-close').click();

@@ -63,13 +63,16 @@ export default function AccountPage() {
   const { user, loading } = useAuth() || {};
   const uid = user?.uid || null;
 
-  // The one read: the name /profile shows. Signed out there is nothing to read.
+  // The one read: the name /profile shows. Signed out there is nothing to read. The result carries
+  // the uid it was read for: at the render where a reader signs in, the signed-out read is still
+  // 'ready' (with nothing in it) until the effect starts the new one, and drawing from it would flash
+  // the fallback name and then the skeleton before the real name.
   const { phase, data, failure, refreshing, retry } = useReliableLoad(async () => {
-    if (!uid) return null;
+    if (!uid) return { uid: null, name: null };
     const { db } = await import('../lib/firebaseCore');
     const { ref, get } = await import('firebase/database');
     const snap = await get(ref(db, `users/${uid}/displayName`));
-    return snap.val();
+    return { uid, name: snap.val() };
   }, [uid]);
 
   // Signed out: the sign-in opens at once, as the shop handoff page opens it. Once closed it stays closed
@@ -90,11 +93,11 @@ export default function AccountPage() {
   if (phase === 'failed') {
     return <Page state="unavailable"><Unavailable kind={failure} onRetry={retry} refreshing={refreshing} /></Page>;
   }
-  if (phase !== 'ready') return <Page state="loading"><AccountSkeleton /></Page>;
+  if (phase !== 'ready' || data?.uid !== uid) return <Page state="loading"><AccountSkeleton /></Page>;
 
   return (
     <Page state="signed-in">
-      <p className="ac-name" data-account-name>{accountName(data, user.displayName)}</p>
+      <p className="ac-name" data-account-name>{accountName(data.name, user.displayName)}</p>
       <ul className="ac-links">
         {ACCOUNT_LINKS.map((l) => (
           <li key={l.key}>
