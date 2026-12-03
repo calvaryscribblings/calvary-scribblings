@@ -10,9 +10,9 @@
 // no metadata; the SERIES page is the shareable surface and it is public by design.
 //
 // The route is flat — /series/read/{instalmentId} rather than /series/{slug}/read/{id} —
-// because instalment ids are globally unique (`<seriesSlug>-i<ordinal>`, see
-// app/lib/series/admin-writes.js:instalmentId) and one dynamic segment static-exports without
-// a nested parameter matrix.
+// because instalment keys are globally unique (minted, never the number: see
+// app/lib/series/numbering.js) and one dynamic segment static-exports without a nested
+// parameter matrix.
 //
 // SENTINEL, for the same reason as the series route: Next 16 rejects an empty
 // generateStaticParams under output:'export'.

@@ -9,7 +9,8 @@
 // touch, and a refusal is only ever provable against a function you can call.
 //
 // ─────────────────────────────────────────────────────────────────────────────────────────
-// THE FOUR RULINGS THIS FUNCTION ENCODES (R31, 31 Aug 2026)
+// THE FOUR RULINGS THIS FUNCTION ENCODES (R31, 31 Aug 2026; 2 and 3 rewritten by SERIES-N1,
+// 2 Dec 2026, ruling 40)
 // ─────────────────────────────────────────────────────────────────────────────────────────
 //
 // 1. NOTHING IS HELD BACK, BECAUSE NOBODY OWNS AN INSTALMENT.
@@ -23,38 +24,46 @@
 //    If instalments are ever sold individually, THIS is the function that has to learn about
 //    it, and the bookstore's is the shape to copy.
 //
-// 2. THE ORDINAL GAP IS PERMANENT, AND NOT-RENUMBERING IS NOT ENOUGH TO HOLD IT.
+// 2. KEYS ARE RETIRED, NUMBERS AREN'T.
 //
-//    Deleting instalment 3 leaves 4 as 4 — the same principle as the shop's catalogue
-//    numbers, which are accession marks and are expected to have gaps. But an instalment's
-//    KEY is derived from its ordinal (instalmentId(slug, ordinal) → 'beta-princess-i3') and
-//    the admin's next-ordinal is max(existing) + 1. Delete the highest instalment and the very
-//    next create silently reissues the same id. That is a reuse wearing a gap's clothes.
+//    An instalment has a KEY (its id: the address of the row, the detail, the EPUB, and every
+//    record a reader keeps on it) and a NUMBER (`ordinal`, the reading order a reader sees).
+//    Since SERIES-N1 they are separate: a new key is minted, never derived from the number
+//    (app/lib/series/numbering.js), and the number is a label the admin can change.
 //
-//    So the plan writes a TOMBSTONE. createInstalment() refuses a tombstoned id and the admin
-//    counts tombstones when it proposes the next ordinal. A number that has been issued is
-//    never issued twice.
+//    The KEY is retired for good. The plan writes a TOMBSTONE at
+//    series_instalments_deleted/{key}, and the mint treats a tombstoned key as taken, so a
+//    deleted key is never issued again. Keys from before N1 (`beta-princess-i3`) are retired
+//    the same way.
 //
-// 3. A READER'S SAVED POSITION IS NOT TOUCHED — IT CANNOT BE, AND THE TOMBSTONE IS WHY THAT
-//    IS SAFE RATHER THAN MERELY UNAVOIDABLE.
+//    The NUMBER is not. Deleting instalment 3 frees 3: the admin offers the highest LIVE number
+//    plus one, and an editor can choose 3 again for a new instalment, which gets a new key.
+//    Instalments after it keep their own numbers; deletion renumbers nothing. Before N1 the
+//    number was burned too (ruling 40 reversed that): the key was `<slug>-i<ordinal>`, so
+//    reusing the number would have reused the key, and that is what ruling 3 forbids.
+//
+// 3. A READER'S SAVED POSITION IS NOT TOUCHED. IT CAN'T BE, AND THE RETIRED KEY IS WHY THAT IS
+//    SAFE RATHER THAN MERELY UNAVOIDABLE.
 //
 //    series_reading_progress/{uid}/{instalmentId} is `auth.uid == $uid` for BOTH read and
 //    write. An admin has no permission to that node, for anyone but themselves, and granting
-//    one to service a delete would be a far larger change than a delete button. So an orphaned
-//    position is a fact of the design, not a choice this function is making.
+//    one to service a delete would be a far larger change than a delete button. The same goes
+//    for series_finished, users/{uid}/readInstalments and the Continue Reading records. So an
+//    orphaned record is a fact of the design, not a choice this function is making.
 //
 //    On its own an orphan is inert: nothing lists it and the page it indexes no longer exists.
-//    It stops being inert the moment an id is reused, and the damage would be quiet. The pin
-//    defends the CFI — a replacement file has a new GCS generation, cfiIsOurs() returns false,
-//    the reader falls back to fraction — but NOTHING DEFENDS THE FRACTION. A reader 60% through
-//    the old instalment 3 would open the new instalment 3 and be dropped 60% into a story they
-//    have never read, with no error and nothing in the record to say so. Ruling 2 is what makes
-//    that unreachable.
+//    It would stop being inert the moment its KEY was reused, and the damage would be quiet.
+//    The pin defends the CFI (a replacement file has a new GCS generation, cfiIsOurs() returns
+//    false, the reader falls back to fraction), but NOTHING DEFENDS THE FRACTION. A reader 60%
+//    through the old instalment would open its successor and be dropped 60% into a story they
+//    have never read, with their old finished mark and their old room on it. Ruling 2 makes
+//    that unreachable by retiring the key, not the number: a new instalment 3 has a new key,
+//    and nothing filed under the old key can ever be found under it.
 //
 //    ⚠ This is NOT the lapse ruling (30 Aug) inherited. That one says progress survives a loss
 //    of access, and it presumes the work still exists to come back to. Deletion is the case
-//    where it does not, and its answer is its own: the position stays where it is, and the key
-//    it points at is burned so nothing can ever occupy it again.
+//    where it doesn't, and its answer is its own: the position stays where it is, and the key
+//    it points at is retired so nothing can ever occupy it again.
 //
 // 4. THE COVERS ARE LISTED, NOT DERIVED, AND THE PLAN SAYS SO.
 //
@@ -107,6 +116,8 @@ export function deletionPlan({ id, seriesId, ordinal, now = Date.now() } = {}) {
     ],
 
     tombstonePath: `series_instalments_deleted/${id}`,
+    // The number it had is recorded for a human reading the node. It reserves nothing: the
+    // number is free again (ruling 2). Only the KEY, the path, is retired.
     tombstone: { seriesId, ordinal, deletedAt: now },
 
     // Named, not merely absent. See rulings 1 and 3.
@@ -117,28 +128,9 @@ export function deletionPlan({ id, seriesId, ordinal, now = Date.now() } = {}) {
   };
 }
 
-/**
- * The next free ordinal for a series, counting the dead.
- *
- * `max(live, tombstoned) + 1`, and the tombstoned half is the whole point. Without it,
- * deleting the highest instalment hands the next create the id that was just burned — see
- * ruling 2. Takes rows and tombstones in any shape a caller has them, so the admin can pass
- * an RTDB snapshot's `{ id: row }` object straight in.
- */
-export function nextFreeOrdinal(rows, tombstones) {
-  const ords = [...toList(rows), ...toList(tombstones)]
-    .map((r) => (Number.isInteger(r?.ordinal) ? r.ordinal : 0));
-  return Math.max(0, ...ords) + 1;
-}
-
-/** Is this id burned? A create must refuse it whatever ordinal the editor typed. */
+/** Is this key retired? The mint treats a retired key as taken (numbering.js, ruling 2). */
 export function isTombstoned(tombstones, id) {
   if (!id) return false;
   if (Array.isArray(tombstones)) return tombstones.some((t) => t?.id === id);
   return !!(tombstones && Object.prototype.hasOwnProperty.call(tombstones, id));
-}
-
-function toList(v) {
-  if (Array.isArray(v)) return v.filter(Boolean);
-  return Object.entries(v || {}).map(([id, r]) => ({ id, ...(r || {}) }));
 }

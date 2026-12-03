@@ -27,12 +27,12 @@
 // ("reassigning a publisher requires a manual operation so titlesCount stays consistent").
 // The reason here is larger, because there is no counter to keep consistent and the damage
 // is to readers rather than to a number: an instalment that changes parent carries its
-// ordinal into a run where that ordinal is already taken, its releaseAtMs into a schedule it
+// number into a run where that number may already be taken, its releaseAtMs into a schedule it
 // was not written for, and every reader's stored position at
 // series_reading_progress/{uid}/{instalmentId} into a series they were not reading. A
 // reparent is a delete and a create, done deliberately, by a person.
 
-import { ref, get, update, serverTimestamp } from 'firebase/database';
+import { ref, get, update, serverTimestamp, query, orderByChild, equalTo } from 'firebase/database';
 import { db, auth, storage } from '../firebase';
 import {
   SCHEMA_VERSION,
@@ -51,6 +51,7 @@ import {
   bareHandle,
 } from './schema';
 import { deletionPlan } from './deletion';
+import { mintInstalmentKey, ordinalHolder, checkOrdinal, renumberPatch, NUMBER_COPY } from './numbering';
 import { needsFor } from './publishing';
 
 const ADMIN_UIDS = ['XaG6bTGqdDXh7VkBTw4y1H2d2s82', 'GfXFIc0dThZ1cs2SBBQIFao4aSz1'];
@@ -71,18 +72,29 @@ export function slugify(title) {
 }
 
 /**
- * An instalment's key. `<seriesSlug>-i<ordinal>` — flat, derivable, and readable in a log.
+ * SERIES-N1 — an instalment's KEY is minted, never built from its number. See
+ * app/lib/series/numbering.js. The key is FLAT rather than nested under the series because the
+ * release rule in database.rules.json looks the row up by id from the detail node's own path
+ * (`root.child('series_instalments').child($instalmentId)`), and it has to satisfy
+ * INSTALMENT_ID_RE, which is what stops a crafted id walking out of series_epubs/ in the signing
+ * endpoint. Every minted key does both.
  *
- * FLAT rather than nested under the series because the release rule in database.rules.json
- * looks the row up by id from the detail node's own path
- * (`root.child('series_instalments').child($instalmentId)`), and a nested key would put the
- * seriesId in the path where that expression cannot reach it without knowing it in advance.
- *
- * It also has to satisfy INSTALMENT_ID_RE, which is what stops a crafted id walking out of
- * series_epubs/ in the signing endpoint.
+ * Taken means: a live row, a detail record, or a tombstone. The last is what keeps a retired key
+ * retired (deletion.js, ruling 2).
  */
-export function instalmentId(seriesSlug, ordinal) {
-  return `${seriesSlug}-i${ordinal}`;
+async function keyIsTaken(id) {
+  const [row, detail, dead] = await Promise.all([
+    get(ref(db, `${INSTALMENTS_PATH}/${id}`)),
+    get(ref(db, `${INSTALMENTS_DETAIL_PATH}/${id}`)),
+    get(ref(db, `${INSTALMENTS_DELETED_PATH}/${id}`)),
+  ]);
+  return row.exists() || detail.exists() || dead.exists();
+}
+
+/** The live rows of one series, as { id: row }. */
+async function seriesRows(seriesId) {
+  const snap = await get(query(ref(db, INSTALMENTS_PATH), orderByChild('seriesId'), equalTo(seriesId)));
+  return snap.exists() ? snap.val() : {};
 }
 
 // ── SERIES ───────────────────────────────────────────────────────────────────────────────
@@ -176,11 +188,13 @@ export async function setSeriesStatus(seriesId, status) {
 /**
  * Create an instalment: the public row and the private detail, in ONE atomic update.
  *
- * `ordinal` uniqueness within the series is enforced here rather than by a rule, because a
- * rules expression cannot query siblings. The check is a read-then-write and therefore not
- * race-proof against two admins creating instalment 3 at the same second — accepted, because
- * there are two admin UIDs on this project and the failure is a visible duplicate an editor
- * fixes, not a silent corruption.
+ * The KEY is minted (numbering.js): never the number, never a key that is live or retired.
+ * The NUMBER must not be held by another live instalment of the series. That is enforced here
+ * rather than by a rule, because a rules expression cannot query siblings. The check is a
+ * read-then-write and therefore not race-proof against two admins creating instalment 3 at the
+ * same second: accepted, because there are two admin UIDs on this project and the failure is a
+ * visible duplicate an editor fixes by changing one number, not a silent corruption. Since N1
+ * the two would at least have different keys, so no reader data could ever be shared.
  */
 export async function createInstalment(input) {
   if (!isAdmin()) return { ok: false, errors: ['Not authorised'] };
@@ -188,10 +202,9 @@ export async function createInstalment(input) {
 
   const { seriesId, ordinal } = input;
   if (!seriesId) return { ok: false, errors: ['seriesId is required'] };
-  if (!Number.isInteger(ordinal) || ordinal < 1) return { ok: false, errors: ['ordinal must be a positive integer'] };
+  if (checkOrdinal(ordinal)) return { ok: false, errors: [NUMBER_COPY.notANumber] };
 
   const now = Date.now();
-  const id = instalmentId(seriesId, ordinal);
 
   const row = {
     schemaVersion: SCHEMA_VERSION,
@@ -233,32 +246,27 @@ export async function createInstalment(input) {
 
   // ── IDENTITY BEFORE CONTENT, AND THE ORDER IS DELIBERATE (R31) ─────────────────────────
   //
-  // The three checks below are about WHICH RECORD THIS IS; the validators after them are about
-  // what is in it. Running the validators first — which is how this shipped — meant an editor
-  // who typed a retired ordinal was told 'title is required', filled the form in, and only
-  // then learned the number was impossible. Answering the smaller question first is the same
-  // discipline the release gate follows in access.js: a refusal that a better-filled form
-  // cannot fix should not wait behind one that it can.
-  //
-  // It costs one extra read on the failure path only — the reads were happening anyway.
+  // The checks below are about WHICH RECORD THIS IS; the validators after them are about what is
+  // in it. A refusal that a better-filled form can't fix (the number is held) must not wait
+  // behind one that it can ('title is required'), or an editor fills the form in to learn the
+  // number was impossible all along. The same discipline the release gate follows in access.js.
+  let id;
   try {
     const seriesSnap = await get(ref(db, `${SERIES_PATH}/${seriesId}`));
     if (!seriesSnap.exists()) return { ok: false, errors: [`Series '${seriesId}' not found`] };
 
-    const existing = await get(ref(db, `${INSTALMENTS_PATH}/${id}`));
-    if (existing.exists()) return { ok: false, errors: [`Instalment '${id}' already exists`] };
+    // SERIES-N1 (ruling 40) — the number is free unless a LIVE instalment holds it. A deleted
+    // instalment's number is free again; its key is not (below).
+    if (ordinalHolder(await seriesRows(seriesId), ordinal)) return { ok: false, errors: [NUMBER_COPY.taken(ordinal)] };
 
-    // ⚠ R31 — A BURNED ID IS NEVER REISSUED. Deleting instalment 3 leaves a tombstone, and
-    // the ordinal gap it opens is permanent: the id is derived from the ordinal, and a reader
-    // whose saved position still names this key would be re-pointed at a different story by a
-    // reuse. See app/lib/series/deletion.js, ruling 2. This is the check the ordinal gap
-    // actually rests on — not renumbering is necessary and is not sufficient.
-    const dead = await get(ref(db, `${INSTALMENTS_DELETED_PATH}/${id}`));
-    if (dead.exists()) {
-      return { ok: false, errors: [
-        `Instalment ${ordinal} of this series was deleted and its number cannot be reused. `
-        + 'Ordinals are accession marks — the gap is permanent. Use the next free number.',
-      ] };
+    // ⚠ A RETIRED KEY IS NEVER REISSUED. The mint skips any key with a row, a detail record or
+    // a TOMBSTONE, so nothing a reader kept on a deleted instalment can be found under a new
+    // one. See app/lib/series/deletion.js, ruling 2, and numbering.js.
+    try {
+      id = await mintInstalmentKey(seriesId, keyIsTaken);
+    } catch (err) {
+      if (/no unused key/.test(err?.message || '')) return { ok: false, errors: [NUMBER_COPY.noKey] };
+      throw err;
     }
 
     const rowCheck = validateInstalment(row);
@@ -282,9 +290,10 @@ export async function createInstalment(input) {
 /**
  * Update an instalment. seriesId, ordinal, schemaVersion and addedAt are LOCKED — see header.
  *
- * ordinal is locked alongside seriesId because the id is derived from the pair: changing the
- * ordinal would leave the record sitting at a key that no longer describes it, and the next
- * create for that number would collide with it.
+ * ordinal is locked HERE because changing it is its own deliberate act, with its own check:
+ * renumberInstalment() below. Since SERIES-N1 the key is not derived from the number, so a
+ * renumber moves nothing, but a save that changed the number as a side effect of an autosave
+ * would skip the clash check.
  */
 export async function updateInstalment(id, partial, { releaseNow = false } = {}) {
   if (!isAdmin()) return { ok: false, errors: ['Not authorised'] };
@@ -353,6 +362,38 @@ export async function setInstalmentStatus(id, status) {
     return { ok: false, errors: [`status must be one of: ${INSTALMENT_STATUSES.join(', ')}`] };
   }
   return updateInstalment(id, { status });
+}
+
+/**
+ * SERIES-N1 (ruling 40) — CHANGE AN INSTALMENT'S NUMBER. The number is a label: the key stays,
+ * and so does everything filed under it (every reader's position, notes, finished mark, room and
+ * reads, the EPUB and the covers). The write is renumberPatch(): the number and two updatedAt
+ * stamps, nothing else. Refused when another live instalment of the series has the number.
+ *
+ * What readers see: the series page, the instalment page, the reader's end sheet, Continue
+ * Reading and the notes room all read the number from the live row, so they show the new one
+ * the next time they're opened. No page bakes it in at build time, so no rebuild is asked for.
+ * Links already shared carry the key, not the number, and still open the same instalment.
+ * Notes readers have written keep their words: a note that says "in III" still says it.
+ */
+export async function renumberInstalment(id, ordinal) {
+  if (!isAdmin()) return { ok: false, errors: ['Not authorised'] };
+  if (!id) return { ok: false, errors: ['instalmentId is required'] };
+  if (checkOrdinal(ordinal)) return { ok: false, errors: [NUMBER_COPY.notANumber] };
+  try {
+    const rowSnap = await get(ref(db, `${INSTALMENTS_PATH}/${id}`));
+    if (!rowSnap.exists()) return { ok: false, errors: [`Instalment '${id}' not found`] };
+    const row = rowSnap.val();
+    if (row.ordinal === ordinal) return { ok: true, instalmentId: id, ordinal, unchanged: true };
+    if (ordinalHolder(await seriesRows(row.seriesId), ordinal, { except: id })) {
+      return { ok: false, errors: [NUMBER_COPY.taken(ordinal)] };
+    }
+    await update(ref(db), renumberPatch({ id, seriesId: row.seriesId, ordinal, now: Date.now() }));
+    return { ok: true, instalmentId: id, ordinal };
+  } catch (err) {
+    console.error('[series.admin-writes] renumberInstalment failed', err);
+    return { ok: false, errors: [`Write failed: ${err.message || 'unknown error'}`] };
+  }
 }
 
 /**

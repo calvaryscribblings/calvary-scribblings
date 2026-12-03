@@ -192,7 +192,8 @@ describe('every admin page: a failed read draws the panel, never the empty list'
     assert.match(body, /const opts = \{ throwOnError: true \};/);
     assert.match(body, /getAllSeries\(opts\)/);
     assert.match(body, /getAllInstalments\(series\.id, opts\)/);
-    assert.match(body, /getDeletedInstalments\(series\.id, opts\)/);
+    // SERIES-N1: the tombstones no longer decide a number, so the screens no longer read them.
+    assert.doesNotMatch(body, /getDeletedInstalments/);
     assert.doesNotMatch(body, /catch/);
     assert.doesNotMatch(s, /setList\(/);
     // Every screen that draws the data — the empty state included — is reached only through

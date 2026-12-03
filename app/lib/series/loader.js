@@ -245,15 +245,14 @@ export async function getAllInstalments(seriesId, opts) {
 }
 
 /**
- * The BURNED ordinals of a series — R31's tombstones. ADMIN-ONLY BY RULE, so this returns []
- * for everybody else, and that is not a failure to log loudly: a signed-out reader calling it
- * is the gate working, exactly as getInstalmentDetail()'s denial is.
+ * The RETIRED keys of a series — R31's tombstones. ADMIN-ONLY BY RULE, so this returns [] for
+ * everybody else, and that is not a failure to log loudly: a signed-out reader calling it is the
+ * gate working, exactly as getInstalmentDetail()'s denial is.
  *
- * ⚠ AN EMPTY ARRAY HERE IS NOT PROOF THAT NOTHING WAS DELETED. It is also what a denied read
- * returns. Only the admin screen calls it, and only to keep the next-ordinal proposal off a
- * burned number — the check that actually holds the gap is in createInstalment(), which reads
- * the node directly and refuses. A caller that treated [] as "the id is free" would be
- * relying on the weaker of the two.
+ * SERIES-N1: nothing proposes a number from these any more (a deleted number is free again).
+ * The check that keeps a retired KEY retired is the mint's, in admin-writes.js keyIsTaken(),
+ * which reads the node directly. An empty array here is NOT proof that nothing was deleted:
+ * it is also what a denied read returns.
  */
 export async function getDeletedInstalments(seriesId, opts) {
   if (!seriesId) return [];

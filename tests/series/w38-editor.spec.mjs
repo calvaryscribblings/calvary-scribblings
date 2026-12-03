@@ -6,8 +6,8 @@
 // failure case) and counted; the page check's fetches of /series/... are stubbed to answer 200.
 //
 // Carries the R31 suite's claims onto the new screens as well (that suite drove the old ones and
-// is retired with them): a delete takes the artefacts and burns the number, the next number skips
-// it, and a tier change on a live instalment changes who the grant lets in.
+// is retired with them): a delete takes the artefacts and retires the key (SERIES-N1: the number is
+// free again, and the next number offered is the highest live one + 1), and a tier change on a live instalment changes who the grant lets in.
 import { test, expect } from '@playwright/test';
 import { writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -22,6 +22,9 @@ import {
 import { londonFieldsToMs, londonFields, londonShort, londonLongDate } from '../../app/lib/londonTime.js';
 import { grantForInstalment } from '../../app/lib/series/access.js';
 import { PROVISIONAL_RELEASE_MS } from '../../app/lib/series/schema.js';
+import { NUMBER_COPY } from '../../app/lib/series/numbering.js';
+
+const NUMBER_HELP = NUMBER_COPY.help;
 
 const PNG = join(tmpdir(), 'w38-cover.png');
 writeFileSync(PNG, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
@@ -83,6 +86,11 @@ const panel = (page) => page.locator('aside.sa-panel');
 const filesCard = (page) => page.locator('section').filter({ has: page.getByRole('heading', { name: 'Files' }) });
 const row = async (id = I2) => (await rowRef(app, id).get()).val();
 const detail = async (id = I2) => (await db().ref(`series_instalments_detail/${id}`).get()).val();
+/** SERIES-N1 — the key of the live instalment holding `ordinal`, or null. Keys are minted now. */
+const keyOf = async (ordinal) => {
+  const all = (await db().ref('series_instalments').get()).val() || {};
+  return Object.keys(all).find((k) => all[k]?.seriesId === SERIES_ID && all[k]?.ordinal === ordinal) || null;
+};
 
 // ═════════════════════════════════════════════════════════════════════════════════════════
 test('type a title, upload an EPUB and a cover, choose who can read it, schedule', async ({ page }) => {
@@ -94,9 +102,16 @@ test('type a title, upload an EPUB and a cover, choose who can read it, schedule
 
   // The draft exists the moment a title is typed: provisional row, both choices open, writer copied.
   await page.getByLabel('Title', { exact: true }).fill('The Second');
+  // SERIES-N1 — the key is minted, not `-i2`: find it by its number.
+  await expect.poll(() => keyOf(2), { timeout: 20000 }).not.toBeNull();
+  const K = await keyOf(2);
+  expect(K).not.toBe(I2);
+  expect(K).toMatch(new RegExp(`^${SERIES_ID}-[0-9a-hjkmnp-tv-z]{8}$`));
+  const row = () => rowRef(app, K).get().then((x) => x.val());
+  const detail = () => db().ref(`series_instalments_detail/${K}`).get().then((x) => x.val());
   await expect.poll(row, { timeout: 20000 }).toMatchObject({ status: 'draft', freeForGold: false, releaseAtMs: PROVISIONAL_RELEASE_MS, ordinal: 2 });
   expect(await detail()).toMatchObject({ title: 'The Second', author: 'Fixture Author', authorUid: 'fixture-uid', choicesPending: { freeForGold: true, releaseAtMs: true } });
-  await expect(page).toHaveURL(new RegExp(`i=${I2}`));
+  await expect(page).toHaveURL(new RegExp(`i=${K}`));
   await expect(panel(page).getByRole('button', { name: '4 things left' })).toBeDisabled();
 
   await filesCard(page).locator('input[type=file]').nth(0).setInputFiles(EPUB);
@@ -132,7 +147,7 @@ test('type a title, upload an EPUB and a cover, choose who can read it, schedule
   expect(d.choicesPending).toBeUndefined();
   expect(d.releaseWhen).toBeUndefined();
   expect(calls.rebuild, 'one rebuild per action').toBe(1);
-  expect(calls.checked).toContain(`/series/instalment/${I2}`);
+  expect(calls.checked).toContain(`/series/instalment/${K}`);
 });
 
 test('publish now: the release is the server clock, and it says Live', async ({ page }) => {
@@ -210,7 +225,7 @@ test('take down, with its confirmation, asks for one rebuild', async ({ page }) 
   await expect(panel(page).getByRole('button', { name: 'Publish it again' })).toBeVisible();
 });
 
-test('delete is offered only for a draft or a taken-down instalment, and it burns the number', async ({ page }) => {
+test('delete is offered only for a draft or a taken-down instalment; it retires the key and frees the number', async ({ page }) => {
   await liveSeries(); await liveInstalment();
   await rowRef(app, INSTALMENT_ID).update({ status: 'unpublished' });
   await putObject(app, `series_epubs/${INSTALMENT_ID}/master.epub`, Buffer.from('PK'), 'application/epub+zip');
@@ -222,13 +237,13 @@ test('delete is offered only for a draft or a taken-down instalment, and it burn
   await expect(del).toBeDisabled();
   await panel(page).getByLabel('Type the number (1) to confirm').fill('1');
   await del.click();
-  await expect(page.getByText('Instalment 1 deleted. Its number is retired and cannot be reused.')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Instalment 1 deleted. Its number can be used again.')).toBeVisible({ timeout: 20000 });
   expect((await rowRef(app, INSTALMENT_ID).get()).exists()).toBe(false);
   expect((await tombstoneRef(app, INSTALMENT_ID).get()).exists()).toBe(true);
   expect(await objectExists(app, `series_epubs/${INSTALMENT_ID}/master.epub`)).toBe(false);
   expect(await listPrefix(app, `series_covers/${INSTALMENT_ID}/`)).toEqual([]);
-  // The number is skipped silently: the next one offered is 2, not 1.
-  await expect(page.getByRole('button', { name: 'Add instalment 2' })).toBeVisible();
+  // SERIES-N1 (ruling 40): the number is free again. With no live instalment left, 1 is offered.
+  await expect(page.getByRole('button', { name: 'Add instalment 1' })).toBeVisible();
 });
 
 test('a draft offers delete too; a scheduled one does not', async ({ page }) => {
@@ -457,4 +472,98 @@ test('W40: a live instalment moving between levels says who gains it or loses it
   await expect.poll(async () => (await row(INSTALMENT_ID)).openToFree, { timeout: 15000 }).toBe(false);
   expect((await row(INSTALMENT_ID)).freeForGold).toBe(false);
   await expect(panel(page).getByText('Platinum members can read it.')).toBeVisible();
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════
+// SERIES-N1 (ruling 40) — the number is a label; the key is permanent.
+// ═════════════════════════════════════════════════════════════════════════════════════════
+const READER = 'n1-reader-uid';
+async function readerKept(id) {
+  const [p, f, m, n, r] = await Promise.all([
+    db().ref(`series_reading_progress/${READER}/${id}`).get(),
+    db().ref(`series_finished/${READER}/${id}`).get(),
+    db().ref(`series_room_members/${id}/${READER}`).get(),
+    db().ref(`series_notes/${id}`).get(),
+    db().ref(`users/${READER}/readInstalments/${id}`).get(),
+  ]);
+  return { position: p.val(), finished: f.val(), member: m.val(), notes: n.val(), read: r.val() };
+}
+async function readerReads(id) {
+  await db().ref().update({
+    [`series_reading_progress/${READER}/${id}`]: { fraction: 0.6, updatedAt: 1 },
+    [`series_finished/${READER}/${id}`]: Date.now() - 1000,
+    [`series_room_members/${id}/${READER}`]: 1,
+    [`series_notes/${id}/n1`]: { uid: READER, kind: 'else', text: 'on the old one', createdAt: 1 },
+    [`users/${READER}/readInstalments/${id}`]: true,
+  });
+}
+const NOTHING = { position: null, finished: null, member: null, notes: null, read: null };
+
+test('N1: a deleted number is offered again, under a new key, and nothing the reader kept follows it', async ({ page }) => {
+  await liveSeries(); await liveInstalment(); await newDraftReady();
+  await readerReads(I2);
+  await stubSite(page, { delayMs: 50 });
+  await open(page, `s=${SERIES_ID}&i=${I2}`);
+  await panel(page).getByRole('button', { name: 'Delete instalment…' }).click();
+  await expect(panel(page).getByText('The number 2 is free again: you can give it to a new instalment. The instalments after it keep their own numbers.')).toBeVisible();
+  await panel(page).getByLabel('Type the number (2) to confirm').fill('2');
+  await panel(page).getByRole('button', { name: 'Delete instalment 2' }).click();
+  await expect(page.getByText('Instalment 2 deleted. Its number can be used again.')).toBeVisible({ timeout: 20000 });
+  expect((await tombstoneRef(app, I2).get()).exists()).toBe(true);
+
+  await page.getByRole('button', { name: 'Add instalment 2' }).click();
+  await expect(page.getByLabel('Number')).toHaveValue('2');
+  await page.getByLabel('Title', { exact: true }).fill('A New Second');
+  await expect.poll(() => keyOf(2), { timeout: 20000 }).not.toBeNull();
+  const K = await keyOf(2);
+  expect(K, 'the deleted key was issued again').not.toBe(I2);
+  expect(await readerKept(K), 'the successor inherited the reader’s records').toEqual(NOTHING);
+  expect((await readerKept(I2)).position).toEqual({ fraction: 0.6, updatedAt: 1 });
+  await expect(page.getByText('Instalment 2', { exact: true }).first()).toBeVisible();
+});
+
+test('N1: two live instalments can’t share a number, at creation or on a change', async ({ page }) => {
+  await liveSeries(); await liveInstalment();
+  await stubSite(page);
+  await open(page, `s=${SERIES_ID}&i=new`);
+  await expect(page.getByLabel('Number')).toHaveValue('2');
+  await page.getByLabel('Number').fill('1');
+  await expect(page.getByText('Instalment 1 already exists in this series. Choose a number no other instalment has.')).toBeVisible();
+  await page.getByLabel('Title', { exact: true }).fill('Would Be A Second One');
+  await expect(page.getByText('Instalment 1 already exists in this series. Choose a number no other instalment has.').first()).toBeVisible();
+  await page.waitForTimeout(2500);
+  expect(Object.keys((await db().ref('series_instalments').get()).val() || {}), 'a draft was made with a held number').toEqual([INSTALMENT_ID]);
+
+  // A free number is used as typed.
+  await page.getByLabel('Number').fill('4');
+  await page.getByLabel('Title', { exact: true }).fill('The Fourth');
+  await expect.poll(() => keyOf(4), { timeout: 20000 }).not.toBeNull();
+
+  // An existing instalment can't take a held number either.
+  await open(page, `s=${SERIES_ID}&i=${INSTALMENT_ID}`);
+  await page.getByLabel('Number').fill('4');
+  await expect(page.getByText('Instalment 4 already exists in this series. Choose a number no other instalment has.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change to 4' })).toHaveCount(0);
+  expect((await row(INSTALMENT_ID)).ordinal).toBe(1);
+});
+
+test('N1: changing a number moves nothing — the key, the files and every reader record stay put', async ({ page }) => {
+  await liveSeries(); await liveInstalment();
+  await readerReads(INSTALMENT_ID);
+  const before = await readerKept(INSTALMENT_ID);
+  const detailBefore = await detail(INSTALMENT_ID);
+  await stubSite(page);
+  await open(page, `s=${SERIES_ID}&i=${INSTALMENT_ID}`);
+  await expect(page.getByText(NUMBER_HELP)).toBeVisible();
+  await page.getByLabel('Number').fill('3');
+  await page.getByRole('button', { name: 'Change to 3' }).click();
+  await expect(page.getByText('Now instalment 3. The series page, the instalment page and the notes room show the new number the next time they’re opened. Links already shared still open it.')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('Instalment 3', { exact: true }).first()).toBeVisible();
+  expect((await row(INSTALMENT_ID)).ordinal).toBe(3);
+  expect(await readerKept(INSTALMENT_ID)).toEqual(before);
+  expect(await detail(INSTALMENT_ID)).toEqual(detailBefore);
+  expect((await rowRef(app, `${SERIES_ID}-i3`).get()).exists(), 'the record moved to a number-shaped key').toBe(false);
+  await page.locator('nav.sa-crumb').getByRole('button', { name: 'Harness Series' }).click();
+  await expect(page.locator(`[data-instalment="${INSTALMENT_ID}"] .sa-ord`)).toHaveText('3');
+  await expect(page.getByRole('button', { name: 'Add instalment 4' })).toBeVisible();
 });

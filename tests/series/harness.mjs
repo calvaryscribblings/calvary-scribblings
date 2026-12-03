@@ -61,8 +61,8 @@ export async function seedFixture(app) {
   await db.ref('series').set(null);
   await db.ref('series_instalments').set(null);
   await db.ref('series_instalments_detail').set(null);
-  // R31 — the burn survives a reseed unless it is cleared, and a burned ordinal makes the very
-  // next create fail. A suite that left one behind would fail in its NEXT run, not this one.
+  // R31 — a retired key survives a reseed unless it is cleared. Cleared so each test starts from
+  // the same fixture; since SERIES-N1 a tombstone retires a key and reserves no number.
   await db.ref('series_instalments_deleted').set(null);
 
   const now = Date.now();

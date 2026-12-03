@@ -1,8 +1,8 @@
 // Server wrapper for an instalment's detail page. Same static-export pattern as
 // app/series/read/[instalmentId]/page.js, and deliberately the same SHAPE as it: one flat
-// dynamic segment keyed on the globally-unique instalment id, because ids are
-// `<seriesSlug>-i<ordinal>` (app/lib/series/admin-writes.js:instalmentId) and a nested
-// /series/{slug}/{ordinal} would static-export as a parameter matrix for no gain.
+// dynamic segment keyed on the globally-unique instalment KEY. Never the number: since
+// SERIES-N1 the number is an editable label (app/lib/series/numbering.js), so a URL built from
+// it would change under a link already shared. The key never changes.
 //
 // ── THE ROUTE RESERVES A SLUG, AS /series/read ALREADY DOES ──────────────────────────────
 //

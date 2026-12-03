@@ -1,4 +1,5 @@
-// R31 — DELETING AN INSTALMENT: the plan, the burn, and the four rulings.
+// R31 — DELETING AN INSTALMENT: the plan, the retired key, and the four rulings (2 and 3
+// rewritten by SERIES-N1: keys are retired, numbers aren't).
 //
 // Companion to tests/ci/series-access.test.mjs, which covers the ENTITLEMENT decision. This
 // file covers the DESTRUCTION decision, and it is a separate file for the same reason
@@ -23,7 +24,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { deletionPlan, nextFreeOrdinal, isTombstoned } from '../../app/lib/series/deletion.js';
+import { deletionPlan, isTombstoned } from '../../app/lib/series/deletion.js';
 import { epubObjectPath, INSTALMENTS_DELETED_PATH } from '../../app/lib/series/schema.js';
 
 const ID = 'beta-princess-i3';
@@ -99,7 +100,7 @@ describe('R31 · deletionPlan — what a delete removes', () => {
     });
   });
 
-  test('the tombstone burns the id, and carries the ordinal that was retired', () => {
+  test('the tombstone retires the key, and records the number it had', () => {
     const p = plan();
     assert.equal(p.tombstonePath, `${INSTALMENTS_DELETED_PATH}/${ID}`);
     assert.deepEqual(p.tombstone, { seriesId: SERIES, ordinal: 3, deletedAt: NOW });
@@ -157,9 +158,7 @@ describe('R31 · deletionPlan — what a delete removes', () => {
   });
 });
 
-describe('R31 · the ordinal gap survives deletion', () => {
-  const rows = [{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }, { ordinal: 4 }];
-
+describe('R31 · deletion renumbers nothing; SERIES-N1 · the KEY is retired, the number is not', () => {
   test('deleting 3 does not renumber 4 — the plan cannot touch another row at all', () => {
     const p = deletionPlan({ id: 'x-i3', seriesId: 'x', ordinal: 3 });
     // Every path the plan produces names the deleted instalment's own id. A renumbering would
@@ -175,42 +174,17 @@ describe('R31 · the ordinal gap survives deletion', () => {
     });
   });
 
-  test('⚠ THE GAP IS ONLY REAL IF THE ID CANNOT BE REISSUED — deleting the TOP instalment', () => {
-    // This is the case not-renumbering does not cover, and the reason the tombstone exists.
-    // Delete 4 of [1,2,3,4]: max(live) + 1 is 4 again, so the next create would reissue
-    // beta-princess-i4 — the very key a reader's saved position is stored under.
-    const afterDeletingTop = [{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 3 }];
-    const naive = Math.max(...afterDeletingTop.map((r) => r.ordinal)) + 1;
-    assert.equal(naive, 4, 'the naive next-ordinal reissues the burned number — this is the bug');
-
-    const tombstones = { 'x-i4': { seriesId: 'x', ordinal: 4, deletedAt: NOW } };
-    assert.equal(nextFreeOrdinal(afterDeletingTop, tombstones), 5);
-
-    mustFail('nextFreeOrdinal counts the dead', () => {
-      assert.equal(nextFreeOrdinal(afterDeletingTop, {}), 5);
-    });
-  });
-
-  test('deleting a MIDDLE instalment leaves the gap and does not reuse it either', () => {
-    const afterDeletingThree = [{ ordinal: 1 }, { ordinal: 2 }, { ordinal: 4 }];
-    const tombstones = { 'x-i3': { seriesId: 'x', ordinal: 3, deletedAt: NOW } };
-
-    assert.equal(nextFreeOrdinal(afterDeletingThree, tombstones), 5, 'the next instalment is 5, not the 3-shaped hole');
-    assert.ok(isTombstoned(tombstones, 'x-i3'), 'ordinal 3 is burned and a create must refuse it');
+  test('a deleted KEY is recognised as retired; the number is the business of numbering.js', () => {
+    // Ruling 40 (SERIES-N1): the number of a deleted instalment is free again — see
+    // tests/ci/series-n1-numbering.test.mjs. What deletion still owns is the key.
+    const tombstones = { 'x-i3': { seriesId: 'x', ordinal: 3, deletedAt: NOW }, 'x-7k2m9qhx': { seriesId: 'x', ordinal: 5, deletedAt: NOW } };
+    assert.ok(isTombstoned(tombstones, 'x-i3'), 'a retired legacy key is not recognised');
+    assert.ok(isTombstoned(tombstones, 'x-7k2m9qhx'), 'a retired minted key is not recognised');
     assert.ok(!isTombstoned(tombstones, 'x-i5'));
+    assert.ok(isTombstoned([{ id: 'x-i3' }], 'x-i3'), 'the array shape is not read');
 
-    mustFail('a burned id is recognised', () => {
+    mustFail('a retired key is recognised', () => {
       assert.ok(isTombstoned({}, 'x-i3'));
-    });
-  });
-
-  test('nextFreeOrdinal takes rows in either shape, and an empty series starts at 1', () => {
-    assert.equal(nextFreeOrdinal([], {}), 1);
-    assert.equal(nextFreeOrdinal({ 'x-i1': { ordinal: 1 }, 'x-i2': { ordinal: 2 } }, {}), 3);
-    assert.equal(nextFreeOrdinal(rows, []), 5);
-
-    mustFail('an empty series starts at 1', () => {
-      assert.equal(nextFreeOrdinal([], {}), 2);
     });
   });
 });
@@ -238,17 +212,19 @@ describe('R31 · the writer executes the plan, and the source says so', () => {
     assert.ok(/patch\[plan\.tombstonePath\] = plan\.tombstone/.test(body));
   });
 
-  test('createInstalment refuses a tombstoned id, and checks it BEFORE the validators', () => {
+  test('createInstalment never issues a tombstoned key, and settles identity BEFORE the validators', () => {
     const fn = src.slice(src.indexOf('export async function createInstalment'));
-    assert.ok(/INSTALMENTS_DELETED_PATH/.test(fn), 'createInstalment never consults the tombstones');
-    assert.ok(fn.indexOf('INSTALMENTS_DELETED_PATH') < fn.indexOf('await update(ref(db)'),
-      'the tombstone is checked after the write, which is not a check');
+    // SERIES-N1: the key is minted, and the mint's isTaken reads the tombstones.
+    assert.ok(/mintInstalmentKey\(seriesId, keyIsTaken\)/.test(fn), 'createInstalment does not mint through keyIsTaken');
+    const taken = src.slice(src.indexOf('async function keyIsTaken'), src.indexOf('async function seriesRows'));
+    assert.ok(/INSTALMENTS_DELETED_PATH/.test(taken), 'keyIsTaken never consults the tombstones');
+    assert.ok(fn.indexOf('mintInstalmentKey(') < fn.indexOf('await update(ref(db)'),
+      'the key is minted after the write, which is not a check');
 
-    // ⚠ ORDER. A retired ordinal is not something a better-filled form can fix, so it must not
-    // queue behind 'title is required' — that is how an editor fills in nine fields to be told
-    // the number was impossible all along. Identity first, content second.
-    assert.ok(fn.indexOf('INSTALMENTS_DELETED_PATH') < fn.indexOf('validateInstalmentDetail('),
-      'the tombstone is checked after the content validators — the editor fills the form first');
+    // ⚠ ORDER. A held number is not something a better-filled form can fix, so it must not
+    // queue behind 'title is required'. Identity first, content second.
+    assert.ok(fn.indexOf('mintInstalmentKey(') < fn.indexOf('validateInstalmentDetail('),
+      'the key is settled after the content validators — the editor fills the form first');
   });
 
   test('⚠ THERE IS NO instalmentCount, AND NOTHING PRETENDS TO RECOMPUTE ONE', () => {

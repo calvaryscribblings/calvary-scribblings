@@ -43,10 +43,15 @@ export const SCHEMA_VERSION = 1;
 export const SERIES_PATH = 'series';
 export const INSTALMENTS_PATH = 'series_instalments';
 export const INSTALMENTS_DETAIL_PATH = 'series_instalments_detail';
-// R31 — THE TOMBSTONE NODE. Admin-only, in database.rules.json. It holds no content: an id,
-// its seriesId, its ordinal and when it went. Its only job is to make a burned id
-// unreissuable, because instalmentId() derives the key from the ordinal and a reader's saved
-// position is keyed by that id. See app/lib/series/deletion.js.
+// R31 — THE TOMBSTONE NODE. Admin-only, in database.rules.json. It holds no content: a key,
+// its seriesId, the number it had and when it went. Its only job is to keep a deleted KEY
+// retired, because every record a reader keeps on an instalment is filed under its key.
+//
+// SERIES-N1 (2 Dec 2026, ruling 40): KEYS ARE RETIRED, NUMBERS AREN'T. A key is minted
+// (app/lib/series/numbering.js), never derived from the number, and the mint treats a
+// tombstoned key as taken. The number is a label: free again once its instalment is deleted,
+// and editable in the admin. Keys from before N1 (`<slug>-i<n>`) stay as they are; the `i<n>`
+// in one is not its number and nothing reads it. See app/lib/series/deletion.js.
 export const INSTALMENTS_DELETED_PATH = 'series_instalments_deleted';
 export const PROGRESS_PATH = 'series_reading_progress';
 
@@ -100,7 +105,10 @@ export const INSTALMENT_SCHEMA = {
   // parent takes its ordinal, its release date and any reader's stored position into a run
   // where none of them mean the same thing.
   seriesId: 'string',
-  ordinal: 'integer',           // 1-based, unique within a series
+  // SERIES-N1 — THE NUMBER IS A LABEL: the reading order readers see. 1-based, unique among the
+  // series' live instalments (the writer checks; rules can't query siblings), editable through
+  // renumberInstalment(), and NOT the key. Nothing may build a key from it or read it out of one.
+  ordinal: 'integer',
   releaseAtMs: 'integer',       // epoch ms, UTC. See the header.
   freeForGold: 'boolean',       // explicit. NEVER inferred from ordinal === 1.
   // W40, ruling 146 — open to every signed-in reader, free accounts included. Absent on every

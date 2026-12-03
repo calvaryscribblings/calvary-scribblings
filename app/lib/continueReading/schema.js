@@ -24,7 +24,7 @@ export const POSITION_PATH = 'reading_position';
 /** A story's key: exactly app/lib/ids.js's `slug`, so a slug the site refuses is refused here too. */
 export const STORY_SLUG_RE = ID_RULES.slug.re;
 export const STORY_SLUG_MAX = ID_RULES.slug.max;
-/** An instalment's key: the Series' own pattern (`<seriesSlug>-i<ordinal>`). */
+/** An instalment's key: the Series' own pattern. Opaque since SERIES-N1: never parse a number out of it. */
 export { INSTALMENT_ID_RE };
 
 // ── WHEN A STORY COUNTS AS STARTED (ruling, 28 Nov 2026) ───────────────────────────────────

@@ -19,7 +19,9 @@
 // · The EPUB is never shown as a URL: series_epubs/ is read:false to every client, this one too.
 // · There is no reading-time input. wordCount comes from uploadInstalmentEpub(), from the bytes.
 // · Who can read it is a real choice with NO default (ruling 142); day and week passes never count.
-// · Delete is permanent, takes a typed confirmation, and burns the ordinal (deletion.js).
+// · Delete is permanent, takes a typed confirmation, and retires the KEY. The number is free
+//   again (SERIES-N1, ruling 40): an editor can give it to a new instalment, or change any
+//   instalment's number, and nothing keyed to the instalment moves (numbering.js).
 // · Messages appear where the action was, never only at the top of the page (R31).
 // · A publish asks for ONE build (W34), then checks the page actually opens.
 //
@@ -33,13 +35,13 @@ import { db } from '../../lib/firebase';
 import { useAuth } from '../../lib/AuthContext';
 import { useReliableLoad } from '../../lib/useReliable';
 import AdminLoad from '../../components/AdminLoad';
-import { getAllSeries, getAllInstalments, getDeletedInstalments } from '../../lib/series/loader';
+import { getAllSeries, getAllInstalments } from '../../lib/series/loader';
 import {
   createSeries, updateSeries, createDraftInstalment, updateInstalment, publishInstalment,
   takeDownInstalment, deleteInstalment, uploadInstalmentEpub, uploadInstalmentImage,
-  uploadSeriesImage, slugify,
+  uploadSeriesImage, slugify, renumberInstalment,
 } from '../../lib/series/admin-writes';
-import { nextFreeOrdinal } from '../../lib/series/deletion';
+import { nextOrdinal, ordinalHolder, checkOrdinal, NUMBER_COPY } from '../../lib/series/numbering';
 import { readingMinutes } from '../../lib/series/format';
 import {
   instalmentState, seriesState, STATE_LABEL, SERIES_CHIP, SERIES_LIST_CHIP, tierLabel, tierChosen,
@@ -236,19 +238,21 @@ function useRoute() {
   return [search === null ? null : new URLSearchParams(search), go];
 }
 
-/** Everything the screens need, in one admin read: each series, its rows, its burned ordinals,
- *  and each instalment's detail (admin-readable before release). Throws on failure, so a failed
+/** Everything the screens need, in one admin read: each series, its rows, and each
+ *  instalment's detail (admin-readable before release). Throws on failure, so a failed
  *  read is drawn by AdminLoad rather than disguised as "no series". */
 async function loadEverything() {
   const opts = { throwOnError: true };
   const all = await getAllSeries(opts);
   return Promise.all(all.map(async (series) => {
-    const [rows, dead] = await Promise.all([getAllInstalments(series.id, opts), getDeletedInstalments(series.id, opts)]);
+    // SERIES-N1: the tombstones are no longer read here. They decided the next number until
+    // ruling 40; now they only keep keys retired, and the writer's mint reads them itself.
+    const rows = await getAllInstalments(series.id, opts);
     const details = Object.fromEntries(await Promise.all(rows.map(async (r) => {
       const snap = await get(ref(db, `series_instalments_detail/${r.id}`));
       return [r.id, snap.exists() ? snap.val() : null];
     })));
-    return { ...series, rows, dead, details };
+    return { ...series, rows, details };
   }));
 }
 
@@ -559,7 +563,7 @@ function NewSeries({ go, reload }) {
 function OneSeries({ entry, user, go, reload, flash }) {
   const now = useNow();
   const st = seriesState(entry);
-  const next = nextFreeOrdinal(entry.rows, entry.dead);
+  const next = nextOrdinal(entry.rows);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(null);
   const [picking, setPicking] = useState(false);
@@ -794,7 +798,11 @@ function InstalmentEditor({ entry, instalmentId, user, go, reload, onCreated }) 
   const persistRef = useRef(null);
   useLayoutEffect(() => { formRef.current = form; recRef.current = rec; });
 
-  const ordinal = rec?.row?.ordinal ?? nextFreeOrdinal(entry.rows, entry.dead);
+  // SERIES-N1 — the number. A new instalment takes the one chosen in the Number field (the
+  // highest live number + 1 until the editor changes it); a saved one shows its own.
+  const [chosenNumber, setChosenNumber] = useState(null);
+  const numberProblem = useRef(null);
+  const ordinal = rec?.row?.ordinal ?? chosenNumber ?? nextOrdinal(entry.rows);
   const now = useNow();
   const state = rec?.row ? instalmentState(rec.row, now) : 'draft';
   const autosaves = state === 'draft' || state === 'taken-down';
@@ -816,6 +824,8 @@ function InstalmentEditor({ entry, instalmentId, user, go, reload, onCreated }) 
     if (!r0?.row) {
       // A new instalment becomes a draft the moment it has a title.
       if (!f.title.trim() || creating.current) return false;
+      // SERIES-N1 — a number the Number field is refusing is never used to make the draft.
+      if (numberProblem.current) { setSave('failed'); setSaveErr(numberProblem.current); return false; }
       creating.current = true;
       setSave('saving');
       const r = await createDraftInstalment({ seriesId: entry.id, ordinal, title: f.title.trim() });
@@ -952,6 +962,9 @@ function InstalmentEditor({ entry, instalmentId, user, go, reload, onCreated }) 
           {/* a. The instalment */}
           <section className="sa-card sa-stack">
             <h2 className="sa-h2">The instalment</h2>
+            <NumberField entry={entry} row={rec?.row || null} ordinal={ordinal}
+              onChoose={(n, problem) => { numberProblem.current = problem; if (!problem) setChosenNumber(n); }}
+              onRenumbered={async () => { await refresh(); reload(); }} />
             <div className="sa-field">
               <label className="sa-label" htmlFor="ie-title">Title</label>
               <input id="ie-title" className="sa-input" value={form.title} onChange={(e) => change({ title: e.target.value })} />
@@ -1396,6 +1409,55 @@ function TakeDownConfirm({ ordinal, busy, onYes, onNo, keepLabel }) {
  * for a draft or a taken-down instalment; a live one is taken down first. Neither has a page on
  * the site, so a delete asks for no rebuild.
  */
+/**
+ * SERIES-N1 — THE NUMBER, AS A LABEL. Before the draft exists it is the number the draft will be
+ * created with; afterwards it changes only through "Change to n", which is renumberInstalment():
+ * the number and nothing else. A number another live instalment of the series has is refused
+ * here and again by the writer, which reads the rows fresh.
+ */
+function NumberField({ entry, row, ordinal, onChoose, onRenumbered }) {
+  const [text, setText] = useState(String(ordinal));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  // The saved number, followed: when the record's number changes (a renumber, a reload), the
+  // field shows it. Adjusted during render, React's pattern for state that follows a prop.
+  const saved = row ? `${row.id}:${row.ordinal}` : null;
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) { setSeen(saved); setText(String(ordinal)); }
+  const n = /^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN;
+  const bad = checkOrdinal(n);
+  const held = !bad && ordinalHolder(entry.rows, n, { except: row?.id || null });
+  const problem = text.trim() === '' ? null : bad || (held ? NUMBER_COPY.taken(n) : null);
+  const change = async () => {
+    setBusy(true); setMsg(null);
+    const r = await renumberInstalment(row.id, n);
+    setBusy(false);
+    if (!r.ok) { setMsg({ ok: false, text: errText(r) }); return; }
+    setMsg({ ok: true, text: NUMBER_COPY.changed(n) });
+    await onRenumbered();
+  };
+  return (
+    <div className="sa-field">
+      <label className="sa-label" htmlFor="ie-number">{NUMBER_COPY.label}</label>
+      <div className="sa-row">
+        <input id="ie-number" className="sa-input" style={{ width: 96 }} inputMode="numeric" value={text}
+          onChange={(e) => {
+            const v = e.target.value;
+            setText(v); setMsg(null);
+            const m = /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
+            if (!row) onChoose(m, checkOrdinal(m) || (ordinalHolder(entry.rows, m) ? NUMBER_COPY.taken(m) : null));
+          }} />
+        {row && !problem && Number.isInteger(n) && n !== row.ordinal && (
+          <button type="button" className="sa-btn sa-btn-s" disabled={busy} onClick={change}>{busy ? 'Changing…' : NUMBER_COPY.change(n)}</button>
+        )}
+      </div>
+      {problem ? <div className="sa-small sa-err" aria-live="polite">{problem}</div>
+        : <div className="sa-small sa-dim">{NUMBER_COPY.help}</div>}
+      <Msg m={msg} />
+    </div>
+  );
+}
+
 function DeleteBlock({ open, setOpen, rec, ordinal, entry, go, reload }) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1407,7 +1469,7 @@ function DeleteBlock({ open, setOpen, rec, ordinal, entry, go, reload }) {
       <div style={{ fontWeight: 700, color: '#f87171', fontSize: 20 }}>Delete instalment {ordinal}{rec?.detail?.title ? ` — ${rec.detail.title}` : ''}?</div>
       <ul className="sa-small" style={{ margin: 0, paddingLeft: 20 }}>
         <li>The record, the EPUB and any cover or sponsor logo are removed. The EPUB cannot be downloaded first, so there is nothing to restore it from.</li>
-        <li>Instalment number {ordinal} is retired for good. The instalments after it keep their own numbers, and no new instalment can ever take this one’s place.</li>
+        <li>The number {ordinal} is free again: you can give it to a new instalment. The instalments after it keep their own numbers.</li>
         <li>Anyone who was reading it keeps their saved place. It is harmless: the number can never be reissued to a different story.</li>
       </ul>
       <div className="sa-field">
@@ -1423,7 +1485,7 @@ function DeleteBlock({ open, setOpen, rec, ordinal, entry, go, reload }) {
           await reload();
           go({ s: entry.id }, {
             replace: true,
-            flash: { ok: true, text: `Instalment ${ordinal} deleted. Its number is retired and cannot be reused.${r.warnings?.length ? ` ${r.warnings.join(' ')}` : ''}` },
+            flash: { ok: true, text: `Instalment ${ordinal} deleted. Its number can be used again.${r.warnings?.length ? ` ${r.warnings.join(' ')}` : ''}` },
           });
         }}>
         {busy ? 'Deleting…' : `Delete instalment ${ordinal}`}
