@@ -235,7 +235,8 @@ jobs:
   rules-browsers:
     name: rules — Series admin, Square room, safety, bell (Chromium)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 35, not 25: the job took 23.3 minutes on 3 Dec 2026, and GREEN-1 added the layer ratchet.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -302,6 +303,12 @@ jobs:
       # rebuild endpoint and the page check are stubbed; nothing reaches production.
       - name: Series admin — the W38 screens, end to end
         run: npm run test:series-admin
+      # GREEN-1 — the Book Store's compositing ratchet, on a FIXED catalogue in the emulator
+      # (tests/bookstore/layers-fixture.mjs): a ceiling per book and one for the page, so a book
+      # published on the live shop can never fail it. It used to measure the live shelf in
+      # reader-tests' payload harness, and went red when four books were published.
+      - name: Book Store — the layer ratchet, per book, on a fixed catalogue
+        run: npm run test:layers
       # W40 — "Free to read" on the reader's Series surfaces: the series page row, the instalment
       # page and the reader route, signed out and signed in on a Free account, against the same
       # emulators. One read-only GET of the public instalment rows borrows an id; nothing writes.

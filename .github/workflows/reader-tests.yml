@@ -796,6 +796,8 @@ jobs:
       #
       # It runs last of the bookstore suites because it is the slowest: every case loads the
       # whole shop and two of them scroll it to the foot so the lazy covers are really asked for.
-      - name: Payload harness (cover budgets, layer ratchet, the grain's attachment)
+      # GREEN-1: the layer ratchet left this harness for test:layers (rules-and-hygiene), which
+      # measures a fixed catalogue instead of the live shop.
+      - name: Payload harness (cover budgets, the grain's attachment)
         run: npx playwright test -c tests/bookstore/playwright.payload.config.mjs
         if: ${{ !cancelled() }}

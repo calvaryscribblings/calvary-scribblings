@@ -78,18 +78,10 @@ const SHELF_COVER_MAX_BYTES = 2 * 1024 * 1024;
 // the CSS width the board is actually drawn at. Before R20 this ran to 37.5×.
 const MAX_OVERSAMPLE = 4;
 
-// LAYERS FOR A FULL SHELF. Measured 219 at 1280 and 218 at 390, for 23 boards — the detail page
-// draws one board in 17, so about 9 layers per board is inherent to a 3D object with a
-// preserve-3d parent, hidden backfaces and translateZ children.
-//
-// ⚠ THIS ONE DOES NOT FAIL ON PRE-R20 HEAD, AND SAYING SO IS THE POINT. R20 changed no
-// compositing: `will-change:transform` was MEASURED not to be the promoter (removing it left
-// the count at 219), the contact shadow's blur was measured to cost nothing, and the front
-// face's box-shadow — which does cost about 7 points of dropped frames — is protected by
-// ruling and was deliberately not touched. So this is a RATCHET, not a repair: it holds the
-// count where it is so the next round cannot add a layer per board unnoticed. It is proven to
-// be able to fail by the case below it, which adds layers and watches it trip.
-const LAYER_MAX = 260;
+// LAYERS: NOT HERE ANY MORE. The compositing ratchet measured the LIVE shelf and went red on
+// 3 Dec 2026 when four books were published (262 against 260). It is now
+// tests/bookstore/layers.spec.mjs (npm run test:layers): a fixed catalogue in the emulator, a
+// ceiling per book and one for the page, so a new book can never fail it.
 
 const VIEWPORTS = [
   { name: '390 handset', width: 390, height: 844 },
@@ -243,105 +235,6 @@ test.describe('the cover payload', () => {
     }
   });
 });
-
-// ═══════════════════════════════════════════════════════════════════════════════
-test.describe('compositing', () => {
-  for (const vp of VIEWPORTS) {
-    test(`${vp.name}: a full shelf stays under the layer ratchet`, async ({ page, context }) => {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await enterShop(page);
-      await loadShelf(page);
-
-      const count = await layerCount(context, page);
-      expect(count,
-        `a full shelf composited ${count} layers, over the ${LAYER_MAX} ratchet. Each board costs `
-        + `about 9 (preserve-3d, hidden backfaces, translateZ children) and the detail page draws `
-        + `one in 17. A jump usually means a new promoted element inside BoundBook — check for a `
-        + `transform, filter or will-change added to the board.`)
-        .toBeLessThanOrEqual(LAYER_MAX);
-    });
-  }
-
-  // THE RATCHET CAN FAIL, PROVEN HERE RATHER THAN CLAIMED. Unlike the byte budgets, the layer
-  // ceiling does not trip on pre-R20 HEAD — R20 changed no compositing on purpose. A ceiling
-  // nobody has watched fail is indistinguishable from a ceiling that cannot, so this case adds
-  // promoted elements until it does.
-  test('the layer ratchet is a real ceiling — it trips when layers are added', async ({ page, context }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await enterShop(page);
-    await loadShelf(page);
-
-    const before = await layerCount(context, page);
-    expect(before).toBeLessThanOrEqual(LAYER_MAX);
-    const boards = await page.locator('.bb-persp').count();
-    expect(boards, 'no boards on the shelf — this case would prove nothing').toBeGreaterThan(0);
-    console.log(`\n=== layer ratchet: baseline ${before}, ceiling ${LAYER_MAX}, headroom ${LAYER_MAX - before}, ${boards} boards ===\n`);
-
-    // ── R27 — THE INJECTION IS DERIVED FROM THE HEADROOM, NOT TYPED ─────────────────────
-    //
-    // This used to add a flat FOUR promoted elements per board, which crossed the ceiling
-    // when it was written and stopped crossing it the moment the baseline moved. R27 removed
-    // `.shelf-entry{animation:fadeUp .5s ease forwards}` and the baseline fell from 207 to
-    // 166 — measured both ways, with the declaration restored and removed, on the same build:
-    // an active CSS animation on opacity and transform promotes its element, and
-    // animation-fill-mode:forwards keeps the promotion after it finishes, so the shelf was
-    // carrying one extra layer per entry and then some. 41 layers, for an animation nobody
-    // could see at first load.
-    //
-    // Four per board then landed on 254 against a 260 ceiling and this case went red — the
-    // ratchet's own proof failing because the product got better, which is the least useful
-    // way for a suite to break. The count is now taken from the gap it actually has to close,
-    // so it stays a real proof at whatever baseline the shop next has.
-    const perBoard = Math.ceil((LAYER_MAX - before) / boards) + 2;
-    await page.evaluate((n) => {
-      for (const persp of document.querySelectorAll('.bb-persp')) {
-        for (let i = 0; i < n; i++) {
-          const d = document.createElement('div');
-          d.style.cssText = 'position:absolute;inset:0;transform:translateZ(1px);will-change:transform;pointer-events:none';
-          persp.appendChild(d);
-        }
-      }
-    }, perBoard);
-    await page.waitForTimeout(1200);
-
-    const after = await layerCount(context, page);
-    expect(after,
-      `adding ${perBoard} promoted elements to each of ${boards} boards took the count from `
-      + `${before} to ${after}, which must be past the ${LAYER_MAX} ratchet`)
-      .toBeGreaterThan(LAYER_MAX);
-  });
-});
-
-/**
- * Composited layer count, straight from the compositor via CDP — not inferred from CSS.
- *
- * THE LISTENER GOES ON BEFORE LayerTree.enable. `enable` itself pushes the first tree, so a
- * handler attached afterwards can miss it and then wait forever for a change that already
- * happened — which is how the first draft of this helper timed out, returned an empty array,
- * and made the budget pass by measuring nothing.
- *
- * AND A MISSING TREE THROWS rather than counting zero. A ceiling that is satisfied because the
- * measurement failed is precisely the defect this file's header warns about.
- */
-async function layerCount(context, page) {
-  const cdp = await context.newCDPSession(page);
-  let settle;
-  const tree = new Promise((resolve) => { settle = resolve; });
-  cdp.on('LayerTree.layerTreeDidChange', (e) => settle(e.layers || []));
-  await cdp.send('DOM.enable');
-  await cdp.send('LayerTree.enable');
-  // The tree is only pushed on a change; nudge one, and AWAIT it so nothing is left in flight
-  // when the test ends.
-  await page.evaluate(() => window.scrollBy(0, 1));
-  const layers = await Promise.race([
-    tree,
-    new Promise((resolve) => setTimeout(() => resolve(null), 15000)),
-  ]);
-  await cdp.detach().catch(() => {});
-  if (layers === null) throw new Error('the compositor never reported a layer tree — this measured nothing, which is not the same as passing');
-  return layers.length;
-}
-
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // ⛔ THE GRAIN IS GONE — R22.1, Ikenna's ruling of 27 August 2026, on glass
