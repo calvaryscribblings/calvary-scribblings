@@ -550,10 +550,13 @@ describe('/account/shop on the site', () => {
     assert.match(read('tests/applinks/association.test.mjs'), /'\/account\/shop'/);
   });
 
-  test('a new account completes its handle and date of birth here, as everywhere; /account itself stays exempt', () => {
+  test('a new account completes its handle and date of birth here, as everywhere; only /account/deleted is exempt under /account', () => {
     assert.equal(completionExempt('/account/shop'), false);
     assert.equal(completionExempt('/account/shop/'), false);
-    for (const p of ['/account', '/account/deleted', '/settings', '/delete-account', '/privacy', '/terms']) assert.equal(completionExempt(p), true, p);
+    // ACCOUNT-1: /account itself makes new accounts now, so it is not exempt either.
+    assert.equal(completionExempt('/account'), false);
+    assert.equal(completionExempt('/account/'), false);
+    for (const p of ['/account/deleted', '/settings', '/delete-account', '/privacy', '/terms']) assert.equal(completionExempt(p), true, p);
     for (const p of ['/', '/square', '/stories/x', '/accounts']) assert.equal(completionExempt(p), false, p);
     for (const f of ['app/components/ProfileCompletion.js', 'app/components/DobCheck.js']) {
       const src = read(f);

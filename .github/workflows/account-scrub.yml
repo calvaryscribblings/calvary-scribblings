@@ -46,6 +46,8 @@ on:
       - 'docs/SHOP-HANDOFF.md'
       - 'app/lib/profileCompletion.js'
       - 'app/account/shop/**'
+      - 'app/account/page.js'
+      - 'app/lib/accountPage.js'
       - 'functions/api/_ratelimit.js'
       - '.github/workflows/account-scrub.yml'
 

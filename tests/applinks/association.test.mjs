@@ -108,11 +108,68 @@ describe('the AASA is exactly the claim that was ruled, and nothing wider', () =
     const claims = json(AASA_PATH).applinks.details[0].components
       .filter((c) => !c.exclude).map((c) => c['/']);
     for (const never of ['/', '/admin', '/bookstore', '/membership', '/rewards', '/my-library',
-                         '/profile', '/settings', '/delete-account', '/account/shop', '/app', '/links',
+                         '/profile', '/settings', '/delete-account', '/account', '/account/shop', '/app', '/links',
                          '/open-pages', '/series', '/privacy', '/terms', '/api']) {
       assert.ok(!claims.some((c) => c === never || c.startsWith(`${never}/`) || c === `${never}*`),
         `${never} is on the never-claim list — see docs/APP-DEEP-LINKS.md for the reason`);
     }
+  });
+});
+
+// ⛔ ACCOUNT-1 — /account IS THE ADDRESS STORY ISLAND'S READER LINK OPENS, AND IT MUST OPEN IN SAFARI.
+// Apple's External Link Account Entitlement: the iPhone app shows "Go to calvaryscribblings.co.uk to
+// create or manage your account." and opens https://calvaryscribblings.co.uk/account, an address
+// compiled into the binary. If the app ever claimed it, the link would open the app instead of the page
+// Apple approved. A check of the claim STRINGS is not enough (a widening to `/*` names no account path
+// and claims all of them), so this one evaluates the components the way iOS does: in order, first match
+// wins, `*` any run of characters, `?` any one, a missing `/` key matching every path.
+function aasaClaims(components, path) {
+  const toRe = (pat) => new RegExp(`^${String(pat).split('').map((ch) =>
+    ch === '*' ? '.*' : ch === '?' ? '.' : ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')).join('')}$`);
+  for (const c of components) {
+    const pattern = c['/'] === undefined ? '*' : c['/'];
+    const re = toRe(pattern);
+    const hit = c.caseSensitive === false ? new RegExp(re.source, 'i').test(path) : re.test(path);
+    if (hit) return !c.exclude;
+  }
+  return false;
+}
+
+const ACCOUNT_PATHS = ['/account', '/account/', '/account/shop', '/account/deleted', '/account/anything',
+  '/account.html', '/ACCOUNT', '/Account'];
+
+describe('⛔ ACCOUNT-1: no association file claims /account or anything under it', () => {
+  test('the matcher is the one iOS applies (proved on the live claim before it is trusted)', () => {
+    const comps = json(AASA_PATH).applinks.details[0].components;
+    assert.equal(aasaClaims(comps, '/stories/some-story'), true, 'the tier-1 claim is a claim');
+    assert.equal(aasaClaims(comps, '/bookstore/a-book'), false, 'the leading exclusion wins');
+    assert.equal(aasaClaims([{ '/': '/*' }], '/account'), true, 'a widening to /* claims /account');
+    assert.equal(aasaClaims([{ '/': '/acc?unt' }], '/account'), true);
+    assert.equal(aasaClaims([{ comment: 'no path key' }], '/account'), true, 'a component with no "/" matches every path');
+    assert.equal(aasaClaims([{ '/': '/ACCOUNT', caseSensitive: false }], '/account'), true);
+    assert.equal(aasaClaims([{ '/': '/account*', exclude: true }, { '/': '/*' }], '/account/x'), false);
+  });
+
+  test('the AASA claims none of them, by the first-match rule', () => {
+    const comps = json(AASA_PATH).applinks.details[0].components;
+    for (const p of ACCOUNT_PATHS) {
+      assert.equal(aasaClaims(comps, p), false,
+        `${p} is claimed by the AASA. /account must open in Safari: it is the address Apple approved for the reader link`);
+    }
+  });
+
+  test('assetlinks.json proves ownership only, and names no path at all', () => {
+    // Android's path list lives in the app's manifest (docs/APP-DEEP-LINKS.md). This file carries
+    // none, and the shape check above pins its keys; it must never start carrying one.
+    const raw = read(LINKS_PATH);
+    assert.doesNotMatch(raw, /\/account/i, 'assetlinks.json names an /account path');
+    assert.doesNotMatch(raw, /"(paths?|pathPrefix|pathPattern|components)"/, 'assetlinks.json carries a path list');
+  });
+
+  test('the never-claim table records it, with the reason', () => {
+    const doc = read('docs/APP-DEEP-LINKS.md');
+    const s4 = doc.slice(doc.indexOf('## 4. Never claimed'), doc.indexOf('## 5.'));
+    assert.match(s4, /\| `\/account`, and anything under it \| .*Safari.*ACCOUNT-1/);
   });
 });
 

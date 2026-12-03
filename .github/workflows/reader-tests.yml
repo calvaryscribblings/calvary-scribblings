@@ -96,6 +96,8 @@ on:
       - 'app/components/ShelfState.js'
       - 'app/components/NotFoundPage.js'
       - 'app/components/AccountFrame.js'
+      - 'app/account/**'
+      - 'app/lib/accountPage.js'
       - 'app/not-found.js'
       - 'app/series/**'
       - 'app/square/**'
@@ -588,6 +590,13 @@ jobs:
       # them all /bookstore). Over out/ as built above; names counts only.
       - name: Book Store title pages carry their own canonical
         run: npm run test:canonical:export
+        if: ${{ !cancelled() }}
+
+      # ACCOUNT-1 — /account is compiled into the iPhone app, so it must be in the export (as
+      # account.html, a 200 with no slash redirect), headed before any script runs, and matched by
+      # no rule in out/_redirects or Function route. Over out/ as built above.
+      - name: /account is in the export, and nothing moves it
+        run: npm run test:account:export
         if: ${{ !cancelled() }}
 
       # R45 — THE QUIZ MARKER IS OFF THE CARDS, proved against what PAINTS.

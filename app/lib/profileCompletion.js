@@ -23,9 +23,10 @@ export const IDENTITY_FIELDS = ['displayName', 'username', 'handle'];
 
 // WHERE THE STEP (and DobCheck) STAYS AWAY: the pages a reader needs WITHOUT an identity — deleting
 // the account, its settings, and the terms and privacy policy the age check points at. One list for
-// both components. SHOP-B2: /account/shop is the exception under /account. A new account made there
-// completes its handle and date of birth first, as everywhere, before it can keep a shop order.
-export const COMPLETION_EXEMPT = ['/settings', '/delete-account', '/account', '/privacy', '/terms'];
+// both components. Under /account only the page after a deletion is exempt: ACCOUNT-1's /account (the
+// page Story Island's reader link opens) and SHOP-B2's /account/shop both make new accounts, and a new
+// account made on either completes its handle and date of birth first, as everywhere.
+export const COMPLETION_EXEMPT = ['/settings', '/delete-account', '/account/deleted', '/privacy', '/terms'];
 export const COMPLETION_REQUIRED = ['/account/shop'];
 const under = (pathname, p) => pathname === p || pathname.startsWith(`${p}/`);
 export function completionExempt(pathname) {

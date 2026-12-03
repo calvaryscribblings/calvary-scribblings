@@ -325,6 +325,13 @@ jobs:
       # page.route; nothing reaches production.
       - name: SHOP-B2 — /account/shop, end to end
         run: npm run test:shop-handoff
+      # ACCOUNT-1 — /account, the page Story Island's reader link opens (Apple's External Link Account
+      # Entitlement), against the same emulators: signed out the site's own sign-in at once, signed in
+      # the name and the four ways on, a new account's completion step, a failed read's unavailable
+      # state — the main frame navigating once (the visit) in every one — then measured at 390 and
+      # 1024, signed out and in: equal insets, no wrap, every tap target 44px. Nothing reaches production.
+      - name: ACCOUNT-1 — /account, end to end
+        run: npm run test:account-page
       # APPLE-W1 — "Continue with Apple": the button beside Google's (the same box, lined up, phone and
       # desktop, the header and /account/shop), and every sign-in flow against the Auth emulator: a
       # returning Apple-only reader (same uid), a new account's name into the completion step, and an
