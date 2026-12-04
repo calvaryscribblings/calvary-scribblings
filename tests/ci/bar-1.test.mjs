@@ -179,6 +179,29 @@ describe('BAR-1 go · a bar follows only a settled offset: no field, still for 1
       s = at(s, 0, stuck(0), 900, false, hideOnScroll);              // and then the offset goes too
       assert.equal(s.shift, 0);
     });
+    // BAR-1.2: the guard reads on EVENTS, not every 50ms. A held bounce gives one read as it begins and
+    // the next only when the scroll comes back. The two tests above sampled densely, so the last
+    // overscrolled sample was always within 150ms, and they passed on the code that followed at once.
+    test(`${bar}: a held rubber band read only as it began and as the scroll came back does not follow (BAR-1.2)`, () => {
+      let s = at(initialBar(), -60, stuck(-60), 0, false, hideOnScroll);
+      s = at(s, 0, stuck(-60), 800, false, hideOnScroll);            // the next read: y is back, the offset not yet
+      assert.equal(s.shift, 0, 'none of the 800ms counts: they were overscrolled');
+      assert.equal(s.waitMs, FOLLOW_SETTLE_MS, 'the clock starts now');
+      s = at(s, 0, stuck(0), 806, false, hideOnScroll);
+      assert.equal(s.shift, 0);
+      s = at(initialBar(), 10000 + 80, stuck(40), 0, false, hideOnScroll);
+      s = at(s, 10000, stuck(40), 800, false, hideOnScroll);
+      assert.equal(s.shift, 0, 'bottom');
+    });
+    test(`${bar}: a field focused for 600ms, read only then and when focus leaves, waits 150ms from focus leaving (BAR-1.2)`, () => {
+      let s = at(initialBar(), 900, stuck(120), 0, true, hideOnScroll);
+      s = at(s, 900, stuck(120), 600, false, hideOnScroll);
+      assert.equal(s.shift, 0);
+      s = at(s, 900, stuck(120), 600 + FOLLOW_SETTLE_MS - 1, false, hideOnScroll);
+      assert.equal(s.shift, 0);
+      s = at(s, 900, stuck(120), 600 + FOLLOW_SETTLE_MS, false, hideOnScroll);
+      assert.equal(s.shift, 120);
+    });
   }
   test('the guard schedules its own re-read for when an offset will have settled', () => {
     const s = at(initialBar(), 900, stuck(-240), 1000);

@@ -132,11 +132,15 @@ export function followPlan(s, { y, maxY, vv, now = 0, field = false }) {
   // The 150ms are counted only while the bar MAY follow: an offset seen during a bounce or with a
   // field focused never counts towards settling. (When a rubber band ends, the scroll comes back a
   // moment before the offset does; that moment must not find an offset that looks long settled.)
+  // BAR-1.2: so an ineligible sample leaves NO start time behind (offSince null). Before, it left its
+  // own `now`, and the guard reads only on events: a bounce held 800ms took one read as it began
+  // and the next as the scroll came back, and that next read found the offset "settled since" the
+  // first, 800ms earlier, and followed it at once (13 of 30 runs of the bar-1 bounce test).
   const offSince = eligible && off === s.off && s.offSince !== null && s.offSince !== undefined ? s.offSince : now;
   const settled = now - offSince >= FOLLOW_SETTLE_MS;
   const follow = eligible && settled;
   return {
-    off, offSince, follow, shift: follow ? off : 0,
+    off, offSince: eligible ? offSince : null, follow, shift: follow ? off : 0,
     // W16 otherwise: zoomed, or panned DOWN (a positive offset) and not followed → hidden.
     apart: zoomed || (!follow && off > VIEWPORT_TOLERANCE_PX),
     waitMs: eligible && !settled ? FOLLOW_SETTLE_MS - (now - offSince) : 0,

@@ -1,3 +1,57 @@
+# BAR-1.2 — the rubber-band test that failed at random (4 Dec 2026)
+
+`tests/storybar/bar-1.spec.mjs`, "a rubber band at the top and at the bottom never follows, however
+long it holds", failed about one run in three (GREEN-1). **The bar was wrong, not the test.**
+
+**Before.** 30 runs on main (aff3a154), Node 22, WebKit as an iPhone 13: **13 failed**. Every failure
+was the same assertion: bounce samples carrying a shift (`bounce-top -60`, `bounce-bottom 40`).
+No passing run had a single shifted sample. In each failure the shift appears on the read that
+comes after the scroll returns. Run 5: release at 2968ms, the offset cleared at 2971ms, and the
+sample at 2971 already shows translate −60. Bottom: release 4188, cleared 4195, shifted 40 at 4195
+and still 40 on the next frame at 4333.
+
+**The lead, checked: not it.** The gap between `release()` and `__vv.set(null)` was 2–62ms
+across all 60 bounces (max 62ms), never near 150ms. The failing gaps were 2–12ms.
+
+**The cause.** `followPlan` in `app/lib/storyBar.js` says an offset seen during a bounce "never
+counts towards settling". It did count. An ineligible sample (overscrolled, or a field focused)
+stored its own `now` as `offSince`. The next eligible sample, with the same offset, inherited it.
+The guard reads on events, not on a clock. A bounce held for 800ms gives one read as it begins and
+the next only when the scroll comes back. That next read found the offset "settled since" 800ms
+earlier and followed it at once. Whether a guard read landed in the few ms between the scroll
+returning and the offset clearing was a matter of frame timing: hence one in three.
+
+**Which side.** The bar. A real iPhone ends a rubber band with the scroll back in range a moment
+before the visual viewport's offset is. The guard's own comment says so, and that ordering is
+why the overscroll rule exists. A frame read in that moment made the bar jump by the bounce's
+offset, visibly, for a frame or more (the bottom bounce held 40px through the next frame here).
+The same defect sat on the keyboard path. A field focused for 600ms with a pan, then blurred,
+was followed the instant focus left, not 150ms later. The CI unit tests missed both because they
+sampled every 50ms, so the last ineligible sample was always within 150ms.
+
+**The change.** One line in `followPlan`: an ineligible sample leaves `offSince: null`, so the
+150ms start from the first sample on which the bar may follow. Two unit tests in
+`tests/ci/bar-1.test.mjs` sample the way the guard reads (sparsely, on events), for both bars:
+a held bounce read only as it began and as the scroll came back, and a blur after 600ms of focus.
+Red on the old code (4 failures), green on the new. The browser test and its replay are unchanged.
+
+**Proof (Node 22).**
+- The test, 50 runs in a row: 50 passed.
+- The whole bar-1 spec, 5 runs: 18/18 each time.
+- Cause forced on every run: an untracked copy of the test that ends each bounce in one evaluate.
+  It returns the scroll, then fires `focusout`, so the guard's own 60ms re-read lands in the gap,
+  and clears the offset at 100ms. Old code: 10 of 10 failed. Fixed: 10 of 10 passed.
+- Mutation, the bar allowed to follow while overscrolled (`!overscrolled` dropped from
+  `eligible`): 10 of 10 failed.
+- Every CI command in reader-tests.yml and rules-and-hygiene.yml, once, locally: all pass, bar-1 and
+  `test:ci` included. Two steps failed in this codespace alone, and they fail the same way on the old
+  code: print/copy's two `app-webkit` tests crash the page unless WebKit runs on softpipe (20/20 with
+  it, old and new), and `test:unreleased` cannot rename `out/` into a `/tmp` on another disk (6/6
+  with TMPDIR on /workspaces, old and new). The drift job was not run: it reads production, and no
+  rules file changed.
+
+---
+
 # BAR-1 — the site bar, on the glass at last
 
 28 Nov 2026, 03:33. Ikenna, iPhone, Safari, live, signed in, `/public-library`: the site bar
