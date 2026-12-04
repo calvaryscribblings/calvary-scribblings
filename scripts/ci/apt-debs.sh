@@ -22,6 +22,11 @@
 #            installed; make the directory readable for the cache; set `key` (a hash of the
 #            file list) and `changed` (true when it differs from what was restored).
 #
+# Used by every job that runs `playwright install --with-deps` on a push: the four reader-tests
+# jobs (CI-1) and rules-browsers and rules-notes in rules-and-hygiene.yml (CI-1.1). Jobs that
+# install the same browsers share one key prefix, across both workflows. tests/ci/workflows.test.mjs
+# fails a job that installs without the cache, or with its steps out of order.
+#
 # Counts only, never package contents.
 set -euo pipefail
 

@@ -1,3 +1,43 @@
+# CI-1.1: the same apt cache for rules-and-hygiene (4 Dec 2026)
+
+CI-1 cached apt's downloads for the four reader-tests jobs. `rules-and-hygiene.yml` installed the
+same Chromium and WebKit packages uncached, so a slow Ubuntu mirror could still run it out of
+time. On 6 Nov (cd3eb6e0) it already had: 9m50s and 10m20s, both on the mirror.
+
+**The jobs changed.**
+- `rules-browsers` (`install --with-deps chromium`) and `rules-notes` (`install --with-deps
+  chromium webkit`) restore `~/apt-debs` and run `scripts/ci/apt-debs.sh seed` before the
+  install. After it they run `collect`, then `actions/cache/save`, but only when the list
+  changed.
+- The keys are the ones reader-tests already uses (`apt-debs-<ImageOS>-chromium-` and
+  `-chromium-webkit-`), because the package sets are the same. So the first rules-and-hygiene
+  run can restore what CI-1's run saved.
+- What gets installed is unchanged, and so are the browsers, the fonts, the Playwright version and
+  every time limit. `scripts/ci/apt-debs.sh` is now in rules-and-hygiene's paths. Its header names
+  every job that uses it.
+- No other rules-and-hygiene job installs browser packages (`rules`, `drift` and `hygiene` don't).
+  `w33-proof.yml` does, but it runs by hand only (workflow_dispatch, against production, last run
+  3 Oct). It is left unchanged and exempted by name in the test.
+
+**The test.** `tests/ci/workflows.test.mjs` now splits every workflow into jobs. A job that runs
+`playwright install --with-deps` must have the following, in order:
+- a cache key step whose browser set matches what it installs;
+- a restore of `~/apt-debs` before the first install;
+- `seed` between the restore and the install;
+- `collect` after the last install;
+- a save keyed on the collect's hash, after the collect.
+
+A guard fails the test if fewer than six installing jobs are found. Mutations:
+- **On the workflow:** removing `seed` from `rules-browsers` fails it with "rules-browsers: apt
+  is not pointed at the cache between the restore and the install".
+- **In the test itself:** a missing seed, a collect moved before the install, and a
+  `chromium-webkit` job keyed `chromium` are each caught.
+
+**Checks, Node 22.22.3.** `test:ci`: 1949 of 1949 passed. `lint:ratchet` held at the baseline
+(128 errors, 90 warnings).
+
+---
+
 # CI-1: reader tests timing out on GitHub (4 Dec 2026)
 
 Reader-tests run 47250389181 (BAR-1.2's `5df11e58`) was cancelled twice. Both times, the job

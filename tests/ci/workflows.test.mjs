@@ -148,3 +148,94 @@ describe('LIMITS-1 · no workflow uploads an artifact', () => {
     assert.equal(uploadsArtifact('      #   actions/upload-artifact@v5  runs: node20\n'), false);
   });
 });
+
+// CI-1 / CI-1.1 — EVERY APT INSTALL GOES THROUGH THE CACHE.
+//
+// On 4 Dec 2026 a slow Ubuntu mirror (38–62 kB/s) ran reader-tests out of its 30 minutes inside
+// `playwright install --with-deps`. Every job that installs browser packages now restores apt's
+// .debs before the install and keeps them after it (scripts/ci/apt-debs.sh). A new job that
+// installs without the cache, or a step moved to the wrong side of the install, is caught here.
+
+/** The jobs of a workflow, by id: each one's uncommented lines. */
+function jobsOf(src) {
+  const lines = src.split('\n');
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  const jobs = new Map();
+  let id = null;
+  for (const l of lines.slice(start + 1)) {
+    const head = /^ {2}([\w-]+):\s*$/.exec(l);
+    if (head) { id = head[1]; jobs.set(id, []); continue; }
+    if (id && !/^\s*#/.test(l)) jobs.get(id).push(l);
+  }
+  return jobs;
+}
+
+/** What is wrong with one job's apt cache: [] when it installs nothing or does it all in order. */
+function aptCacheProblems(jobLines) {
+  const at = (re) => jobLines.findIndex((l) => re.test(l));
+  const installs = jobLines
+    .map((l, i) => ({ i, m: /playwright install --with-deps ([\w ]+?)\s*$/.exec(l) }))
+    .filter(({ m }) => m);
+  if (!installs.length) return [];
+  const first = installs[0].i;
+  const last = installs[installs.length - 1].i;
+  const browsers = [...new Set(installs.flatMap(({ m }) => m[1].trim().split(/\s+/)))].sort().join('-');
+  const key = at(/run: echo "prefix=apt-debs-\$\{ImageOS:-linux\}-([\w-]+)-" >> "\$GITHUB_OUTPUT"/);
+  const restore = at(/uses: actions\/cache\/restore@v\d+/);
+  const seed = at(/run: bash scripts\/ci\/apt-debs\.sh seed\s*$/);
+  const collect = at(/run: bash scripts\/ci\/apt-debs\.sh collect\s*$/);
+  const save = at(/uses: actions\/cache\/save@v\d+/);
+  const problems = [];
+  if (key < 0) problems.push('no apt cache key step');
+  else {
+    const set = /apt-debs-\$\{ImageOS:-linux\}-([\w-]+)-"/.exec(jobLines[key])[1];
+    if (set !== browsers) problems.push(`keyed "${set}" but installs "${browsers}"`);
+  }
+  if (restore < 0 || restore > first) problems.push('the apt cache is not restored before the install');
+  else if (!jobLines.slice(restore, restore + 4).some((l) => /path: ~\/apt-debs\s*$/.test(l))) problems.push('the restore is not of ~/apt-debs');
+  if (seed < 0 || seed < restore || seed > first) problems.push('apt is not pointed at the cache between the restore and the install');
+  if (collect < 0 || collect < last) problems.push('the packages are not collected after the last install');
+  if (save < 0 || save < collect) problems.push('the apt cache is not saved after the collect');
+  else if (!jobLines.slice(save, save + 5).some((l) => /key: \$\{\{ steps\.aptkey\.outputs\.prefix \}\}\$\{\{ steps\.aptcollect\.outputs\.key \}\}/.test(l))) {
+    problems.push("the save is not keyed on the collect's hash");
+  }
+  return problems;
+}
+
+// Named exemptions, each with its reason. A new one needs one too.
+const APT_CACHE_EXEMPT = new Map([
+  // Hand-dispatched only (workflow_dispatch), against production, last run 3 Oct 2026. It is
+  // not on any push's path, and CI-1.1 changed only the two workflows that run on every push.
+  ['.github/workflows/w33-proof.yml proof', 'workflow_dispatch only; not in CI-1.1\'s scope'],
+]);
+
+describe('CI-1 · every apt install goes through the cache', () => {
+  test('every job that installs browser packages restores, seeds, collects and saves, in order', () => {
+    const problems = [];
+    let installing = 0;
+    for (const { file, src } of workflows()) {
+      for (const [id, lines] of jobsOf(src)) {
+        if (lines.some((l) => /playwright install --with-deps/.test(l))) installing += 1;
+        if (APT_CACHE_EXEMPT.has(`${file} ${id}`)) continue;
+        for (const p of aptCacheProblems(lines)) problems.push(`${file} ${id}: ${p}`);
+      }
+    }
+    // Guards the extractor: four reader-tests jobs and two in rules-and-hygiene install today.
+    assert.ok(installing >= 6, `found only ${installing} jobs installing browser packages — the job splitter has stopped working`);
+    assert.deepEqual(problems, [], problems.join('\n'));
+  });
+
+  test('the check sees a missing seed, a collect before the install and a wrong key (mutation)', () => {
+    const job = readFileSync(join(WORKFLOW_DIR, 'rules-and-hygiene.yml'), 'utf8');
+    const notes = jobsOf(job).get('rules-notes');
+    assert.deepEqual(aptCacheProblems(notes), []);
+    const noSeed = notes.filter((l) => !/apt-debs\.sh seed/.test(l));
+    assert.match(aptCacheProblems(noSeed).join('\n'), /not pointed at the cache/);
+    const ci = notes.findIndex((l) => /apt-debs\.sh collect/.test(l));
+    const inst = notes.findIndex((l) => /playwright install --with-deps/.test(l));
+    const early = [...notes]; const [c] = early.splice(ci, 1); early.splice(inst, 0, c);
+    assert.match(aptCacheProblems(early).join('\n'), /not collected after the last install/);
+    const wrongKey = notes.map((l) => l.replace('-chromium-webkit-"', '-chromium-"'));
+    assert.match(aptCacheProblems(wrongKey).join('\n'), /keyed "chromium" but installs "chromium-webkit"/);
+  });
+});

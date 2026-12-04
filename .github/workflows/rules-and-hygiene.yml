@@ -125,6 +125,7 @@ on:
       # R9.2 (c): the whole directory, not just this file. test:ci below asserts over EVERY
       # workflow, so an edit to reader-tests.yml has to be able to make this job run.
       - '.github/workflows/**'
+      - 'scripts/ci/apt-debs.sh'
   pull_request:
     paths: *watched
   workflow_dispatch:
@@ -252,7 +253,7 @@ jobs:
         run: node scripts/ci/edge-ledger-throwaway.mjs
       # The browsers are kept between runs, as in reader-tests.yml: ~/.cache/ms-playwright keyed
       # on the exact Playwright version. The install step below still runs, for the OS packages
-      # (never cached), and skips any browser already present in the restored cache.
+      # (cached since CI-1.1, below), and skips any browser already present in the restored cache.
       - name: Playwright version (the browser cache's key)
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -261,8 +262,33 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1.1 — the OS packages are cached too, as reader-tests' have been since CI-1. apt keeps
+      # its .debs in ~/apt-debs and still checks each one against the image's index, so the
+      # packages installed are the ones a download would fetch. The key is shared with the
+      # reader-tests jobs that install the same set. See scripts/ci/apt-debs.sh and
+      # docs/CI-1-READER-TESTS-APT.md.
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
       - name: Chromium (and its OS packages)
         run: npx playwright install --with-deps chromium
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
 
       # R12.4 — THE SERIES ADMIN, DRIVEN IN A BROWSER AGAINST THE SAME EMULATORS.
       #
@@ -376,7 +402,7 @@ jobs:
         run: node scripts/ci/edge-ledger-throwaway.mjs
       # The browsers are kept between runs, as in reader-tests.yml: ~/.cache/ms-playwright keyed
       # on the exact Playwright version. The install step below still runs, for the OS packages
-      # (never cached), and skips any browser already present in the restored cache.
+      # (cached since CI-1.1, below), and skips any browser already present in the restored cache.
       - name: Playwright version (the browser cache's key)
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -385,8 +411,33 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1.1 — the OS packages are cached too, as reader-tests' have been since CI-1. apt keeps
+      # its .debs in ~/apt-debs and still checks each one against the image's index, so the
+      # packages installed are the ones a download would fetch. The key is shared with the
+      # reader-tests jobs that install the same set. See scripts/ci/apt-debs.sh and
+      # docs/CI-1-READER-TESTS-APT.md.
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
       - name: Chromium and WebKit (and their OS packages), in one install
         run: npx playwright install --with-deps chromium webkit
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
 
       # W46 — READERS' NOTES in a browser, against the same emulators, with the endpoint stubbed:
       # the door and the room in every state (a sealed room fetches no gated path), the composer,
