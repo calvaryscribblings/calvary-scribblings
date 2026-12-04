@@ -1,3 +1,33 @@
+# DEPS-1 (part 1): no apt cache name is the start of another (4 Dec 2026)
+
+CI-1.1's run found that `actions/cache` restores by prefix. `apt-debs-<ImageOS>-chromium-` is
+also the start of `apt-debs-<ImageOS>-chromium-webkit-…`, so the Chromium-only jobs restored the
+152 MB WebKit set: 196 packages, 177 pruned at once. Each then failed a harmless save.
+
+**The change.**
+- Every set name now ends in a dot: `apt-debs-<ImageOS>-chromium.` and `…-chromium-webkit.`. No
+  dot can begin another set's name, so neither can be the start of the other. That covers all
+  six jobs: four in reader-tests, two in rules-and-hygiene.
+- A second restore key falls back to the old `…-chromium-webkit-` name, which holds every
+  package both sets need. It is there for one run only, so the first run after the rename
+  restores rather than downloads. The job's own name is always tried first, so once a cache
+  exists under the new names the fallback is never reached. It can go in any later change to
+  these steps.
+
+**The test.** `tests/ci/workflows.test.mjs` now does two more things:
+- It collects every apt cache name across the workflows and fails if one is the start of
+  another. A built-in mutation feeds it CI-1.1's two names and expects one overlap.
+- It checks that each job's first restore key is its own name.
+
+Mutation on the real file: dropping the dot from `rules-browsers` (`…-chromium`) fails the new
+test with "apt-debs-${ImageOS:-linux}-chromium is the start of
+apt-debs-${ImageOS:-linux}-chromium-webkit.". The job check fails too, because it no longer
+finds the key step.
+
+**Checks, Node 22.22.3.** `test:ci`: 1951 of 1951 passed. `lint:ratchet` held at the baseline.
+
+---
+
 # CI-1.1: the same apt cache for rules-and-hygiene (4 Dec 2026)
 
 CI-1 cached apt's downloads for the four reader-tests jobs. `rules-and-hygiene.yml` installed the

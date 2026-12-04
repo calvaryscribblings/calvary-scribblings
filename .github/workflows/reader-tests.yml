@@ -253,13 +253,21 @@ jobs:
       # packages installed are the ones a download would fetch. See scripts/ci/apt-debs.sh.
       - name: The apt packages' cache key
         id: aptkey
-        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "prefix=apt-debs-${ImageOS:-linux}-chromium." >> "$GITHUB_OUTPUT"
+          echo "legacy=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
       - name: Restore the apt packages
         uses: actions/cache/restore@v5
         with:
           path: ~/apt-debs
           key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
-          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+          # DEPS-1: the first line is this set's own name. The second is the pre-DEPS-1 name of the
+          # chromium-webkit set (a superset of both sets), so the first run after the rename restores
+          # rather than downloads. Once a cache exists under the new names it is never reached;
+          # remove it in any later change to these steps.
+          restore-keys: |
+            ${{ steps.aptkey.outputs.prefix }}
+            ${{ steps.aptkey.outputs.legacy }}
       - name: Point apt at the cached packages
         run: bash scripts/ci/apt-debs.sh seed
 
@@ -384,13 +392,21 @@ jobs:
       # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
       - name: The apt packages' cache key
         id: aptkey
-        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "prefix=apt-debs-${ImageOS:-linux}-chromium-webkit." >> "$GITHUB_OUTPUT"
+          echo "legacy=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
       - name: Restore the apt packages
         uses: actions/cache/restore@v5
         with:
           path: ~/apt-debs
           key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
-          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+          # DEPS-1: the first line is this set's own name. The second is the pre-DEPS-1 name of the
+          # chromium-webkit set (a superset of both sets), so the first run after the rename restores
+          # rather than downloads. Once a cache exists under the new names it is never reached;
+          # remove it in any later change to these steps.
+          restore-keys: |
+            ${{ steps.aptkey.outputs.prefix }}
+            ${{ steps.aptkey.outputs.legacy }}
       - name: Point apt at the cached packages
         run: bash scripts/ci/apt-debs.sh seed
 
@@ -480,13 +496,21 @@ jobs:
       # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
       - name: The apt packages' cache key
         id: aptkey
-        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "prefix=apt-debs-${ImageOS:-linux}-chromium." >> "$GITHUB_OUTPUT"
+          echo "legacy=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
       - name: Restore the apt packages
         uses: actions/cache/restore@v5
         with:
           path: ~/apt-debs
           key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
-          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+          # DEPS-1: the first line is this set's own name. The second is the pre-DEPS-1 name of the
+          # chromium-webkit set (a superset of both sets), so the first run after the rename restores
+          # rather than downloads. Once a cache exists under the new names it is never reached;
+          # remove it in any later change to these steps.
+          restore-keys: |
+            ${{ steps.aptkey.outputs.prefix }}
+            ${{ steps.aptkey.outputs.legacy }}
       - name: Point apt at the cached packages
         run: bash scripts/ci/apt-debs.sh seed
 
@@ -759,13 +783,21 @@ jobs:
       # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
       - name: The apt packages' cache key
         id: aptkey
-        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "prefix=apt-debs-${ImageOS:-linux}-chromium." >> "$GITHUB_OUTPUT"
+          echo "legacy=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
       - name: Restore the apt packages
         uses: actions/cache/restore@v5
         with:
           path: ~/apt-debs
           key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
-          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+          # DEPS-1: the first line is this set's own name. The second is the pre-DEPS-1 name of the
+          # chromium-webkit set (a superset of both sets), so the first run after the rename restores
+          # rather than downloads. Once a cache exists under the new names it is never reached;
+          # remove it in any later change to these steps.
+          restore-keys: |
+            ${{ steps.aptkey.outputs.prefix }}
+            ${{ steps.aptkey.outputs.legacy }}
       - name: Point apt at the cached packages
         run: bash scripts/ci/apt-debs.sh seed
 

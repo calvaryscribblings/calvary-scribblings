@@ -180,7 +180,7 @@ function aptCacheProblems(jobLines) {
   const first = installs[0].i;
   const last = installs[installs.length - 1].i;
   const browsers = [...new Set(installs.flatMap(({ m }) => m[1].trim().split(/\s+/)))].sort().join('-');
-  const key = at(/run: echo "prefix=apt-debs-\$\{ImageOS:-linux\}-([\w-]+)-" >> "\$GITHUB_OUTPUT"/);
+  const key = at(/echo "prefix=apt-debs-\$\{ImageOS:-linux\}-([\w-]+)\." >> "\$GITHUB_OUTPUT"/);
   const restore = at(/uses: actions\/cache\/restore@v\d+/);
   const seed = at(/run: bash scripts\/ci\/apt-debs\.sh seed\s*$/);
   const collect = at(/run: bash scripts\/ci\/apt-debs\.sh collect\s*$/);
@@ -188,11 +188,17 @@ function aptCacheProblems(jobLines) {
   const problems = [];
   if (key < 0) problems.push('no apt cache key step');
   else {
-    const set = /apt-debs-\$\{ImageOS:-linux\}-([\w-]+)-"/.exec(jobLines[key])[1];
+    const set = /prefix=apt-debs-\$\{ImageOS:-linux\}-([\w-]+)\."/.exec(jobLines[key])[1];
     if (set !== browsers) problems.push(`keyed "${set}" but installs "${browsers}"`);
   }
   if (restore < 0 || restore > first) problems.push('the apt cache is not restored before the install');
   else if (!jobLines.slice(restore, restore + 4).some((l) => /path: ~\/apt-debs\s*$/.test(l))) problems.push('the restore is not of ~/apt-debs');
+  else {
+    // DEPS-1: the job's own name is tried first, before any fallback.
+    const rk = jobLines.slice(restore).findIndex((l) => /restore-keys:/.test(l));
+    const firstKey = rk < 0 ? '' : (jobLines[restore + rk].replace(/^.*restore-keys:\s*\|?\s*/, '') || jobLines[restore + rk + 1] || '').trim();
+    if (firstKey !== '${{ steps.aptkey.outputs.prefix }}') problems.push("the first restore key is not the job's own prefix");
+  }
   if (seed < 0 || seed < restore || seed > first) problems.push('apt is not pointed at the cache between the restore and the install');
   if (collect < 0 || collect < last) problems.push('the packages are not collected after the last install');
   if (save < 0 || save < collect) problems.push('the apt cache is not saved after the collect');
@@ -208,6 +214,37 @@ const APT_CACHE_EXEMPT = new Map([
   // not on any push's path, and CI-1.1 changed only the two workflows that run on every push.
   ['.github/workflows/w33-proof.yml proof', 'workflow_dispatch only; not in CI-1.1\'s scope'],
 ]);
+
+/** Every apt cache set name, as `prefix=apt-debs-${ImageOS}-<set>.` spells it, across the given sources. */
+function aptPrefixes(srcs) {
+  const out = new Set();
+  for (const src of srcs) {
+    for (const m of src.matchAll(/echo "prefix=(apt-debs-\$\{ImageOS:-linux\}-[^"]*)" >> "\$GITHUB_OUTPUT"/g)) out.add(m[1]);
+  }
+  return [...out].sort();
+}
+
+/** Pairs where one cache name is the start of another. actions/cache restores by PREFIX, so `…-chromium-`
+ *  matched `…-chromium-webkit-…` and the Chromium jobs restored the 152 MB WebKit set (CI-1.1). */
+function prefixOverlaps(prefixes) {
+  const out = [];
+  for (const a of prefixes) for (const b of prefixes) if (a !== b && b.startsWith(a)) out.push(`${a} is the start of ${b}`);
+  return out;
+}
+
+describe('DEPS-1 · no apt cache name is the start of another', () => {
+  test('the set names, across every workflow, do not overlap', () => {
+    const prefixes = aptPrefixes(workflows().map(({ src }) => src));
+    assert.ok(prefixes.length >= 2, `found only ${prefixes.length} apt cache names: the extractor has stopped working`);
+    assert.deepEqual(prefixOverlaps(prefixes), []);
+  });
+
+  test('the check sees CI-1.1\'s overlap (mutation)', () => {
+    const old = aptPrefixes(['echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"',
+      'echo "prefix=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"']);
+    assert.equal(prefixOverlaps(old).length, 1);
+  });
+});
 
 describe('CI-1 · every apt install goes through the cache', () => {
   test('every job that installs browser packages restores, seeds, collects and saves, in order', () => {
@@ -235,7 +272,7 @@ describe('CI-1 · every apt install goes through the cache', () => {
     const inst = notes.findIndex((l) => /playwright install --with-deps/.test(l));
     const early = [...notes]; const [c] = early.splice(ci, 1); early.splice(inst, 0, c);
     assert.match(aptCacheProblems(early).join('\n'), /not collected after the last install/);
-    const wrongKey = notes.map((l) => l.replace('-chromium-webkit-"', '-chromium-"'));
+    const wrongKey = notes.map((l) => l.replace('-chromium-webkit."', '-chromium."'));
     assert.match(aptCacheProblems(wrongKey).join('\n'), /keyed "chromium" but installs "chromium-webkit"/);
   });
 });
