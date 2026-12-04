@@ -125,3 +125,4 @@ essays-export*.md
 .dev.vars
 scripts/*-backup.json
 scripts/*-report.json
+/.out-as-found-*/

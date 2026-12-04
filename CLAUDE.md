@@ -228,8 +228,8 @@ anywhere public, and is readable the moment it goes live.**
   there, readable by anyone over REST. Closing that is a rules change with app consumers (T3). It
   is not a build change.
 
-Guards: `tests/build/unreleased-pages.test.mjs` (over the built export, after the build in
-reader-tests) and `tests/unreleased/live-fallback.test.mjs` (two emulator builds, the real
+Guards: `tests/build/unreleased-pages.test.mjs` (a real build from invented records in the
+emulator since UNREL-1; it never reads production) and `tests/unreleased/live-fallback.test.mjs` (two emulator builds, the real
 `/api/story`).
 
 ## 🚨 NO TEST MAY PIN TO LIVE DATA THAT EDITORS CHANGE

@@ -1,3 +1,71 @@
+# UNREL-1: the unreleased-pages test, off production (4 Dec 2026)
+
+**What went red, and why: an outage, not a leak.**
+- **Where:** reader-tests run 47270804533 (DEPS-1's `bbf1b8ea`), in the job "Book Store harnesses
+  (first half), membership, search, unreleased pages", at the step "Unreleased stories are absent
+  from the export".
+- **What failed:** `tests/build/unreleased-pages.test.mjs:63` read the live `cms_stories.json`
+  over REST and the read itself failed (`TypeError: fetch failed`, with no HTTP status).
+- **Why it's not a leak:** it failed before the test checked anything. The log shows no subtest
+  run and no counts. Nothing in the run says anything of an unreleased story reached the
+  export, and the same step passed on the two runs before it, against the same code. Its check
+  never ran on that build.
+
+**The change.**
+- **Fixture build.** The test now builds the real export from invented records
+  (`tests/build/unreleased-export.fixture.mjs`). There is one record of each unreleased class
+  (scheduled, held, hidden, draft) and two live stories, one of whose prose links an editor's
+  absolute URL to the draft. It seeds them into the RTDB emulator and runs `next build` against
+  it, as `test:unreleased` does. `out/` as found is set aside first and put back after. The
+  same checks then run over that export: no page, no built link, and no `<title>`, `og:title`
+  or `twitter:title`.
+- **Guards against a vacuous pass.** Every class must be present. The live stories' pages and
+  titles must be found by the same patterns. Every story page in the build must be a fixture
+  story, so a build that read production would fail the test.
+- **Permanent mutations.** The check is now a function (`leakFindings`), and it is fed a planted
+  `<title>`, a planted page, a built card link, and a book that shares a slug. It must catch the
+  first three and spare the book's `/reader/` page.
+- **Red first.** An invented unreleased title planted into a built page's `<title>` failed
+  "no <title>, og:title or twitter:title" with `scheduled → stories: 1`. Without it: 5 of 5
+  pass, checking 4 unreleased fixture records (1 per class) over 401 files, with 2 story pages
+  in the build, both from the fixture.
+- **CI.** The step now runs under the emulator (`npm run test:unreleased:export`), moved to just
+  before `test:unreleased`, after every step that reads `out/`.
+- **What it no longer checks.** It proves the build's rule for every class, every run. It no
+  longer checks the particular records live at that moment, which no test may read.
+
+**Other tests that read production** (in both workflows; none fixed in this round):
+- **reader-tests, browser suites over an export built from production.** The pages' own
+  database reads go through, and most suites pick a live subject:
+  - App harness, and Print and copy's `app-*` projects: the subject comes from live
+    `cms_stories_index` and `bookstore_titles`.
+  - Gateway doors.
+  - Story responses and public pages: live `comments`, and every page's reads, through the W17
+    firewall.
+  - Designed states: Retry, content stays, the 404 and offline; also a hardcoded live series
+    page.
+  - The Book Store harnesses: gate, currency, territory, placement, bound-book, masthead, flip,
+    arrival, cover arrival, rhythm, shelf arrival, alignment, pair and payload. They read the
+    live catalogue and cover bytes.
+  - Quiz marker: live `cms_stories`, plus the library and search pages.
+  - Search index: live `/search` reads.
+- **`/u prerender stays removed`** (reader-tests): two `npm run build` runs against live data.
+- **rules-and-hygiene:**
+  - The Square loads: live `square_posts` and the room's own reads.
+  - Setup reads that borrow a published id before using the emulator: Series Free to read
+    (`series_instalments`) and Readers' Notes (`series`, `series_instalments`).
+  - `test:ci` → `tests/ci/search-index.test.mjs`: live `cms_stories_index`, one story record,
+    `user_search` and `cms_voices`, and it also pins values editors control. Build liveness §6:
+    a real `next build` against live data.
+  - `rules:check` (drift) is a script, not a test: it reads the live rules by design.
+
+**This round's own checks, and the rule.** Step 4's `test:ci` includes `search-index.test.mjs`,
+so the first local run in this round read production: public-read GETs and one refused
+`users.json`, nothing written. Found by the survey above, after the fact. Re-run without that one
+file: 1929 of 1929 passed (102 of 103 files). `lint:ratchet` held at the baseline. Node 22.22.3.
+
+---
+
 # DEPS-1 (part 1): no apt cache name is the start of another (4 Dec 2026)
 
 CI-1.1's run found that `actions/cache` restores by prefix. `apt-debs-<ImageOS>-chromium-` is

@@ -673,13 +673,6 @@ jobs:
         run: node --test tests/ci/deploy-hook-secrecy.test.mjs
         if: ${{ !cancelled() }}
 
-      # UNRELEASED-1 — a story that is not live (scheduled, held, hidden, a draft) has no page, no
-      # link and no metadata in the export. Over out/ as built above, against whatever is
-      # unreleased in cms_stories right now; it names counts only, never a slug (logs are public).
-      - name: Unreleased stories are absent from the export
-        run: npm run test:unreleased:export
-        if: ${{ !cancelled() }}
-
       # SHOP-2 §4 — every Book Store title page is its own canonical (the segment's layout gave
       # them all /bookstore). Over out/ as built above; names counts only.
       - name: Book Store title pages carry their own canonical
@@ -732,6 +725,15 @@ jobs:
       # every source check in the repo was blind to.
       - name: Search index (subjects unbroken, oldstyle counts, the Voices row as a row)
         run: npx playwright test -c tests/search/playwright.config.mjs
+        if: ${{ !cancelled() }}
+
+      # UNRELEASED-1 — a story that is not live (scheduled, held, hidden, a draft) has no page, no
+      # link and no metadata in the export. UNREL-1: over a real build from INVENTED records in the
+      # RTDB emulator, never production (it read the live cms_stories until 4 Dec, and a failed
+      # read turned bbf1b8ea red). It builds out/ (setting the one above aside and putting it
+      # back), so it runs here with the other emulator build, after every step that reads out/.
+      - name: Unreleased stories are absent from the export (emulator)
+        run: npm run test:unreleased:export
         if: ${{ !cancelled() }}
 
       # UNRELEASED-1 — and readable the moment it goes live: two real builds from the RTDB
