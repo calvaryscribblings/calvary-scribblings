@@ -171,6 +171,7 @@ on:
       # R8.0 — the sample splitter, which tests/reader/sample-epub.spec.mjs imports directly.
       - 'scripts/make-sample-epub.mjs'
       - '.github/workflows/reader-tests.yml'
+      - 'scripts/ci/apt-debs.sh'
       - 'package.json'
       - 'package-lock.json'
   pull_request:
@@ -235,7 +236,7 @@ jobs:
       # stalled. ~/.cache/ms-playwright is cached, keyed on the exact Playwright version, so a new
       # Playwright downloads its own browsers once and every run after reuses them. The two
       # `playwright install --with-deps` steps below still run: they install the OS packages
-      # (never cached) and skip any browser already present in the restored cache.
+      # (cached since CI-1, below) and skip any browser already present in the restored cache.
       - name: Playwright version (the browser cache's key)
         id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -244,11 +245,37 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1 — THE OS PACKAGES ARE KEPT BETWEEN RUNS TOO. On 4 Dec 5df11e58's run was cancelled at
+      # this job's 30-minute limit twice, each time inside an apt install: the Ubuntu mirror served
+      # 46–62 kB/s to some runners (30–128 MB/s the day before, the same runner image either side),
+      # while the browser cache above came down at full speed. apt now keeps its .debs in
+      # ~/apt-debs, cached here, and still checks every file against the image's index, so the
+      # packages installed are the ones a download would fetch. See scripts/ci/apt-debs.sh.
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
 
       # Chromium only. The reader is one engine's geometry problem and the other two
       # browsers would triple the minutes to answer a question nobody asked.
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
 
       # Both suites regenerate these anyway (the npm scripts call make-epub first); doing it
       # once up front means a malformed fixture fails HERE, with its own name on it, rather
@@ -354,6 +381,18 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-webkit-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
@@ -382,6 +421,16 @@ jobs:
       - name: Install WebKit
         run: npx playwright install --with-deps webkit
         if: ${{ !cancelled() }}
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+        if: ${{ !cancelled() }}
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
       - name: Print and copy (Chromium + WebKit)
         run: npx playwright test -c tests/reader/playwright.print-copy.config.mjs
         if: ${{ !cancelled() }}
@@ -428,9 +477,30 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
 
       - name: Build fixture EPUBs
         run: node tests/fixtures/make-epub.mjs
@@ -686,9 +756,30 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # CI-1 — the apt packages, cached (see the host job and scripts/ci/apt-debs.sh).
+      - name: The apt packages' cache key
+        id: aptkey
+        run: echo "prefix=apt-debs-${ImageOS:-linux}-chromium-" >> "$GITHUB_OUTPUT"
+      - name: Restore the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ github.run_id }}
+          restore-keys: ${{ steps.aptkey.outputs.prefix }}
+      - name: Point apt at the cached packages
+        run: bash scripts/ci/apt-debs.sh seed
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: Keep the apt packages
+        id: aptcollect
+        run: bash scripts/ci/apt-debs.sh collect
+      - name: Save the apt packages
+        uses: actions/cache/save@v5
+        if: ${{ steps.aptcollect.outputs.changed == 'true' }}
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
 
       - name: Build fixture EPUBs
         run: node tests/fixtures/make-epub.mjs

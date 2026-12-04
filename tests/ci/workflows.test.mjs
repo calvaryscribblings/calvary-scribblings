@@ -42,6 +42,10 @@ const FLOORS = new Map([
   // NOTIF-B2: the reader job's Playwright browser cache. v4 declares node20; v5 (and v6) node24,
   // read out of each tag's action.yml on 4 Nov 2026.
   ['actions/cache', { floor: 5, runtime: 'node24' }],
+  // CI-1: the apt packages' cache restores and saves in two steps. Both sub-actions declare
+  // node24 at v5 (restore/action.yml and save/action.yml, read 4 Dec 2026).
+  ['actions/cache/restore', { floor: 5, runtime: 'node24' }],
+  ['actions/cache/save', { floor: 5, runtime: 'node24' }],
 ]);
 
 function workflows() {
@@ -50,11 +54,13 @@ function workflows() {
     .map((f) => ({ file: `.github/workflows/${f}`, src: readFileSync(join(WORKFLOW_DIR, f), 'utf8') }));
 }
 
-/** Every `uses: owner/name@vN` in the workflows, with the file and major it was found at. */
+/** Every `uses: owner/name[/path]@vN` in the workflows, with the file and major it was found at.
+ *  CI-1: the path is part of the name. Without it `actions/cache/restore@v5` matched nothing
+ *  and went unchecked. */
 function allUses() {
   const out = [];
   for (const { file, src } of workflows()) {
-    for (const m of src.matchAll(/^\s*(?:-\s*)?uses:\s*([\w-]+\/[\w-]+)@v(\d+)/gm)) {
+    for (const m of src.matchAll(/^\s*(?:-\s*)?uses:\s*([\w-]+\/[\w-]+(?:\/[\w-]+)*)@v(\d+)/gm)) {
       out.push({ file, action: m[1], major: Number(m[2]) });
     }
   }
