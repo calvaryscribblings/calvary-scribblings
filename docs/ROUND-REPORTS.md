@@ -59,7 +59,18 @@ of which is committed. `npm ci` brought Next to the pinned 16.4.6, and every com
 
 ### Preview
 
-(filled in after the push; see below)
+The branch was pushed at 22:33 London on 7 Dec, under **ruling 69**: Ikenna's one-off exception to
+the 19:30–00:00 rule for this branch push only. It made a preview; `main` was not touched and the
+rule still holds for it. It was pushed with `git push -u origin claude/fifty-to-one`, so the branch
+now tracks its own remote branch instead of `origin/main`.
+
+Cloudflare built a preview, and its "Cloudflare Pages" check on `4a691b7e` was a success, so the
+edge guard passed in Preview.
+
+- **The page:** https://claude-fifty-to-one.calvary-scribblings.pages.dev/fifty-to-one (the branch alias; it follows the branch's latest commit). The commit's own URL is https://831fdbca.calvary-scribblings.pages.dev/fifty-to-one.
+- **The share image:** https://claude-fifty-to-one.calvary-scribblings.pages.dev/fifty-to-one-share.png (200, `image/png`, 1200×630).
+- **Checked:** the page answers 200 and shows the "soon" button, and the portraits load. Cloudflare sends `x-robots-tag: noindex` on the preview by itself.
+- **Link previews:** the page's `og:image` names the live address, which only works after the merge. Until then, check the image at the URL above.
 
 ### What threatens Thursday
 
