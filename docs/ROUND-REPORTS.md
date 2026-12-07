@@ -55,6 +55,9 @@ of which is committed. `npm ci` brought Next to the pinned 16.4.6, and every com
   - `gate-fonts` 6/6 (the root font link is unchanged);
   - gateway doors 16/16;
   - lint ratchet held at 218, the baseline.
+- **CI on `4a691b7e`:** both workflows green.
+  - **`reader tests`** passed all four jobs, and the new "Fifty to One page" step ran 12/12.
+  - **`rules and hygiene`** passed all five jobs, including the lint ratchet and the audit.
 - **How `out/` was made.** Locally it came from `npx next build`, which, like CI's build step, reads public story data while building. The tests themselves made no production requests.
 
 ### Preview
