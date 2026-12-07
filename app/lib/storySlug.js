@@ -12,6 +12,7 @@
 // its own slug and never comes here. No Firebase import, so node tests load it directly.
 
 import { isId } from './ids.js';
+import { isReservedStorySlug } from './reservedSlugs.js';
 
 // STORY-W1 (ruling 304) — A NEW ADDRESS DROPS ITS APOSTROPHES: "Nobody’s Winning" is
 // /stories/nobodys-winning, not /stories/nobody-s-winning. The straight ' , the curly ‘ ’ and the
@@ -30,6 +31,8 @@ const APOSTROPHES = /['\u2018\u2019\u02BC]/g;
 export function slugify(title) {
   return String(title || '').toLowerCase().replace(APOSTROPHES, '').replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
+
+// FTO-1: a reserved address (a site page's) is refused below; the list is app/lib/reservedSlugs.js.
 
 /** How many numbered addresses to try before giving up and asking for a different title. */
 export const MAX_SUFFIX = 50;
@@ -54,14 +57,21 @@ export async function firstFreeSlug(base, isTaken) {
  *   { ok: false, reason: 'empty' }              the title makes no address
  *   { ok: false, reason: 'invalid', slug }     the address is over 128 characters (LIVE-PATHS-1, app/lib/ids.js)
  *   { ok: false, reason: 'taken', slug, offer } `slug` belongs to another story; `offer` is free (or null)
+ *   { ok: false, reason: 'reserved', slug, offer } `slug` is a site page's address (app/lib/reservedSlugs.js)
  * `chosen` is an address the admin already accepted from an earlier offer; it is checked like
- * any other, so an offer that was taken in the meantime is refused too.
+ * any other, so an offer that was taken in the meantime is refused too. An offer is never a
+ * reserved address.
  */
 export async function newStorySlug({ title, chosen, isTaken }) {
   const slug = chosen || slugify(title);
   if (!slug) return { ok: false, reason: 'empty' };
   // LIVE-PATHS-1: an address the id check would refuse is refused here, with its own message.
   if (!isId('slug', slug)) return { ok: false, reason: 'invalid', slug };
+  const unavailable = async (s) => isReservedStorySlug(s) || isTaken(s);
+  if (isReservedStorySlug(slug)) {
+    return { ok: false, reason: 'reserved', slug, offer: await firstFreeSlug(slugify(title) || slug, unavailable) };
+  }
   if (!(await isTaken(slug))) return { ok: true, slug };
-  return { ok: false, reason: 'taken', slug, offer: await firstFreeSlug(slugify(title) || slug, isTaken) };
+  return { ok: false, reason: 'taken', slug, offer: await firstFreeSlug(slugify(title) || slug, unavailable) };
 }
+

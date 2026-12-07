@@ -1,0 +1,80 @@
+{
+  "judges": {
+    "ezioma-kalu": {
+      "width": 348,
+      "height": 420,
+      "widths": [
+        161,
+        196,
+        322,
+        348
+      ]
+    },
+    "ever-obi": {
+      "width": 348,
+      "height": 420,
+      "widths": [
+        161,
+        196,
+        322,
+        348
+      ]
+    },
+    "rosemary-okafor": {
+      "width": 348,
+      "height": 420,
+      "widths": [
+        161,
+        196,
+        322,
+        348
+      ]
+    },
+    "ikenna-okeh": {
+      "width": 348,
+      "height": 420,
+      "widths": [
+        161,
+        196,
+        322,
+        348
+      ]
+    },
+    "ikenna-okpara": {
+      "width": 348,
+      "height": 420,
+      "widths": [
+        161,
+        196,
+        322,
+        348
+      ]
+    }
+  },
+  "logos": {
+    "calvary-scribblings-logo": {
+      "width": 465,
+      "height": 509,
+      "widths": [
+        48,
+        95,
+        110,
+        143,
+        219,
+        329
+      ]
+    },
+    "linea-house-publishing-logo": {
+      "width": 1087,
+      "height": 472,
+      "widths": [
+        120,
+        212,
+        240,
+        359,
+        424,
+        636
+      ]
+    }
+  }
+}

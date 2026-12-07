@@ -161,6 +161,12 @@ on:
       - 'app/inspiring/page.js'
       - 'app/book-reader/page.js'
       - 'tests/**'
+      # FTO-1 — the Fifty to One page, its clock and its images (tests/fifty-to-one/).
+      - 'app/fifty-to-one/**'
+      - 'app/lib/fiftyToOne.js'
+      - 'app/lib/fiftyToOneImages.json'
+      - 'public/fifty-to-one-assets/**'
+      - 'public/fifty-to-one-share.png'
       # UNRELEASED-1 — what the export builds for a story, and the 404 that reads a fresh one.
       - 'app/lib/storyAccess.js'
       - 'app/not-found.js'
@@ -430,6 +436,13 @@ jobs:
       # at 820, 1180 and 1280, with and without the Square line; plus the W31/W32 door behaviour.
       - name: Gateway doors
         run: npx playwright test -c tests/gateway/playwright.config.mjs
+        if: ${{ !cancelled() }}
+
+      # FTO-1 — /fifty-to-one at 390 and 1440 px: sections in order, no sideways scroll, the five
+      # judges, the hero button by the clock. Every request but the harness and Google Fonts is
+      # refused in the browser, so nothing reaches production.
+      - name: Fifty to One page
+        run: npx playwright test -c tests/fifty-to-one/playwright.config.mjs
         if: ${{ !cancelled() }}
 
       # W24 (ruling 93) — the reader frame and the reader page print one line and credit a copy,

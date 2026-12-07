@@ -877,6 +877,10 @@ export default function AdminPage() {
             setMsg('✗ Not saved — this title makes a web address longer than 128 characters. Shorten the title and save again.');
           } else if (verdict.reason === 'empty') {
             setMsg('✗ Not saved — this title makes no web address (it needs at least one letter a–z or digit). Add one to the title and save again.');
+          } else if (verdict.reason === 'reserved') {
+            setForm(f => ({ ...f, slugOffer: verdict.offer }));
+            setMsg(`✗ Not saved — /${verdict.slug} is one of the site’s own pages, so a story cannot use that address. `
+              + (verdict.offer ? `Change the title, or use the free address /stories/${verdict.offer} below.` : 'Change the title and save again.'));
           } else {
             const owner = (await get(ref(db, `cms_stories/${verdict.slug}/title`))).val();
             setForm(f => ({ ...f, slugOffer: verdict.offer }));

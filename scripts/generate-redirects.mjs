@@ -13,6 +13,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRead, fetchJsonWithDeadline } from '../app/lib/build-read.mjs';
 import { assertServable, isDynamic, LIMITS } from './redirects-limits.mjs';
+import { rootRedirectSlugs } from '../app/lib/reservedSlugs.js';
 
 // REST API (not the Firebase JS SDK) — the SDK keeps a persistent WebSocket
 // open which prevents Node from exiting after the read, hanging the build.
@@ -172,7 +173,9 @@ async function main() {
   // public/ as well as in out/.
   const cmsSlugs = await loadCmsSlugs();
 
-  const slugs = [...cmsSlugs].sort();
+  // FTO-1: a reserved address (a site page's, e.g. /fifty-to-one) never gets a story redirect,
+  // whatever wrote the record: a redirect would beat the page (app/lib/reservedSlugs.js).
+  const slugs = rootRedirectSlugs([...cmsSlugs]).sort();
 
   // ── ORDERING IS LOAD-BEARING, NOT COSMETIC ────────────────────────────────────────────────
   //

@@ -24,6 +24,8 @@ export default async function sitemap() {
     // URL is printed in a bio must never stop existing, so there is no state in which this
     // entry becomes a soft-404 — which is exactly the drift the /series note guards against.
     '/app',
+    // FTO-1 — the Fifty to One competition page, public in every state of its clock.
+    '/fifty-to-one',
   ].map(route => ({
     url: `${BASE_URL}${route}`,
     lastModified: new Date(),

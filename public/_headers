@@ -46,6 +46,11 @@
 /gateway-wall/*
   Cache-Control: public, max-age=3600, must-revalidate
 
+# FTO-1 — the Fifty to One page's portraits and logos. Width-named but NOT content-hashed: the
+# 522-wide portraits are due to replace today's files under the same names, so the same hour.
+/fifty-to-one-assets/*
+  Cache-Control: public, max-age=3600, must-revalidate
+
 # THE SERVICE WORKER. This is the single most safety-critical caching decision on the site,
 # so it is declared rather than inherited.
 #

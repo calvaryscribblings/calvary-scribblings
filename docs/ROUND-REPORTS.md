@@ -4,6 +4,72 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-1 — the Fifty to One page (7–8 Dec 2026)
+
+Branch `claude/fifty-to-one`, on `origin/main` (no rebase was needed; main had not moved). Built
+from Ikenna's approved mock (`fifty-to-one-mock.html`) and `fifty-to-one-page-assets.zip`, neither
+of which is committed. `npm ci` brought Next to the pinned 16.4.6, and every command ran under Node
+22.22.3. Not merged to `main`; that waits for Ikenna's look.
+
+### What was built
+
+| piece | where |
+|---|---|
+| The page | `app/fifty-to-one/page.js`, a server component with its own metadata, modelled on `app/links/page.js`. It imports `Navbar` and `Footer` as `app/about` does. The nine sections run in the mock's order (hero, prize, who, judges, judging, dates, enter, privacy, questions), each with an `id` and a `data-section`. The copy is the mock's: British spelling, curly apostrophes, "and" never "+", and the full stop on the entry-form sentence. "Read the full rules" is left out (ruling 68); "Privacy note" stays. |
+| Type | The root layout already loads Cinzel 600/700 and Cormorant Garamond 500/600/700 in roman and italic, so the page adds **only Archivo Black**. It loads on this page alone, subset to the wordmark's letters (`text=FIFTY TO ONE`), and never in the root layout. |
+| Images | `scripts/fifty-to-one/make-images.mjs` writes width-named WebP files to `public/fifty-to-one-assets/` (32 files, 468 KB) and their widths to `app/lib/fiftyToOneImages.json`; the srcsets are built from that manifest.<br>• **Judges:** 161, 196, 322 and 348 px. The sources are 348 wide and nothing is upscaled.<br>• **Logos:** 1×, 2× and 3× of the mock's heights (52, plus 120 or 92).<br>Every `<img>` has the lint-ratchet disable comment. Judges and the hero logos have alt text by name; the prize-card logos are decorative (`alt=""`). The folder gets a one-hour `Cache-Control` rule in `_headers`, as the gateway wall has. **A drop-in:** unzip the 522-wide originals, rerun the script and commit; the srcsets grow to 483 and 522 with no code change. |
+| The hero button | `heroState({ now, count, control })` in `app/lib/fiftyToOne.js`, with the window `londonWallToUtcMs('2027-01-05T00:00')` to `('2027-01-12T00:00')` (ruling 66). Precedence: the switch, then the count, then the clock. `HeroButton.js` ticks on each minute boundary and whenever the tab returns to view. Its prerendered state is the build's, so hydration matches the HTML. The four states use the wording and styles of the mock's part 2: the outlined lavender pill, the solid purple pill, and the muted pill (no link) for closed and full. |
+| Share image (ruling 67) | `public/fifty-to-one-share.png`, 1200×630, made once by `scripts/fifty-to-one/share-image.mjs` (Chromium, from the committed logos). It shows both logos, A DEBUT NOVEL COMPETITION, the wordmark, the submission dates and the laurels on cream. It is wired into `openGraph` and `twitter` (`summary_large_image`), with the hero line as the description. |
+| Address guard | `app/lib/reservedSlugs.js` reserves `fifty-to-one`, and both places where a story's slug becomes an address honour it:<br>• **The CMS:** `newStorySlug` refuses the reserved slug for a new story and offers `fifty-to-one-2`; `/admin` says why.<br>• **The redirects:** `scripts/generate-redirects.mjs` never emits `/fifty-to-one → /stories/…`, whatever wrote the record.<br>The list sits in its own module because only the CMS may import the slug rule (`story-w1-live-addresses`). |
+| Sitemap | `/fifty-to-one` is added to the static routes. |
+
+### How the site's Navbar and Footer sit on the cream page
+
+- **The Navbar** is the site's fixed, dark, 68 px bar. At the top of a page it is a black-to-transparent gradient, which over cream would read as a smudge. So the page reserves its 68 px with a band of the Navbar's own ink (`#0a0a0a`). At rest it reads as one solid dark bar where the mock has its header band, and once the reader scrolls the Navbar turns solid over the cream. The laurels start just under it, as in the mock.
+- **The Footer** is the site's own (`#111`). The mock's arch row runs straight down into it, so the purple arches end on near-black, where the mock's grey band was `#1F1430`. That is the one visible difference from the mock, and it is the site's footer, as briefed.
+- **The cookie banner** appears for a first-time visitor here, as on every page.
+
+### Tests
+
+- **`tests/ci/fifty-to-one-hero-state.test.mjs`** (10 tests, in `test:ci`) covers every boundary and the minute either side of it, in London time:
+  - 23:59 on 4 Jan is soon, and 00:00 on 5 Jan is open;
+  - 23:59:59.999 on 11 Jan is open, and 00:00 on 12 Jan is closed;
+  - 49 and 50 entries;
+  - the switch opening and closing over the count and the clock;
+  - the four labels and links.
+- **`tests/ci/fifty-to-one-slug.test.mjs`** (8 tests, in `test:ci`) covers the refusal, the offer, a hand-chosen reserved slug, the redirect filter, and the wiring in the generator and the CMS.
+- **`tests/fifty-to-one/page.spec.mjs`** (6 tests × 390 px and 1440 px = 12) runs over the static export. It checks:
+  - the sections in order, and the site's nav and footer present;
+  - **no horizontal scroll**, and nothing inside `main` wider than the viewport;
+  - the five judges in order, their alt text, portraits loaded and srcsets capped;
+  - the button's wording by Playwright's clock at each boundary;
+  - the button turning at midnight without a reload;
+  - the copy rules, the Open Graph and Twitter tags, no rules link, and Archivo Black on this page only.
+  - **No request to production:** every request but the harness and Google Fonts is aborted in the browser, and the test fails if any other request completes.
+  - It is a new step in `reader-tests` (job `export`, after the gateway doors), with path filters for the page, its clock and its images.
+- **A mutation proves the overflow check can fail.** I removed the hero's `overflow-x: clip` and rebuilt: the laurels went past the edge and the test failed at both widths. Restored afterwards.
+- **Results, local, Node 22:**
+  - `test:ci` 1969/1969;
+  - the page suite 12/12;
+  - `test:redirects` 23/23;
+  - `gate-fonts` 6/6 (the root font link is unchanged);
+  - gateway doors 16/16;
+  - lint ratchet held at 218, the baseline.
+- **How `out/` was made.** Locally it came from `npx next build`, which, like CI's build step, reads public story data while building. The tests themselves made no production requests.
+
+### Preview
+
+(filled in after the push; see below)
+
+### What threatens Thursday
+
+1. **The release window.** The merge to `main` has to land before 19:30 London. For a Thursday announcement, that means Wednesday, or Thursday morning at the latest, after Ikenna's look.
+2. **The portraits are 348 wide.** On 2× and 3× screens the desktop cards (196 px, which wants 392 or 588) and 3× phones (wants 483) are drawn from the 348 file, so they are slightly soft on high-density screens. The 522 originals fix it with one rerun of the image script.
+3. **The share image's URL is absolute, to the live site.** Until the merge, a link preview of the preview URL points at a file production doesn't have yet. To check the image itself, use the preview's own copy (below).
+4. **The production build still needs `EDGE_LEDGER_KEY`, the live ledger and Firebase** reads, as every build does. Merge early in the day.
+
+---
+
 ## FTO-0 — groundwork for the Fifty to One page (7 Dec 2026)
 
 Branch `claude/fifty-to-one`, cut from `origin/main`. Nothing visible was built, and the mock is
