@@ -1,0 +1,98 @@
+// FTO-2.2 — the Fifty to One Functions, run FOR REAL in the test process against the emulators,
+// under the demo-calvary-fto project. Nothing reaches production:
+//
+//   oauth2.googleapis.com/token          → a dummy admin token ("owner", which the emulators accept)
+//   identitytoolkit accounts:lookup      → the AUTH EMULATOR (a real emulator ID token)
+//   the database (FAKE host)             → the DATABASE EMULATOR, namespace NS
+//   api.resend.com                       → a stub that records each email and sends nothing
+//   anything else                        → refused, and counted
+//
+// The pattern is tests/square/dm-route.mjs's (W55.2).
+
+import { generateKeyPairSync } from 'node:crypto';
+
+export const PROJECT = process.env.GCLOUD_PROJECT || 'demo-calvary-fto';
+export const NS = 'demo-calvary-fto-functions';
+const FAKE = 'https://fto.emulator.test';
+const DB = `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000'}`;
+const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099'}`;
+const KEY = 'emulator-api-key';
+
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+export const ENV = Object.freeze({
+  NEXT_PUBLIC_FIREBASE_API_KEY: KEY,
+  FIREBASE_CLIENT_EMAIL: 'svc@example.iam.gserviceaccount.com',
+  FIREBASE_PRIVATE_KEY: privateKey,
+  FIREBASE_DATABASE_URL: FAKE,
+  RESEND_API_KEY: 're_test_stub',
+  FROM_EMAIL: 'noreply@example.test',
+});
+
+export const sent = [];          // every email the stub "sent"
+export const refused = [];       // every host the harness refused
+let realFetch = null;
+
+export function install() {
+  if (!PROJECT.startsWith('demo-')) throw new Error('a demo- project only');
+  if (realFetch) return;
+  realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const { signal, ...rest } = init;
+    if (url.startsWith('https://oauth2.googleapis.com/token')) {
+      return new Response(JSON.stringify({ access_token: 'owner', expires_in: 3600 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('https://identitytoolkit.googleapis.com/')) return realFetch(`${AUTH}/${url.slice('https://'.length)}`, rest);
+    if (url.startsWith(FAKE)) {
+      const u = new URL(url);
+      return realFetch(`${DB}${u.pathname}?ns=${NS}${u.search ? `&${u.search.slice(1)}` : ''}`, { ...rest, headers: { ...(init.headers || {}), Authorization: 'Bearer owner' } });
+    }
+    if (url.startsWith('https://api.resend.com/')) {
+      sent.push(JSON.parse(init.body || '{}'));
+      return new Response(JSON.stringify({ id: `stub-${sent.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) return realFetch(input, init);
+    refused.push(new URL(url).host);
+    throw new Error(`fto harness: refused an outbound call to ${new URL(url).host}`);
+  };
+}
+
+// ── the database emulator, as admin ─────────────────────────────────────────────────────────
+const owner = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+export async function put(path, value) {
+  const r = await realFetch(`${DB}/${path}.json?ns=${NS}`, { method: 'PUT', headers: owner, body: JSON.stringify(value) });
+  if (!r.ok) throw new Error(`emulator put ${r.status}`);
+}
+export async function get(path) {
+  const r = await realFetch(`${DB}/${path}.json?ns=${NS}`, { headers: owner });
+  return r.json();
+}
+export const wipe = () => put('', null);
+
+// ── accounts in the Auth emulator ───────────────────────────────────────────────────────────
+const idt = (p) => `${AUTH}/identitytoolkit.googleapis.com/v1/${p}`;
+async function post(url, body, asOwner = false) {
+  const r = await realFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(asOwner ? { Authorization: 'Bearer owner' } : {}) }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(`auth emulator ${r.status}`);
+  return r.json();
+}
+let n = 0;
+/** An ID token for a new emulator account; `uid` fixes the account's uid (e.g. a founder's). */
+export async function tokenFor({ uid, verified = true } = {}) {
+  const email = `fto${++n}@example.test`;
+  const password = 'emulator-only-password';
+  if (uid) await post(idt(`projects/${PROJECT}/accounts`), { localId: uid, email, password }, true);
+  else await post(idt(`accounts:signUp?key=${KEY}`), { email, password });
+  const { localId, idToken } = await post(idt(`accounts:signInWithPassword?key=${KEY}`), { email, password, returnSecureToken: true });
+  if (verified) await post(idt(`projects/${PROJECT}/accounts:update`), { localId, emailVerified: true }, true);
+  return { uid: localId, idToken };
+}
+export async function clearAccounts() {
+  await realFetch(`${AUTH}/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
+}
+
+export const request = (path, { method = 'GET', token, body } = {}) => new Request(`https://calvaryscribblings.test${path}`, {
+  method,
+  headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});

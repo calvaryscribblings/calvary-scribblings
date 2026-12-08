@@ -127,6 +127,43 @@ test('the hero button follows the clock', async ({ page }) => {
   expect(await btn.evaluate((el) => el.tagName)).toBe('P');
 });
 
+// FTO-2.2: /api/fifty-to-one/status adds the switch and "full" to the clock (never a count, F9).
+// The export has no Functions, so the answer is played in the browser; without one the status
+// call 404s and the button follows the clock alone, as every test above shows.
+async function withStatus(page, answer) {
+  await page.route('**/api/fifty-to-one/status', (route) => (answer === 503
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
+    : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body: JSON.stringify(answer) })));
+}
+
+test('the switch and the cap, from the status', async ({ page }) => {
+  const btn = page.locator('.fto-hero [data-state]');
+  await withStatus(page, { control: 'closed', full: false });
+  await open(page, OPEN_AT);
+  await expect(btn).toHaveText('Entries are closed');
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
+  await withStatus(page, { control: 'auto', full: true });
+  await open(page, OPEN_AT);
+  await expect(btn).toHaveText('All 50 places are taken');
+  expect(await btn.evaluate((el) => el.tagName)).toBe('P');
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
+  await withStatus(page, { control: 'open', full: false });
+  await open(page, ANNOUNCEMENT);
+  await expect(btn).toHaveText('Enter your novel');
+});
+
+test('when the status cannot be read, the clock alone decides', async ({ page }) => {
+  await withStatus(page, 503);
+  await open(page, OPEN_AT);
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Enter your novel');
+  await open(page, ANNOUNCEMENT);
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries open Tuesday 5 January');
+});
+
 test('the button turns at midnight without a reload', async ({ page }) => {
   await page.clock.install({ time: new Date(OPEN_AT.getTime() - 30_000) });
   await page.goto('/fifty-to-one');

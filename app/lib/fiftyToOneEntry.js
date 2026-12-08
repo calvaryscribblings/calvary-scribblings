@@ -152,13 +152,23 @@ const ascii = (b, from, to) => { let s = ''; for (let i = from; i < to; i++) s +
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
 const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 
-/** Inflate with a ceiling: { out } with the bytes, or { error: 'too_large' | 'bad' }. */
+/**
+ * Inflate with a ceiling: { out } with the bytes, or { error: 'too_large' | 'bad' }. Bytes after
+ * the end of the compressed data (common in PDFs, and ignored by every reader) end the stream
+ * rather than spoil it: what was decoded before them is returned, as a reader would see it.
+ */
 async function inflate(bytes, format, max) {
+  const parts = [];
+  let total = 0;
+  const joined = () => {
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  };
   try {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
     const reader = stream.getReader();
-    const parts = [];
-    let total = 0;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -166,12 +176,9 @@ async function inflate(bytes, format, max) {
       if (total > max) { await reader.cancel(); return { error: 'too_large' }; }
       parts.push(value);
     }
-    const out = new Uint8Array(total);
-    let o = 0;
-    for (const p of parts) { out.set(p, o); o += p.length; }
-    return { out };
+    return { out: joined() };
   } catch {
-    return { error: 'bad' };
+    return total > 0 ? { out: joined() } : { error: 'bad' };
   }
 }
 
@@ -223,19 +230,86 @@ async function zipRead(b, entry, max) {
   return null;
 }
 
-// Parts that carry code, or other documents, inside a .docx: macros, ActiveX controls, embedded
-// objects and attached templates. A manuscript needs none of them.
-const DOCX_REFUSED = [
-  /(^|\/)vbaProject\.bin$/i, /(^|\/)vbaData\.xml$/i, /^word\/activeX\//i,
-  /^word\/embeddings\//i, /(^|\/)attachedTemplate/i,
-];
+// Parts that carry code inside a .docx: macros and ActiveX controls. An EMBEDDED part passes only
+// when it is itself an Office Open XML package without macros (a native Word chart keeps its data
+// as an embedded .xlsx, and that is ordinary writing). Binary OLE objects (oleObject*.bin, an old
+// .xls or .doc, an object from the retired Equation Editor) are refused: they are what macro and
+// Equation Editor exploits travel in, and a manuscript has no need of them.
+const DOCX_REFUSED = [/(^|\/)vbaProject\.bin$/i, /(^|\/)vbaData\.xml$/i, /^word\/activeX\//i];
+const EMBEDDED = /^word\/embeddings\//i;
+const EMBEDDED_OOXML = /\.(xlsx|docx|pptx)$/i;
+
+/** An embedded Office Open XML part: a ZIP whose own parts carry no macros, ActiveX or OLE objects. */
+async function embeddedPackageIsClean(b, entry) {
+  const bytes = await zipRead(b, entry, LIMITS.manuscriptBytes * 2);
+  if (!bytes) return false;
+  const dir = zipDirectory(bytes);
+  if (dir.error) return false;
+  if (dir.entries.some((e) => /(^|\/)vbaProject\.bin$|(^|\/)vbaData\.xml$|(^|\/)activeX\/|(^|\/)embeddings\//i.test(e.name))) return false;
+  const ct = dir.entries.find((e) => e.name === '[Content_Types].xml');
+  const types = ct ? await zipRead(bytes, ct, 1024 * 1024) : null;
+  return !!types && !/macroEnabled/i.test(new TextDecoder().decode(types));
+}
+
+// LINKS THAT FETCH A DOCUMENT WHEN THE FILE IS OPENED. Word records the template a document was
+// made from as an external relationship (word/_rels/settings.xml.rels), almost always a LOCAL file
+// such as Normal.dotm, and that must pass: nearly every file Word saves carries one. The same kind
+// of link pointing to a web address or another machine makes Word fetch and run whatever is there
+// when the manuscript is opened (remote template injection), and so does a remote sub-document,
+// frame or OLE link. Those are refused. Hyperlinks and linked pictures are not code, and pass.
+const FETCHED_ON_OPEN = /\/(attachedTemplate|subDocument|frame|oleObject|package)$/i;
+
+const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unxml = (v) => v.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e) =>
+  e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : XML_ENTITIES[e.toLowerCase()]);
+
+/** True when a relationship target names something on another machine. */
+export function isRemoteTarget(target) {
+  const t = unxml(String(target || '')).trim().replace(/\\/g, '/');
+  if (/^\/\//.test(t)) return true;                                   // \\server\share, //server/share
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(t);
+  if (!scheme || /^[a-z]$/i.test(scheme[1])) return false;           // relative, /Users/…, C:\…
+  if (scheme[1].toLowerCase() !== 'file') return true;               // http, https, ftp, smb, webdav…
+  const host = /^file:\/\/([^/]*)/i.exec(t)?.[1] ?? '';
+  return !(host === '' || host.toLowerCase() === 'localhost');      // file:///C:/… is local
+}
+
+const RELS_PART = /(^|\/)_rels\/[^/]*\.rels$/i;
+
+async function remoteLink(b, entries) {
+  for (const e of entries.filter((x) => RELS_PART.test(x.name)).slice(0, 200)) {
+    const xml = await zipRead(b, e, 1024 * 1024);
+    if (!xml) return 'not_a_docx';
+    const text = new TextDecoder().decode(xml);
+    for (const m of text.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)) {
+      const attr = (k) => new RegExp(`\\b${k}\\s*=\\s*("([^"]*)"|'([^']*)')`).exec(m[1]);
+      const pick = (k) => { const a = attr(k); return a ? (a[2] ?? a[3]) : ''; };
+      if (pick('TargetMode').toLowerCase() !== 'external') continue;
+      if (FETCHED_ON_OPEN.test(pick('Type')) && isRemoteTarget(pick('Target'))) return 'remote_link';
+    }
+  }
+  return null;
+}
 
 async function checkDocx(b) {
   const dir = zipDirectory(b);
   if (dir.error) return { ok: false, reason: dir.error };
   const names = new Set(dir.entries.map((e) => e.name));
   if (dir.entries.some((e) => DOCX_REFUSED.some((re) => re.test(e.name)))) return { ok: false, reason: 'macros_or_objects' };
-  if (!names.has('[Content_Types].xml') || !names.has('word/document.xml')) return { ok: false, reason: 'not_a_docx' };
+  // The main document is wherever the package's own relationships say (word/document.xml in every
+  // exporter seen, but the format allows any path).
+  let main = 'word/document.xml';
+  const rootRels = dir.entries.find((e) => e.name === '_rels/.rels');
+  if (rootRels) {
+    const xml = await zipRead(b, rootRels, 1024 * 1024);
+    const rel = xml && /<(?:\w+:)?Relationship\b[^>]*Type="[^"]*\/officeDocument"[^>]*>/.exec(new TextDecoder().decode(xml));
+    const target = rel && /\bTarget="([^"]+)"/.exec(rel[0]);
+    if (target) main = unxml(target[1]).replace(/^\//, '');
+  }
+  if (!names.has('[Content_Types].xml') || !names.has(main)) return { ok: false, reason: 'not_a_docx' };
+  for (const e of dir.entries.filter((x) => EMBEDDED.test(x.name) && !x.name.endsWith('/'))) {
+    if (!EMBEDDED_OOXML.test(e.name) || !(await embeddedPackageIsClean(b, e))) return { ok: false, reason: 'macros_or_objects' };
+  }
   const ct = await zipRead(b, dir.entries.find((e) => e.name === '[Content_Types].xml'), 1024 * 1024);
   if (!ct) return { ok: false, reason: 'not_a_docx' };
   const types = new TextDecoder().decode(ct);
@@ -243,54 +317,156 @@ async function checkDocx(b) {
   if (!types.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')) {
     return { ok: false, reason: 'not_a_docx' };   // a template (.dotx) or anything else
   }
+  const link = await remoteLink(b, dir.entries);
+  if (link) return { ok: false, reason: link };
   return { ok: true, kind: 'docx', ext: 'docx', contentType: DOCX_TYPE };
 }
 
-// F8: a PDF that can run JavaScript, launch something, carry other files or a form engine is
-// refused. Names are looked for in the raw file AND inside its compressed streams (a modern PDF
-// keeps most objects compressed), with #xx escapes in names decoded first.
+// F8: a PDF that can run JavaScript, launch something, or carry other files or a form engine is
+// refused. WHERE THEY CAN BE: actions and the name tree that lists attached files live in a PDF's
+// dictionaries, which are either written out in the file's own structure or packed into compressed
+// OBJECT STREAMS (/Type /ObjStm), as every modern exporter does. So the check reads the structure
+// with every stream's bytes cut out, and opens every object stream. It never searches inside fonts,
+// pictures or page drawings: they cannot define an action, and their bytes would sooner or later
+// spell "/JS" by chance and refuse a novel for its typeface. Names are compared whole, with #xx
+// escapes decoded.
 const PDF_REFUSED = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA']);
 const NAME_TOKEN = /\/([^\s/<>[\]()%{}]+)/g;
 
-function hasRefusedName(text) {
+// A NAME INSIDE A STRING IS TEXT. A link to a page about JavaScript, "(https://…/wiki/JavaScript)",
+// is not JavaScript. But whether a "/JavaScript" sits inside a string depends on where parsing
+// began, and a stray "(" planted in bytes a reader never parses (junk between objects) must not be
+// able to hide a real action. So each match is judged the way a reader would see it: from the start
+// of the object that holds it (after "N G obj" in the file, or at the offset an object stream's
+// header gives), tracking strings, <hex> strings and comments up to the match. A match that is not
+// inside any object, or not inside a string of its own object, refuses the file.
+
+/** Where each refused name starts, by character position. */
+function refusedNameAt(text) {
+  const at = [];
   for (const m of text.matchAll(NAME_TOKEN)) {
     const name = m[1].replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    if (PDF_REFUSED.has(name)) return true;
+    if (PDF_REFUSED.has(name)) at.push(m.index);
+  }
+  return at;
+}
+
+/** True if position `at` lies inside a string or comment, parsing `text` from `from`. */
+function insideString(text, from, at) {
+  let i = from;
+  while (i < at) {
+    const c = text[i];
+    if (c === '(') {
+      let depth = 1;
+      for (i++; i < text.length && depth; i++) {
+        if (i === at) return true;
+        if (text[i] === '\\') { i++; if (i === at) return true; }
+        else if (text[i] === '(') depth++;
+        else if (text[i] === ')') depth--;
+      }
+      if (depth) return at >= from;                                  // never closed: everything after is in it
+    } else if (c === '<' && text[i + 1] === '<') {
+      i += 2;
+    } else if (c === '<') {
+      const close = text.indexOf('>', i);
+      if (close < 0 || at < close) return true;
+      i = close + 1;
+    } else if (c === '%') {
+      const eol = text.slice(i).search(/[\r\n]/);
+      const end = eol < 0 ? text.length : i + eol;
+      if (at < end) return true;
+      i = end;
+    } else i++;
   }
   return false;
 }
 
+/**
+ * True when some refused name stands as a NAME: outside every object, or outside the strings of
+ * the object that holds it. `starts` are the objects' starting positions; `ends(start)` gives the
+ * position an object starting there cannot reach past (its "endobj", or the next object).
+ */
+function activeName(text, starts, ends) {
+  const hits = refusedNameAt(text);
+  if (!hits.length) return false;
+  for (const h of hits) {
+    let lo = 0, hi = starts.length - 1, s = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (starts[mid] <= h) { s = starts[mid]; lo = mid + 1; } else hi = mid - 1; }
+    if (s < 0 || h >= ends(s)) return true;                         // not inside any object
+    if (!insideString(text, s, h)) return true;
+  }
+  return false;
+}
+
+/** The file's own structure: objects run from after "N G obj" to their "endobj". */
+function activeInStructure(text) {
+  const starts = [];
+  for (const m of text.matchAll(/\b\d+\s+\d+\s+obj\b/g)) starts.push(m.index + m[0].length);
+  return activeName(text, starts, (s) => { const e = text.indexOf('endobj', s); return e < 0 ? text.length : e; });
+}
+
+/** An object stream: N pairs "number offset" from its start, objects from /First + offset. */
+function activeInObjectStream(text, dict) {
+  const n = Number(/\/N\s+(\d+)/.exec(dict)?.[1]);
+  const first = Number(/\/First\s+(\d+)/.exec(dict)?.[1]);
+  if (!Number.isInteger(n) || !Number.isInteger(first) || first > text.length) return true;
+  const nums = text.slice(0, first).trim().split(/\s+/).map(Number);
+  if (nums.length < n * 2 || nums.some((x) => !Number.isInteger(x))) return true;
+  const starts = Array.from({ length: n }, (_, i) => first + nums[i * 2 + 1]).sort((a, b) => a - b);
+  if (refusedNameAt(text.slice(0, first)).length) return true;     // never inside the header
+  return activeName(text, starts, (s) => { const k = starts.indexOf(s); return k + 1 < starts.length ? starts[k + 1] : text.length; });
+}
+
 async function checkPdf(b) {
   const raw = ascii(b, 0, b.length);
-  if (hasRefusedName(raw)) return { ok: false, reason: 'pdf_active_content' };
+  // An encrypted PDF's objects cannot be read, so they cannot be checked; and a manuscript the
+  // team cannot open is no entry. (Exporters write no encryption unless asked for a password.)
+  if (/\/Encrypt\s*(\d+\s+\d+\s+R|<<)/.test(raw)) return { ok: false, reason: 'encrypted' };
   let budget = LIMITS.pdfInflated;
+  let skeleton = '';
+  let from = 0;
   const streamRe = /stream\r?\n/g;
   for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
     if (raw.slice(Math.max(0, m.index - 3), m.index) === 'end') continue; // "endstream"
     const start = m.index + m[0].length;
     const end = raw.indexOf('endstream', start);
     if (end < 0) break;
+    skeleton += raw.slice(from, start);
+    from = end;
     const head = raw.slice(Math.max(0, m.index - 2048), m.index);
     const dict = head.slice(head.lastIndexOf('<<'));
-    // Images hold pixels, never actions, and inflating every picture in a 10 MB file would refuse
-    // a manuscript for its illustrations. Every other compressed stream is opened: a modern PDF
-    // keeps its objects, actions included, in compressed object streams.
-    if (/\/FlateDecode/.test(dict) && !/\/Subtype\s*\/Image/.test(dict)) {
-      const len = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict);
-      let stop = end;
-      if (len && start + Number(len[1]) <= end) stop = start + Number(len[1]);
-      else while (stop > start && (b[stop - 1] === 0x0a || b[stop - 1] === 0x0d)) stop--;
-      const { out, error } = await inflate(b.subarray(start, stop), 'deflate', budget);
-      // A compressed stream that will not open is refused, not skipped: what cannot be read
-      // cannot be checked.
-      if (error) return { ok: false, reason: error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
-      budget -= out.length;
-      if (hasRefusedName(ascii(out, 0, out.length))) return { ok: false, reason: 'pdf_active_content' };
-      if (budget <= 0) return { ok: false, reason: 'too_large_unpacked' };
+    if (/\/Type\s*\/ObjStm\b/.test(dict)) {
+      let body = b.subarray(start, end);
+      const len = /\/Length\s+(\d+)\b(?!\s+\d+\s+R)/.exec(dict);
+      if (len && Number(len[1]) <= body.length) body = body.subarray(0, Number(len[1]));
+      else { let stop = body.length; while (stop > 0 && (body[stop - 1] === 0x0a || body[stop - 1] === 0x0d)) stop--; body = body.subarray(0, stop); }
+      let text;
+      if (/\/FlateDecode/.test(dict)) {
+        const { out, error } = await inflate(body, 'deflate', budget);
+        // An object stream that will not open is refused, not skipped: what cannot be read
+        // cannot be checked.
+        if (error) return { ok: false, reason: error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
+        budget -= out.length;
+        text = ascii(out, 0, out.length);
+      } else if (/\/Filter/.test(dict)) {
+        return { ok: false, reason: 'pdf_unreadable' };                  // an object stream we cannot open
+      } else {
+        text = ascii(body, 0, body.length);
+      }
+      if (activeInObjectStream(text, dict)) return { ok: false, reason: 'pdf_active_content' };
     }
     streamRe.lastIndex = end + 9;
   }
+  skeleton += raw.slice(from);
+  if (activeInStructure(skeleton)) return { ok: false, reason: 'pdf_active_content' };
   return { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE };
+}
+
+// The PDF header may sit anywhere in the first 1,024 bytes (ISO 32000), and readers accept that.
+function pdfHeaderAt(b) {
+  const lim = Math.min(b.length - 5, 1024);
+  for (let i = 0; i <= lim; i++) if (b[i] === 0x25 && b[i + 1] === 0x50 && b[i + 2] === 0x44 && b[i + 3] === 0x46 && b[i + 4] === 0x2d) return i;
+  return -1;
 }
 
 /**
@@ -303,7 +479,7 @@ export async function checkManuscript(bytes, declaredType = '') {
   if (!b.length) return { ok: false, reason: 'empty' };
   if (b.length > LIMITS.manuscriptBytes) return { ok: false, reason: 'too_large' };
   let result;
-  if (startsWith(b, [0x25, 0x50, 0x44, 0x46, 0x2d])) result = await checkPdf(b);                  // %PDF-
+  if (pdfHeaderAt(b) >= 0) result = await checkPdf(b);                                              // %PDF- (within 1 KB)
   else if (startsWith(b, [0x50, 0x4b, 0x03, 0x04])) result = await checkDocx(b);                   // PK..
   else if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) result = { ok: false, reason: 'old_word_format' }; // .doc
   else result = { ok: false, reason: 'wrong_type' };

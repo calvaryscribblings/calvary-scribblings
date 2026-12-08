@@ -91,17 +91,65 @@ versioning**. The site's service account holds Storage Object Admin on it; nothi
   (the house list), word count (an integer from 40,000 to 100,000), synopsis (≤500 words by
   `countWords`, ≤5,000 characters), all seven ticks, and the published `RULES_VERSION`. While
   `RULES_VERSION` is `null`, no entry can be made.
-- **The manuscript, by its content:**
-  - **DOCX:** a ZIP with `[Content_Types].xml`, `word/document.xml` and the main document
-    type. It is refused if it holds macros (`vbaProject.bin`, `vbaData.xml`, a
-    `macroEnabled` type), ActiveX, embedded objects or an attached template, or if it is
-    encrypted, Zip64, has more than 2,000 parts, or unpacks past 200 MB.
-  - **PDF:** `%PDF-`, with no `/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile(s)`,
-    `/RichMedia` or `/XFA`, looked for in the raw file and inside every compressed non-image
-    stream (`#xx` escapes decoded). A compressed stream that will not open is refused.
+- **The manuscript, by its content** (FTO-2.2 revised it against real files, below):
+  - **DOCX:** a ZIP whose package relationships name a main document of the main document type.
+    Refused if it holds macros (`vbaProject.bin`, `vbaData.xml`, a `macroEnabled` type) or
+    ActiveX; an embedded part other than a clean Office Open XML package (a native chart's
+    embedded `.xlsx` passes; binary OLE objects such as `oleObject*.bin`, an old `.xls` or `.doc`,
+    or an Equation Editor object do not); an external template, sub-document, frame or OLE link
+    to **another machine** (a web address, a UNC path, `file://` with a host); or if it is
+    encrypted, Zip64, a template, over 2,000 parts or over 200 MB unpacked. A link to a **local**
+    template such as `Normal.dotm` passes: nearly every file Word saves carries one. Hyperlinks
+    and linked pictures pass.
+  - **PDF:** `%PDF-`, not encrypted, and no `/JavaScript`, `/JS`, `/Launch`, `/EmbeddedFile(s)`,
+    `/RichMedia` or `/XFA` standing as a **name** in the file's structure or in a compressed
+    object stream. Each match is read from the start of its own object, as a reader parses it, so
+    a link whose address mentions JavaScript is text and passes, and a stray `(` in bytes a reader
+    never parses cannot hide an action. Fonts, pictures and page drawing are not searched (they
+    cannot hold an action). An object stream that will not open is refused.
   - **Refused outright:** `.doc` (OLE), and anything else.
   - **Size:** empty, or over 10 MB.
   - The browser's declared type must agree with the content.
+  - `node scripts/fifty-to-one/check-files.mjs <folder>` runs this check over local files.
+
+### Checked against real files (FTO-2.2, 8 Dec 2026)
+
+1,378 files: Apache POI's Word test documents, pdf.js's PDF test suite, pandoc's and mammoth's
+DOCX tests (all public, fetched read-only), and a 101,795-word, 30-chapter novel with pictures,
+made here as DOCX and PDF by LibreOffice 24.2, pandoc and Chromium. Each file is classed by the
+producer it names itself. 1,256 accepted.
+
+| producer | accepted | refused, and why |
+|---|---|---|
+| Word for Windows, DOCX | 123 of 127 | 4 carry binary OLE objects (by design) |
+| Word for Mac, DOCX | 6 of 6 | |
+| LibreOffice, DOCX (incl. the novel, made and round-tripped) | 12 of 12 | |
+| pandoc, DOCX (the novel) | 2 of 2 | |
+| pandoc and mammoth test files, DOCX | 91 of 92 | 1 holds a picture as an OLE object (by design) |
+| Word export, PDF | 24 of 25 | 1 runs a form-field script (by design) |
+| macOS Quartz, PDF (Pages, Preview) | 25 of 26 | 1 runs form scripts (by design) |
+| Skia, PDF (Google Docs, Chrome; incl. the novel) | 10 of 10 | |
+| LibreOffice, PDF (the novel, two ways) | 5 of 5 | |
+| everything else | 958 of 1,073 | scripts, attached files and XFA forms (pdf.js tests them, by design); 26 encrypted; 13 fuzzed or truncated DOCX; 2 `.docx` that are password-protected Word files; 2 unreadable object streams (Brotli, a fuzz crash); 1 not a PDF |
+
+**Stand-ins:** no real Google Docs DOCX, Pages DOCX, Pages PDF or Google Docs PDF could be made or
+found here. Google Docs PDFs are drawn by Skia, the engine Chromium printed the novel with; Pages
+PDFs are drawn by macOS Quartz (26 real files above). Ikenna's trial run with real files from
+both is the proof still owed.
+
+## The endpoints (FTO-2.2)
+
+- `GET /api/fifty-to-one/status` → `{ control: 'auto'|'open'|'closed', full }`, `no-store`;
+  503 when it cannot read, and the button then follows the clock alone. Never a count (F9).
+- `POST /api/fifty-to-one/admin` (founders, by uid on the server): `read` (the standing count,
+  numbers issued, the switch, the latch, and the button's state by the server's clock), `set` a
+  mode, `reopen` (clears the latch; refused while 50 stand). Writes are compare-and-swap on
+  `fifty_to_one/control`.
+- `/admin/fifty-to-one`: the count, the switch and the reopen button. The list, eligibility and
+  downloads come in FTO-2.4.
+- **The founder test flag moved to FTO-2.3.** `founder_preview/{uid}` accepts only `true` or
+  `{ edition: true }`; a `fiftyToOne` child needs a rules change, and the flag is useless before
+  the form exists.
 
 ## Owed before the rounds that need them
 

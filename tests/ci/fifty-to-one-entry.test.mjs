@@ -19,7 +19,7 @@ import { isId } from '../../app/lib/ids.js';
 function zip(files, { encryptFirst = false, sizes = {} } = {}) {
   const locals = []; const centrals = []; let offset = 0;
   for (const [i, [name, text, method = 8]] of files.entries()) {
-    const raw = Buffer.from(text);
+    const raw = typeof text === 'string' ? Buffer.from(text) : Buffer.from(text.buffer ? new Uint8Array(text) : text);
     const data = method === 8 ? deflateRawSync(raw) : raw;
     const nameB = Buffer.from(name);
     const flags = encryptFirst && i === 0 ? 1 : 0;
@@ -49,9 +49,13 @@ const DOC_XML = '<w:document><w:body><w:p><w:r><w:t>Chapter One</w:t></w:r></w:p
 const docx = (extra = [], main = MAIN) => zip([['[Content_Types].xml', types(main)], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', DOC_XML], ...extra]);
 
 const pdf = (body) => new Uint8Array(Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${body}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1'));
-const flateStream = (text) => {
-  const data = deflateSync(Buffer.from(text, 'latin1'));
-  return Buffer.concat([Buffer.from(`3 0 obj\n<< /Type /ObjStm /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+// An object stream as an exporter writes one: a header of "number offset" pairs, then the objects.
+const flateStream = (...objects) => {
+  let body = ''; const pairs = [];
+  objects.forEach((o, i) => { pairs.push(`${10 + i} ${body.length}`); body += `${o}\n`; });
+  const header = `${pairs.join(' ')}\n`;
+  const data = deflateSync(Buffer.from(header + body, 'latin1'));
+  return Buffer.concat([Buffer.from(`3 0 obj\n<< /Type /ObjStm /N ${objects.length} /First ${header.length} /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
 };
 const pdfWith = (buf) => new Uint8Array(Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), buf, Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')]));
 
@@ -72,7 +76,76 @@ test('macro-enabled Word files are refused, however they are named', async () =>
   assert.equal((await checkManuscript(docx([], 'application/vnd.ms-word.document.macroEnabled.main+xml'))).reason, 'macros_or_objects');
   assert.equal((await checkManuscript(docx([['word/vbaData.xml', '<x/>']]))).reason, 'macros_or_objects');
   assert.equal((await checkManuscript(docx([['word/activeX/activeX1.xml', '<x/>']]))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([['word/embeddings/oleObject1.bin', 'x']]))).reason, 'macros_or_objects');
+  });
+
+// FTO-2.2: Word records the template a document came from as an external relationship. A local
+// template must pass (nearly every Word file carries one); a remote one is template injection.
+const REL = (type) => `http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}`;
+const withRel = (type, target, file = 'word/_rels/settings.xml.rels') => docx([
+  ['word/settings.xml', '<w:settings/>'],
+  [file, `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL(type)}" Target="${target}" TargetMode="External"/></Relationships>`],
+]);
+
+test('a local attached template passes: Windows, Mac and relative', async () => {
+  for (const t of [
+    'file:///C:\\Users\\ada\\AppData\\Roaming\\Microsoft\\Templates\\Normal.dotm',
+    'file:///C:/Users/ada/Documents/Custom%20Office%20Templates/Novel.dotx',
+    'file:///Users/ada/Library/Group%20Containers/UBF8T346G9.Office/User%20Content.localized/Templates.localized/Normal.dotm',
+    'file://localhost/Users/ada/Normal.dotm',
+    'Normal.dotm',
+    'C:\\Templates\\Normal.dotm',
+  ]) assert.equal((await checkManuscript(withRel('attachedTemplate', t))).ok, true, t);
+});
+
+test('a template, sub-document, frame or OLE link to another machine is refused', async () => {
+  for (const [type, t] of [
+    ['attachedTemplate', 'http://203.0.113.7/t.dotm'],
+    ['attachedTemplate', 'https://example.test/a?x=1&amp;y=2'],
+    ['attachedTemplate', '\\\\fileserver\\share\\Normal.dotm'],
+    ['attachedTemplate', 'file://fileserver/share/Normal.dotm'],
+    ['attachedTemplate', 'smb://fileserver/share/t.dotm'],
+    ['subDocument', 'https://example.test/part.docx'],
+    ['frame', 'https://example.test/frame.html'],
+    ['oleObject', 'http://example.test/o.bin'],
+  ]) assert.equal((await checkManuscript(withRel(type, t))).reason, 'remote_link', `${type} ${t}`);
+  // the same link in the document's own relationships is found too
+  assert.equal((await checkManuscript(withRel('attachedTemplate', 'https://example.test/t.dotm', 'word/_rels/document.xml.rels'))).reason, 'remote_link');
+});
+
+test('hyperlinks and linked pictures are not code, and pass', async () => {
+  assert.equal((await checkManuscript(withRel('hyperlink', 'https://calvaryscribblings.co.uk/', 'word/_rels/document.xml.rels'))).ok, true);
+  assert.equal((await checkManuscript(withRel('image', 'https://example.test/cover.png', 'word/_rels/document.xml.rels'))).ok, true);
+});
+
+test('a link whose address mentions JavaScript is text, not JavaScript', async () => {
+  assert.equal((await checkManuscript(pdf('3 0 obj << /S /URI /URI (https://en.wikipedia.org/wiki/JavaScript) >> endobj'))).ok, true);
+  assert.equal((await checkManuscript(pdf('3 0 obj << /S /URI /URI (https://example.test/a\\)b/XFA) >> endobj'))).ok, true);
+  assert.equal((await checkManuscript(pdfWith(flateStream('<< /S /URI /URI (https://en.wikipedia.org/wiki/JavaScript) >>')))).ok, true);
+});
+
+test('a planted "(" cannot hide an action: names are read from the start of their own object', async () => {
+  // junk a reader never parses, then a real object
+  assert.equal((await checkManuscript(pdf('junk ( \n2 0 obj << /S /JavaScript /JS (x) >> endobj\n )'))).reason, 'pdf_active_content');
+  // a name outside every object (in junk or the trailer) refuses the file
+  assert.equal((await checkManuscript(pdf('junk /JavaScript junk'))).reason, 'pdf_active_content');
+  // inside an object stream, from the offset its header gives, after a harmless object
+  assert.equal((await checkManuscript(pdfWith(flateStream('<< /Type /Page >> (', '<< /S /JavaScript /JS (x) >>')))).reason, 'pdf_active_content');
+  // an object stream whose header cannot be read is refused
+  const bad = Buffer.concat([Buffer.from('3 0 obj\n<< /Type /ObjStm /Filter /FlateDecode >>\nstream\n', 'latin1'), deflateSync(Buffer.from('<< /Type /Page >>')), Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  assert.equal((await checkManuscript(pdfWith(bad))).reason, 'pdf_active_content');
+});
+
+test('a native Word chart (an embedded .xlsx) passes; a binary OLE object or a macro sheet does not', async () => {
+  const sheet = (extra = []) => Buffer.from(zip([['[Content_Types].xml', types('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml')], ['xl/workbook.xml', '<workbook/>'], ...extra]));
+  assert.equal((await checkManuscript(docx([['word/embeddings/Microsoft_Excel_Worksheet.xlsx', sheet(), 0]]))).ok, true);
+  assert.equal((await checkManuscript(docx([['word/embeddings/Microsoft_Excel_Worksheet.xlsx', sheet([['xl/vbaProject.bin', 'm']]), 0]]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/embeddings/oleObject1.bin', 'ole']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/embeddings/Sheet1.xls', 'ole']]))).reason, 'macros_or_objects');
+});
+
+test('a font or picture whose bytes happen to spell a refused name passes', async () => {
+  const font = Buffer.concat([Buffer.from('5 0 obj\n<< /Length 12 /Filter /FlateDecode >>\nstream\n', 'latin1'), Buffer.from('xx/JS yy/XFA'), Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  assert.equal((await checkManuscript(pdfWith(font))).ok, true);
 });
 
 test('a Word template, a plain ZIP and an old .doc are refused', async () => {
@@ -80,6 +153,13 @@ test('a Word template, a plain ZIP and an old .doc are refused', async () => {
   assert.equal((await checkManuscript(zip([['notes.txt', 'hello']]))).reason, 'not_a_docx');
   const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
   assert.equal((await checkManuscript(ole)).reason, 'old_word_format');
+});
+
+test('a PDF header a few bytes in is still a PDF (ISO 32000 allows the first 1,024 bytes)', async () => {
+  const shifted = new Uint8Array(Buffer.concat([Buffer.from('\r\n  '), Buffer.from(pdf(''))]));
+  assert.equal((await checkManuscript(shifted)).ok, true);
+  const late = new Uint8Array(Buffer.concat([Buffer.alloc(2000, 0x20), Buffer.from(pdf(''))]));
+  assert.equal((await checkManuscript(late)).reason, 'wrong_type');
 });
 
 test('a name or a declared type cannot make a file something it is not', async () => {
