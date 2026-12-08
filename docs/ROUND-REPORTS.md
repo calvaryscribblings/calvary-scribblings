@@ -21,6 +21,206 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.0 — recon and plan for the Fifty to One entry system (8 Dec 2026)
+
+Read and plan only. Branch `claude/fifty-to-one-entries`, cut from `main` at `b9abff06`, not
+pushed. There were no production reads or writes, no settings, secrets or rules changed, and
+nothing was deployed. Secrets are named, never read.
+
+### Findings
+
+**1 · How private files reach admins today** (Book Store masters, series EPUBs)
+
+- **Where they live:** `bookstore_epubs/{titleId}/master.epub` and `series_epubs/{instalmentId}/master.epub` in the main file bucket. The Storage rules are `read: if false` for every client, founders included. Writes are founder-only, with a size cap and an exact `contentType`, and `delete` is split out (`request.resource` is null on a delete).
+- **How a caller is verified:** `functions/api/bookstore/stream.js` and `functions/api/series/stream.js` run in this order:
+  - the ID token, checked by `verifyIdToken`;
+  - the entitlement check: a purchase read that fails closed with a 502, or the series release and membership;
+  - `signGetUrl` (`functions/api/bookstore/_lib.js:287`), which signs a GCS V4 URL valid for 300 s with the service account.
+  The browser fetches the file straight from `storage.googleapis.com`, so no public URL and no Firebase download token ever exist. Each object's `generation` is read and returned as a version, but downloads are not pinned to it.
+- **Caching:** the endpoint's `json()` sends only `Content-Type`, with no `Cache-Control`. Pages Functions' responses aren't cached by the CDN unless a Function asks, so nothing caches them today, but by default rather than by design. The signed URL's response carries the object's own metadata, and these objects set no `cacheControl`.
+- **Reuse:**
+  - `signGetUrl`, `mintAccessToken`, `lookupUser`, `dbBase` and `json`;
+  - the `Budget` (45 subrequests, `functions/api/_budget.js`);
+  - the dm-image upload (`functions/api/square/dm-image.js`): `Content-Length` is refused before reading, the size is checked again after, the magic bytes must match the declared type, and the bytes go up as a GCS multipart upload with the admin token.
+- **Add for manuscripts:**
+  - `Cache-Control: no-store` on every Function response;
+  - objects uploaded with `cacheControl: private, no-store, max-age=0` and no download token;
+  - a 60 s signed URL carrying a signed `response-content-disposition: attachment; filename=F2O-0nn.docx`;
+  - a generation check against the entry record before signing.
+
+**2 · Identity and admin, server and page**
+
+- **Server:** `lookupUser(idToken, NEXT_PUBLIC_FIREBASE_API_KEY)` calls Identity Toolkit `accounts:lookup` and returns the Auth record (`localId`, `email`, `emailVerified`). `verifyIdToken` is its uid-only projection. "Admin" is `isFounder(uid)` from `app/lib/founders.js` (two uids), re-checked in every founder Function; the template is `functions/api/proofs/writers.js`.
+- **Page:** `useAuth()` (`app/lib/AuthContext.js`) gives the signed-in user, and `AuthModal` signs in with email and password, Google or Apple (Apple since APPLE-W1). Every call to a Function sends `Authorization: Bearer ${await user.getIdToken()}`. `/admin/*` pages gate on `isFounder(user?.uid)` on the client and rely on the Function's own check.
+
+**3 · Email**
+
+- **How it goes out:** Resend, called straight from Pages Functions (`https://api.resend.com/emails`).
+  - Env names: `RESEND_API_KEY` and `FROM_EMAIL`.
+  - Sender: `Calvary Scribblings <FROM_EMAIL>`, `reply_to admin@calvaryscribblings.co.uk` (`app/lib/proofMail.js`).
+  - The newsletter Worker uses Resend too. Sign-in mail goes through the external auth Worker, which isn't in this repo.
+- **The model to copy:** `sendMail` in `functions/api/proofs/_mail.js:132`. It costs one subrequest, doesn't retry, and returns `{sent, emailId}` or `{sent:false, why}`. Each send is claimed in the ledger with a create-only or CAS write first ("a lost email beats a double one", ruling 302), and the recipient comes from the Auth record, never from the request body.
+- **What can't be reused:** `raiseAlert` is for editors only, and there is no purchase receipt anywhere to copy.
+- **What the confirmation needs:**
+  - a composer in `app/lib/` (text and HTML, house style, no emoji);
+  - a ledger node so it sends exactly once;
+  - a CI test of the words, on the `tests/proofs/mail.test.mjs` pattern;
+  - a decision on which address it goes to (ruling F4).
+
+**4 · How tests stay off production**
+
+- **Emulator suites:** `firebase emulators:exec --project demo-…` runs the database, Storage and Auth emulators.
+  - A Function is run for real in the test process. `tests/square/dm-route.mjs` maps Google's addresses onto the emulators: `accounts:lookup` to the Auth emulator, `storage.googleapis.com` to the Storage emulator, the database URL to the database emulator. The OAuth token becomes a dummy `owner` token.
+  - Anything else is refused.
+  - Browser suites hand the page's `/api/*` requests to the Function through `page.route` (`next dev` serves no Functions).
+- **Live tests:** signed-in live browser tests run only as the test reader, behind `tests/live/firewall.mjs`.
+- **This build:** every FTO-2 test runs that way, under a new `demo-calvary-fto` project, with Resend stubbed in the same fetch harness. No test names a production host.
+
+### Proposals
+
+**5 · Data model and rules.** Everything sits under new top-level nodes. Clients can neither read nor write them, founders included, so every read and write goes through a Function with the service account. `/admin/fifty-to-one` reads through a founder-checked Function.
+
+| path | holds | client rules |
+|---|---|---|
+| `fifty_to_one/control` | `{ mode: 'auto'\|'open'\|'closed', changedAt, changedBy }`: the switch | `.read: false`, `.write: false` |
+| `fifty_to_one/tally` | `{ issued, standing }`. `issued` is the last number given; `standing` is entries not marked ineligible or withdrawn | false / false |
+| `fifty_to_one/claims/{uid}` | `{ state: 'pending'\|'entered', at, entryNo? }`, one per account | false / false |
+| `fifty_to_one/entries/{entryNo}` | the anonymous record: `title, wordCount, receivedAt, country, file{path,generation,md5,size,type}, rulesVersion, consents{…}, eligibility{status,reason,by,at}, state`. **No uid, no name** | false / false |
+| `fifty_to_one/synopses/{entryNo}` | `{ text, words }`, kept apart so judges can later be given synopses without the rest | false / false |
+| `fifty_to_one_identities/{entryNo}` | `{ uid, fullName, penName, email }`. The only place that joins a person to an entry, a separate top-level node | false / false |
+| `fifty_to_one/mail/{entryNo}` | the confirmation's exactly-once ledger | false / false |
+| `fifty_to_one/test/…` | founder test entries (item 9), the same shape | false / false |
+| later: `fifty_to_one/judging/{round}/{entryNo}/{judgeId}` | scores and allocations, a new sibling | false / false |
+| later: Storage `fifty_to_one_anon/{entryNo}/…` | anonymised copies for judges | read/write false |
+
+- **Storage:**
+  - `fifty_to_one_manuscripts/{entryNo}/manuscript.{docx,pdf}` and `fifty_to_one_staging/{uid}/{nonce}`, both `allow read, write: if false`;
+  - test entries under `fifty_to_one_test/…`;
+  - none of these prefixes may match `storage/lifecycle.json`.
+- **Ids:** a new kind in `app/lib/ids.js`, outside the newsletter mirror, as `orderNo` is: `entryNo` matching `/^F2O-\d{3}$/`, and `/^T-\d{3}$/` for tests. Every path built from one goes through `assertId`.
+- **Judging needs no migration.** Entries keep their key and fields, and the judging nodes and anonymised copies sit beside them, keyed by `entryNo`.
+- **Nothing lists entries publicly.** No node is client-readable, nothing goes into the search index, the sitemap or the export, and logs carry counts only.
+
+**6 · Numbers and the cap, atomically** (`POST /api/fifty-to-one/enter`)
+
+1. **Checks before any write:** the token, then the account, then the window. The window is `heroState({ now, count: standing, control: mode })`, read on the server, and must be `'open'`. Then the fields and the file, all in memory (item 7).
+2. **Claim the account:** a create-only `fifty_to_one/claims/{uid}` (`if-match: null_etag`). An `entered` claim means "you have already entered". A `pending` claim older than 15 minutes is stale and may be taken over by CAS.
+3. **Upload to staging:** `fifty_to_one_staging/{uid}/{nonce}`, `ifGenerationMatch=0`.
+4. **Reserve the number:** a CAS loop on `tally`. Read it with its ETag. If `standing >= 50`, the answer is "full". Otherwise PUT `{ issued+1, standing+1 }` with `if-match`; a 412 means someone else won, so re-read. Up to 6 tries within the Budget. `.sv increment` isn't used because it can't refuse at 50.
+5. **Copy staging to its final place:** `fifty_to_one_manuscripts/F2O-0nn/…`, `ifGenerationMatch=0`, then delete the staging object.
+6. **One atomic multi-path PATCH:** `entries/{no}`, `synopses/{no}`, `identities/{no}`, and `claims/{uid} = { state:'entered', entryNo }`.
+7. **The confirmation:** claim `mail/{no}`, send, record the outcome. A failed email never fails the entry; the screen still shows the number.
+
+- **If a step fails before step 4,** the staging object is deleted and the claim released, and nothing is lost.
+- **If the copy or the PATCH fails after step 4,** a compensating CAS takes `standing` back down. The number is **voided**: written as `entries/{no} = { state:'void' }` and never reused. The place returns, and the list has a gap (ruling F3).
+- **Two submissions at 49:** only one PUT can carry the ETag both read, so one entry becomes the 50th and the other re-reads and gets "full".
+- **Budget:** about 20 subrequests in the worst case, under the 45 limit.
+- **Staging clean-up:** staging objects older than a day are swept by the deletion job (item 8).
+
+**7 · Server-side checks** (in one shared `app/lib/fiftyToOneEntry.js`, so the browser and the Function use the same rules)
+
+- **Window:** `heroState` with the server's own `now` and the live tally and switch. The browser's view of the window is never trusted.
+- **One entry per account:** the claim in step 2. A verified email is required (`emailVerified` from `lookupUser`); see ruling F4.
+- **File by content, never by name:**
+  - **PDF:** it must begin `%PDF-`.
+  - **DOCX:** it must be a ZIP (`PK\x03\x04`). Its central directory is read without a library, and it must contain `[Content_Types].xml` and `word/document.xml`. It is refused if it holds:
+    - `vbaProject.bin` anywhere, or `vbaData.xml`;
+    - a `macroEnabled` content type (that file is inflated with `DecompressionStream('deflate-raw')`);
+    - `activeX/` entries;
+    - more than 2,000 entries or more than 200 MB uncompressed, which guards against a zip bomb.
+  - **Refused outright:** `.doc` (OLE `D0 CF 11 E0`), `.docm`, `.rtf` and anything else.
+  - The declared type must match the sniffed one, and the stored `contentType` comes from the sniff.
+- **Size:** `Content-Length` above 10 MB plus the form's overhead is refused before reading. The manuscript part is checked again after reading: at most 10,485,760 bytes, and not empty.
+- **Fields:**
+  - full name: 1–120 characters;
+  - pen name: optional, ≤120;
+  - country: from the house country list (`app/lib/bookstore/countries.js`);
+  - title: 1–200 characters;
+  - word count: an integer from 40,000 to 100,000, as declared;
+  - synopsis: counted on the server with the same `countWords` the form uses, ≤500 words, and ≤5,000 characters as a backstop;
+  - all seven ticks: `true`, stored with `rulesVersion`.
+  - Control characters are refused.
+- **The manuscript's real length isn't measured.** Extracting text from a PDF or DOCX inside a Function is out of scope, so the word count is the writer's declaration, and the admin's eligibility review checks it (ruling F7).
+
+**8 · The deletion on 8 May 2027**
+
+- **The script:** `scripts/fifty-to-one/delete-manuscripts.mjs`, which goes through the guard (`openGuard('fto-delete')`, `guard.storage({ deletes })`, `guard.update` for synopses).
+  - It deletes every `fifty_to_one_manuscripts/*` object and every synopsis except the winner's.
+  - The winner is read from `fifty_to_one/result/winner`, which the admin sets. With no winner recorded, the script refuses to run.
+  - It also sweeps `fifty_to_one_staging/*` and the test prefixes.
+- **The schedule:** a one-shot GitHub workflow, run from the clock Worker's `SCHEDULES` or as a dated cron that does nothing before the date.
+  - A dry run on Monday 3 May (counts only, in the public log).
+  - `--apply` at 09:00 London on Saturday 8 May. Logs carry counts only.
+- **What remains after the 8 May deletion** (ruling F6):
+  - the guard's copy of each deleted object, which expires after 30 days;
+  - the bucket's 30-day soft delete;
+  - the database backups, 30 days;
+  - **once the vault's puller runs, its copies of every file-bucket object, kept up to 60 days (`docs/VAULT.md`).**
+
+**9 · Ikenna's live trial before 5 January**
+
+- **How it switches on:** a founder-only test mode, on the pattern of `founder_preview/{uid}`. A flag at `founder_preview/{uid}/fiftyToOne` (founder-written, as today) makes the status Function show that founder the form, before the window.
+- **What a test entry is:**
+  - It runs the **real** Function, end to end, but writes to `fifty_to_one/test/*` and `fifty_to_one_test/*`.
+  - It is numbered `T-001…`, never touches `tally`, and doesn't count towards the 50.
+  - Its email subject begins "Test entry".
+  - The one-entry check uses a test claim that `/admin/fifty-to-one` can clear, so the flow can be tried more than once.
+- **The server decides.** A test entry is decided only by `isFounder(uid)` and the flag; nothing a browser sends can make an entry a test entry, or real entries into tests.
+- **Clean-up:** a guarded `scripts/fifty-to-one/clear-tests.mjs` clears the test data before 5 January. The deletion job clears it again in May.
+
+**10 · Build rounds** (each shippable alone; the form stays hidden until 5 January except under the founder test mode)
+
+| round | ships | visible? |
+|---|---|---|
+| **FTO-2.1 foundation** | the database and Storage rules for every node and prefix above (rules deployed before the push), the `entryNo` id kind, the `fiftyToOneEntry.js` validators (word count, fields, DOCX/PDF sniffing), `RULES_VERSION`, unit tests, emulator rules tests | no |
+| **FTO-2.2 status and switch** | `GET /api/fifty-to-one/status` (`no-store`; returns the state, not the count), the hero button reading it (falling back to the clock alone if it fails), the founder test flag, and a minimal `/admin/fifty-to-one` with the switch and the count | the button only, and only once a count or the switch acts |
+| **FTO-2.3 the entry** | `POST /api/fifty-to-one/enter` (items 6 and 7), the form in `#enter` shown only when the status says open (or test mode), and the emulator suite: one entry, the per-account refusal, 49→50 with two at once, 60 at once (exactly 50 standing), a 412 storm, a failed copy voiding its number, DOCM, `.doc` and zip-bomb refusals, a 10 MB+1 refusal | founders in test mode only |
+| **FTO-2.4 mail and admin** | the confirmation composer and the exactly-once ledger, the full `/admin/fifty-to-one` (n of 50, the list, eligibility with a reason, synopsis and manuscript downloads through `POST /api/fifty-to-one/download`) | admin only |
+| **FTO-2.5 retention** | the deletion script and its dated workflow (dry run first), the staging sweep, account deletion (ruling F5) in `_deletion.js` and the scrub, and the trial runbook | no |
+
+Then Ikenna's live trial, then `clear-tests` before 5 January. The judging tools follow by 15 January, as new nodes only.
+
+**11 · What the full rules need from the build**
+
+- **A page:** `/fifty-to-one/rules` (static, on the FTO-1 page's styles), with `RULES_VERSION` (a date string) printed on it and stored on every entry with the ticks.
+- **Links:** "Read the full rules" returns on the main page (ruling 68 lifted), and "I agree to the rules" links to the page, opening in the same tab after the form's state is saved locally.
+- **What the rules must say,** so the build and the words agree:
+  - the window, in London time, and that the 50 are counted as standing entries;
+  - that entry numbers may have gaps;
+  - that one entry per account means one per Calvary account;
+  - the file types (DOCX or PDF, no macro-enabled files) and the 10 MB limit;
+  - that the word count is declared and checked;
+  - how eligibility is decided and that an ineligible entry frees its place;
+  - who sees what (the team sees identities, judges see only the number, title, synopsis and manuscript);
+  - the deletion date and the backup periods (ruling F6);
+  - what deleting the account does to an entry (ruling F5);
+  - the prize terms.
+- **Rule 13 house style** applies, and the privacy note's sentence about deletion must match ruling F6.
+
+### Rulings needed from Ikenna (suggested answer in brackets)
+
+- **F1.** Does the admin switch's "open" lift the cap, or only the clock? (Only the clock: the server never lets standing entries pass 50.)
+- **F2.** Does the cap count standing entries, so that marking one ineligible frees a place? (Yes.)
+- **F3.** Is a number whose write fails after reservation voided and never reused, leaving a gap? (Yes.)
+- **F4.** Is the email the account's verified address, shown and not editable, with the confirmation sent there? (Yes; entry needs a verified email.)
+- **F5.** Does deleting a Calvary account withdraw and delete its entry? (Yes, before the winner is announced; the number stays void.)
+- **F6.** Is it acceptable that deleted manuscripts remain in backups for up to 30 more days, and up to 60 in the vault once its puller runs? (No. Keep manuscripts in a separate bucket that the vault doesn't pull and that has no soft delete. That is a console step for Ikenna. Failing that, say "within 60 days" in the rules.)
+- **F7.** Is the word count the writer's declaration, checked by the team during eligibility? (Yes.)
+- **F8.** Is a PDF containing JavaScript, launch actions or embedded files refused? (Yes, refused.)
+- **F9.** Is the hero button's count source the server's `standing`, with the public status endpoint returning only the state and never the number? (Yes.)
+- **F10.** Does the founder test mode use separate `T-` numbers and storage, cleared before 5 January? (Yes.)
+- **F11.** Is the deletion run on Saturday 8 May at 09:00 London, after a dry run on Monday 3 May? (Yes.)
+- **F12.** Are writers outside the UK and Nigeria accepted, with country taken from the house list? (Yes, any country.)
+
+### What threatens the Christmas date
+
+1. **Rulings first.** F1, F2, F4 and F6 shape the rules files and the Function, so they need answers before FTO-2.1.
+2. **Release window and rules order.** Each round with new nodes deploys rules before its push, before 19:30 London, as NOTIF-B1 and SHOP-B1 did.
+3. **The vault.** If F6 means a separate bucket, it's a console step only Ikenna can take, and FTO-2.1's rules need its name.
+4. **The judging tools for 15 January** start on 12 January at the latest. The data shape above is ready for them.
+
+---
+
 ## FTO-1 — the Fifty to One page (7–8 Dec 2026)
 
 Branch `claude/fifty-to-one`, on `origin/main` (no rebase was needed; main had not moved). Built
