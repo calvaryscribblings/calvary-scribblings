@@ -121,6 +121,8 @@ on:
       - 'tests/vault/**'
       # SEC-W1 — the admin Functions' caller checks.
       - 'tests/admin/**'
+      # FTO-2.1 — the Fifty to One rules suite.
+      - 'tests/fifty-to-one/**'
       - 'docs/VAULT.md'
       - 'firebase.vault-test.json'
       - 'scripts/lint-baseline.json'
@@ -195,6 +197,11 @@ jobs:
       # who gets in and who is refused. Nothing leaves for anywhere but the emulator.
       - name: SEC-W1 — the admin Functions' caller checks (Auth emulator)
         run: npm run test:admin-auth:emulator
+
+      # FTO-2.1 — the Fifty to One nodes (fifty_to_one, fifty_to_one_identities) refuse every client,
+      # founders included, under the demo-calvary-fto project.
+      - name: FTO-2.1 — the Fifty to One nodes are closed (database emulator)
+        run: npm run test:fto:emulator
 
       # R33.2 — the horizon's decision, asserted without a database. Hermetic and
       # fast, and it sits beside the rules suite because both answer the same

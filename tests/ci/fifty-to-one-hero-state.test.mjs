@@ -63,12 +63,31 @@ test('the count: 50 entries fill it, 49 do not', () => {
   assert.equal(heroState({ now: at('2027-01-12T00:01'), count: 50 }), 'full');
 });
 
-test('the admin switch is above the count and the clock, and opens as well as closes', () => {
+test('the admin switch is above the clock, and opens as well as closes', () => {
   const mid = at('2027-01-08T12:00');
   assert.equal(heroState({ now: mid, control: 'closed' }), 'closed');
-  assert.equal(heroState({ now: mid, count: 50, control: 'open' }), 'open');
+  assert.equal(heroState({ now: mid, count: 50, control: 'closed' }), 'closed');
   assert.equal(heroState({ now: at('2027-01-12T09:00'), control: 'open' }), 'open');
+  assert.equal(heroState({ now: OPENS_MS - MINUTE, control: 'open' }), 'open');
   assert.equal(heroState({ now: OPENS_MS - MINUTE, control: 'closed' }), 'closed');
+});
+
+test('F1: "open" lifts the clock, never the cap', () => {
+  assert.equal(heroState({ now: at('2027-01-08T12:00'), count: 50, control: 'open' }), 'full');
+  assert.equal(heroState({ now: at('2027-01-12T09:00'), count: 50, control: 'open' }), 'full');
+  assert.equal(heroState({ now: at('2027-01-12T09:00'), count: 49, control: 'open' }), 'open');
+});
+
+test('the latch: after the 50th entry, closed until reopened by hand, even with a place free', () => {
+  const mid = at('2027-01-08T12:00');
+  assert.equal(heroState({ now: mid, count: 49, latched: true }), 'full');
+  assert.equal(heroState({ now: mid, count: 49, latched: true, control: 'open' }), 'full');
+  assert.equal(heroState({ now: mid, count: 49, latched: true, control: 'closed' }), 'closed');
+  // the admin's reopen clears the latch: then the window (or the switch) decides
+  assert.equal(heroState({ now: mid, count: 49, latched: false }), 'open');
+  assert.equal(heroState({ now: at('2027-01-12T09:00'), count: 49, latched: false, control: 'open' }), 'open');
+  // anything but true is not latched
+  assert.equal(heroState({ now: mid, count: 49, latched: 'yes' }), 'open');
 });
 
 test('an unreadable clock shows the opening state, never "open"', () => {

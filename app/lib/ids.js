@@ -35,6 +35,10 @@
 //            run, or any other prefix is refused, never upper-cased or trimmed into shape. If the
 //            shop's real format differs, this line changes before SHOP-B3 files a single order.
 //            Defined after the Worker's mirror block, below: the Worker never uses it.
+//   entryNo  FTO-2.1 (8 Dec 2026): a Fifty to One entry number. No live key exists yet; the
+//            format is OURS, minted only by the entry Function (F2O- and three digits, from
+//            F2O-001). testEntryNo is a founder's test entry (T- and three digits). Both after
+//            the mirror: the Worker never uses them.
 //
 // THE NEWSLETTER WORKER CARRIES A COPY of the block between the two MIRROR markers below
 // (workers-external/calvary-newsletter.worker.js; it is pasted into the Cloudflare dashboard and
@@ -62,6 +66,12 @@ function isId(kind, value) {
 // DOES use goes inside the block (and into the Worker) instead.
 Object.assign(ID_RULES, {
   orderNo: { re: /^CS-[A-Z0-9]{6}$/, max: 9 },   // SHOP-B1: the paperback shop's order number (see above)
+  // FTO-2.1: a Fifty to One entry number. Minted by the entry Function from its own counter, never
+  // typed: F2O- and three digits, from F2O-001 (numbers are never reused, and a voided one leaves a
+  // gap; standing entries are capped at 50). T- and three digits is a founder's test entry, which
+  // never touches the counter (rulings F3, F10).
+  entryNo: { re: /^F2O-\d{3}$/, max: 7 },
+  testEntryNo: { re: /^T-\d{3}$/, max: 5 },
 });
 
 export { ID_RULES, isId };

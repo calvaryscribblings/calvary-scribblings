@@ -1499,6 +1499,14 @@
       ".read": false,
       ".write": false
     },
+    "fifty_to_one": {
+      ".read": false,
+      ".write": false
+    },
+    "fifty_to_one_identities": {
+      ".read": false,
+      ".write": false
+    },
     "bookstore_duplicate_payments": {
       ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
       ".write": false

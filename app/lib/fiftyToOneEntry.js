@@ -1,0 +1,312 @@
+// FTO-2.1 — Fifty to One entries: the shared rules, used by the entry form (FTO-2.3) and the entry
+// Function alike, so the browser and the server can never disagree about what an entry is.
+// Pure: no Firebase import, no network. Node tests load it directly (tests/ci/fifty-to-one-entry.test.mjs).
+//
+// THE PLAN AND THE RULINGS are in docs/FIFTY-TO-ONE.md (F1–F12, ruled 8 Dec 2026). In short:
+//   · one entry per Calvary account, with a verified email (F4); writers anywhere (F12);
+//   · the window is heroState (app/lib/fiftyToOne.js), read on the SERVER with its own clock;
+//   · the manuscript is a .docx or a .pdf of up to 10 MB, judged by its CONTENT, never its name;
+//   · the word count is the writer's declaration, checked by the team at eligibility (F7);
+//   · the synopsis is up to 500 words, counted here, the same way in the form and on the server.
+
+import { isKnownCountry } from './bookstore/countries.js';
+
+// ── WHERE THINGS LIVE ─────────────────────────────────────────────────────────────────────────
+// The database (every node is closed to every client, founders included: database.rules.json).
+// Only the Functions write or read them, with the service account.
+export const FTO_ROOT = 'fifty_to_one';
+export const FTO_IDENTITIES_ROOT = 'fifty_to_one_identities';   // the ONLY join of a person to an entry
+export const FTO_PATHS = Object.freeze({
+  control: `${FTO_ROOT}/control`,             // { mode: 'auto'|'open'|'closed', latched, changedAt, changedBy }
+  tally: `${FTO_ROOT}/tally`,                 // { issued, standing }
+  claim: (uid) => `${FTO_ROOT}/claims/${uid}`,          // { state: 'pending'|'entered', at, entryNo? }
+  entry: (entryNo) => `${FTO_ROOT}/entries/${entryNo}`, // the anonymous record: no uid, no name
+  mail: (entryNo) => `${FTO_ROOT}/mail/${entryNo}`,     // the confirmation's exactly-once ledger
+  identity: (entryNo) => `${FTO_IDENTITIES_ROOT}/${entryNo}`,
+  testEntry: (testNo) => `${FTO_ROOT}/test/entries/${testNo}`,
+  testClaim: (uid) => `${FTO_ROOT}/test/claims/${uid}`,
+  testIdentity: (testNo) => `${FTO_ROOT}/test/identities/${testNo}`,
+});
+
+// The manuscripts' own bucket (ruling F6): London, uniform access, public access prevention, NO
+// soft delete and NO versioning, not linked to Firebase, so no client and no Storage rule reaches
+// it, and the vault's puller is neither pointed at it nor granted on it. Only the service account
+// holds a role there. The synopsis is kept here too, beside its manuscript, so that deleting an
+// entry's writing leaves no copy in the database's daily backups or the vault's database archive.
+export const ENTRIES_BUCKET = 'calvary-scribblings-fifty-to-one-entries';
+export const OBJECTS = Object.freeze({
+  manuscript: (entryNo, ext) => `entries/${entryNo}/manuscript.${ext}`,
+  synopsis: (entryNo) => `entries/${entryNo}/synopsis.txt`,
+  staging: (uid, nonce) => `staging/${uid}/${nonce}`,
+  testManuscript: (testNo, ext) => `test/${testNo}/manuscript.${ext}`,
+  testSynopsis: (testNo) => `test/${testNo}/synopsis.txt`,
+});
+
+// ── THE RULES VERSION ─────────────────────────────────────────────────────────────────────────
+// The full rules are being drafted. When they are published at /fifty-to-one/rules, this becomes
+// their date (e.g. '2026-12-20') and every entry stores it with its ticks. While it is null the
+// entry Function refuses every entry: nobody can agree to rules that do not exist yet.
+export const RULES_VERSION = null;
+
+// ── LIMITS ────────────────────────────────────────────────────────────────────────────────────
+export const LIMITS = Object.freeze({
+  manuscriptBytes: 10 * 1024 * 1024,
+  wordsMin: 40_000,
+  wordsMax: 100_000,
+  synopsisWords: 500,
+  synopsisChars: 5_000,      // a backstop under the word limit
+  nameChars: 120,
+  titleChars: 200,
+  zipEntries: 2_000,         // a .docx with more parts than this is refused (a zip bomb guard)
+  zipUncompressed: 200 * 1024 * 1024,
+  pdfInflated: 64 * 1024 * 1024, // how much of a PDF's compressed streams the check will unpack
+});
+
+// The tick boxes, in the form's order. Every one must be true.
+export const CONSENTS = Object.freeze([
+  ['adult', 'I am 18 or over'],
+  ['firstNovel', 'This is my first novel'],
+  ['completeUnpublishedUnagented', 'It is complete, unpublished and unagented'],
+  ['adultFictionEnglish', 'It is adult fiction, written in English'],
+  ['ownWork', 'It is my own work'],
+  ['nameKeptOut', 'My name is not in the manuscript or the synopsis'],
+  ['agreeRules', 'I agree to the rules'],
+]);
+
+// ── WORDS ─────────────────────────────────────────────────────────────────────────────────────
+/** A word is a run of non-space characters holding at least one letter or digit. */
+export function countWords(text) {
+  if (typeof text !== 'string') return 0;
+  let n = 0;
+  for (const token of text.split(/\s+/u)) if (/[\p{L}\p{N}]/u.test(token)) n++;
+  return n;
+}
+
+// ── FIELDS ────────────────────────────────────────────────────────────────────────────────────
+// Control characters are refused (a synopsis may keep its line breaks and tabs). Ends are trimmed:
+// these are writing, not ids, and a stray space is not an error.
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u2028\u2029]/u;
+const CONTROL_LINE = /[\u0000-\u001F\u007F\u2028\u2029]/u;
+
+function line(v, max, { optional = false } = {}) {
+  if (v == null || v === '') return optional ? { ok: true, value: null } : { ok: false, code: 'required' };
+  if (typeof v !== 'string') return { ok: false, code: 'invalid' };
+  const t = v.trim();
+  if (!t) return optional ? { ok: true, value: null } : { ok: false, code: 'required' };
+  if (CONTROL_LINE.test(t)) return { ok: false, code: 'invalid' };
+  if (t.length > max) return { ok: false, code: 'too_long' };
+  return { ok: true, value: t };
+}
+
+/**
+ * The form's fields, checked. Returns { ok: true, value } with the cleaned values, or
+ * { ok: false, errors: { field: code } }. The email is not a field: it is the account's verified
+ * address (F4), taken from the Auth record on the server.
+ */
+export function validateEntryFields(input, { rulesVersion = RULES_VERSION } = {}) {
+  const f = input && typeof input === 'object' ? input : {};
+  const errors = {};
+  const value = {};
+
+  const fullName = line(f.fullName, LIMITS.nameChars);
+  fullName.ok ? (value.fullName = fullName.value) : (errors.fullName = fullName.code);
+  const penName = line(f.penName, LIMITS.nameChars, { optional: true });
+  penName.ok ? (value.penName = penName.value) : (errors.penName = penName.code);
+  const title = line(f.title, LIMITS.titleChars);
+  title.ok ? (value.title = title.value) : (errors.title = title.code);
+
+  if (typeof f.country === 'string' && isKnownCountry(f.country)) value.country = f.country;
+  else errors.country = f.country ? 'invalid' : 'required';
+
+  const wc = typeof f.wordCount === 'string' && /^\d{1,7}$/.test(f.wordCount) ? Number(f.wordCount) : f.wordCount;
+  if (!Number.isInteger(wc)) errors.wordCount = wc == null || wc === '' ? 'required' : 'invalid';
+  else if (wc < LIMITS.wordsMin) errors.wordCount = 'too_short';
+  else if (wc > LIMITS.wordsMax) errors.wordCount = 'too_long';
+  else value.wordCount = wc;
+
+  if (typeof f.synopsis !== 'string' || !f.synopsis.trim()) errors.synopsis = 'required';
+  else {
+    const s = f.synopsis.trim();
+    if (CONTROL.test(s)) errors.synopsis = 'invalid';
+    else if (s.length > LIMITS.synopsisChars || countWords(s) > LIMITS.synopsisWords) errors.synopsis = 'too_long';
+    else { value.synopsis = s; value.synopsisWords = countWords(s); }
+  }
+
+  const ticks = f.consents && typeof f.consents === 'object' ? f.consents : {};
+  const missing = CONSENTS.map(([k]) => k).filter((k) => ticks[k] !== true);
+  if (missing.length) errors.consents = missing;
+  else value.consents = Object.fromEntries(CONSENTS.map(([k]) => [k, true]));
+
+  if (!rulesVersion) errors.rules = 'not_published';
+  else value.rulesVersion = rulesVersion;
+
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true, value };
+}
+
+// ── THE MANUSCRIPT, BY ITS CONTENT ────────────────────────────────────────────────────────────
+export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const PDF_TYPE = 'application/pdf';
+
+const startsWith = (b, sig) => sig.every((x, i) => b[i] === x);
+const ascii = (b, from, to) => { let s = ''; for (let i = from; i < to; i++) s += String.fromCharCode(b[i]); return s; };
+const u16 = (b, o) => b[o] | (b[o + 1] << 8);
+const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+
+/** Inflate with a ceiling: { out } with the bytes, or { error: 'too_large' | 'bad' }. */
+async function inflate(bytes, format, max) {
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+    const reader = stream.getReader();
+    const parts = [];
+    let total = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > max) { await reader.cancel(); return { error: 'too_large' }; }
+      parts.push(value);
+    }
+    const out = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return { out };
+  } catch {
+    return { error: 'bad' };
+  }
+}
+
+/** The central directory of a ZIP, or { error }. Never trusts a local header's sizes. */
+function zipDirectory(b) {
+  const min = Math.max(0, b.length - 22 - 0xffff);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= min; i--) {
+    if (b[i] === 0x50 && b[i + 1] === 0x4b && b[i + 2] === 0x05 && b[i + 3] === 0x06) { eocd = i; break; }
+  }
+  if (eocd < 0) return { error: 'not_a_zip' };
+  const count = u16(b, eocd + 10);
+  const size = u32(b, eocd + 12);
+  const offset = u32(b, eocd + 16);
+  if (count === 0xffff || offset === 0xffffffff) return { error: 'zip64' };
+  if (count > LIMITS.zipEntries) return { error: 'too_many_parts' };
+  if (offset + size > b.length) return { error: 'not_a_zip' };
+  const entries = [];
+  let p = offset;
+  let uncompressed = 0;
+  for (let i = 0; i < count; i++) {
+    if (p + 46 > b.length || u32(b, p) !== 0x02014b50) return { error: 'not_a_zip' };
+    const flags = u16(b, p + 8);
+    const method = u16(b, p + 10);
+    const csize = u32(b, p + 20);
+    const usize = u32(b, p + 24);
+    const nlen = u16(b, p + 28);
+    const xlen = u16(b, p + 30);
+    const clen = u16(b, p + 32);
+    const local = u32(b, p + 42);
+    const name = ascii(b, p + 46, p + 46 + nlen);
+    if (flags & 0x1) return { error: 'encrypted' };
+    uncompressed += usize;
+    if (uncompressed > LIMITS.zipUncompressed) return { error: 'too_large_unpacked' };
+    entries.push({ name, method, csize, usize, local });
+    p += 46 + nlen + xlen + clen;
+  }
+  return { entries };
+}
+
+async function zipRead(b, entry, max) {
+  const h = entry.local;
+  if (h + 30 > b.length || u32(b, h) !== 0x04034b50) return null;
+  const start = h + 30 + u16(b, h + 26) + u16(b, h + 28);
+  const data = b.subarray(start, start + entry.csize);
+  if (data.length !== entry.csize) return null;
+  if (entry.method === 0) return entry.csize <= max ? data : null;
+  if (entry.method === 8) return (await inflate(data, 'deflate-raw', max)).out ?? null;
+  return null;
+}
+
+// Parts that carry code, or other documents, inside a .docx: macros, ActiveX controls, embedded
+// objects and attached templates. A manuscript needs none of them.
+const DOCX_REFUSED = [
+  /(^|\/)vbaProject\.bin$/i, /(^|\/)vbaData\.xml$/i, /^word\/activeX\//i,
+  /^word\/embeddings\//i, /(^|\/)attachedTemplate/i,
+];
+
+async function checkDocx(b) {
+  const dir = zipDirectory(b);
+  if (dir.error) return { ok: false, reason: dir.error };
+  const names = new Set(dir.entries.map((e) => e.name));
+  if (dir.entries.some((e) => DOCX_REFUSED.some((re) => re.test(e.name)))) return { ok: false, reason: 'macros_or_objects' };
+  if (!names.has('[Content_Types].xml') || !names.has('word/document.xml')) return { ok: false, reason: 'not_a_docx' };
+  const ct = await zipRead(b, dir.entries.find((e) => e.name === '[Content_Types].xml'), 1024 * 1024);
+  if (!ct) return { ok: false, reason: 'not_a_docx' };
+  const types = new TextDecoder().decode(ct);
+  if (/macroEnabled/i.test(types)) return { ok: false, reason: 'macros_or_objects' };
+  if (!types.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')) {
+    return { ok: false, reason: 'not_a_docx' };   // a template (.dotx) or anything else
+  }
+  return { ok: true, kind: 'docx', ext: 'docx', contentType: DOCX_TYPE };
+}
+
+// F8: a PDF that can run JavaScript, launch something, carry other files or a form engine is
+// refused. Names are looked for in the raw file AND inside its compressed streams (a modern PDF
+// keeps most objects compressed), with #xx escapes in names decoded first.
+const PDF_REFUSED = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA']);
+const NAME_TOKEN = /\/([^\s/<>[\]()%{}]+)/g;
+
+function hasRefusedName(text) {
+  for (const m of text.matchAll(NAME_TOKEN)) {
+    const name = m[1].replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    if (PDF_REFUSED.has(name)) return true;
+  }
+  return false;
+}
+
+async function checkPdf(b) {
+  const raw = ascii(b, 0, b.length);
+  if (hasRefusedName(raw)) return { ok: false, reason: 'pdf_active_content' };
+  let budget = LIMITS.pdfInflated;
+  const streamRe = /stream\r?\n/g;
+  for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
+    if (raw.slice(Math.max(0, m.index - 3), m.index) === 'end') continue; // "endstream"
+    const start = m.index + m[0].length;
+    const end = raw.indexOf('endstream', start);
+    if (end < 0) break;
+    const head = raw.slice(Math.max(0, m.index - 2048), m.index);
+    const dict = head.slice(head.lastIndexOf('<<'));
+    // Images hold pixels, never actions, and inflating every picture in a 10 MB file would refuse
+    // a manuscript for its illustrations. Every other compressed stream is opened: a modern PDF
+    // keeps its objects, actions included, in compressed object streams.
+    if (/\/FlateDecode/.test(dict) && !/\/Subtype\s*\/Image/.test(dict)) {
+      const len = /\/Length\s+(\d+)(?!\s+\d+\s+R)/.exec(dict);
+      let stop = end;
+      if (len && start + Number(len[1]) <= end) stop = start + Number(len[1]);
+      else while (stop > start && (b[stop - 1] === 0x0a || b[stop - 1] === 0x0d)) stop--;
+      const { out, error } = await inflate(b.subarray(start, stop), 'deflate', budget);
+      // A compressed stream that will not open is refused, not skipped: what cannot be read
+      // cannot be checked.
+      if (error) return { ok: false, reason: error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
+      budget -= out.length;
+      if (hasRefusedName(ascii(out, 0, out.length))) return { ok: false, reason: 'pdf_active_content' };
+      if (budget <= 0) return { ok: false, reason: 'too_large_unpacked' };
+    }
+    streamRe.lastIndex = end + 9;
+  }
+  return { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE };
+}
+
+/**
+ * The manuscript, judged by its bytes. Returns { ok: true, kind, ext, contentType } or
+ * { ok: false, reason }. `declaredType` is what the browser said; when it names a type, it must
+ * agree with the content. The stored contentType always comes from the content.
+ */
+export async function checkManuscript(bytes, declaredType = '') {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!b.length) return { ok: false, reason: 'empty' };
+  if (b.length > LIMITS.manuscriptBytes) return { ok: false, reason: 'too_large' };
+  let result;
+  if (startsWith(b, [0x25, 0x50, 0x44, 0x46, 0x2d])) result = await checkPdf(b);                  // %PDF-
+  else if (startsWith(b, [0x50, 0x4b, 0x03, 0x04])) result = await checkDocx(b);                   // PK..
+  else if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) result = { ok: false, reason: 'old_word_format' }; // .doc
+  else result = { ok: false, reason: 'wrong_type' };
+  if (result.ok && declaredType && declaredType !== result.contentType) return { ok: false, reason: 'type_mismatch' };
+  return result;
+}

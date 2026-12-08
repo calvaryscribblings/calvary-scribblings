@@ -68,6 +68,7 @@
     "test:series-admin": "node tests/fixtures/make-epub.mjs && firebase emulators:exec --only auth,database,storage --project calvary-scribblings \"playwright test -c tests/series/playwright.w38.config.mjs\"",
     "test:series-notes-admin": "node --test tests/series-notes/admin/*.test.mjs && firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/series-notes/admin/playwright.config.mjs\"",
     "test:ci": "node --test \"tests/ci/*.test.mjs\"",
+    "test:fto:emulator": "firebase emulators:exec --only database,storage --project demo-calvary-fto \"node --test --test-concurrency=1 tests/fifty-to-one/*.emulator.test.mjs\"",
     "test:admin-auth:emulator": "firebase emulators:exec --only auth --project demo-calvary-admin \"node --test --test-concurrency=1 tests/admin/admin-auth.emulator.test.mjs\"",
     "test:notify:emulator": "firebase emulators:exec --config tests/notify/firebase.json --only database --project demo-calvary-notify \"node --test --test-concurrency=1 tests/notify/*.emulator.mjs\"",
     "test:notify:bell": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/notify/playwright.bell.config.mjs\"",

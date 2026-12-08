@@ -1,0 +1,216 @@
+// FTO-2.1 — the Fifty to One entry rules (app/lib/fiftyToOneEntry.js) and the id kinds.
+//
+//   node --test tests/ci/fifty-to-one-entry.test.mjs      (npm run test:ci)
+//
+// Pure: no Firebase, no network. Every manuscript here is built in memory: a real .docx-shaped ZIP
+// and real PDFs, then one of each thing that must be refused (macros, an old .doc, a template, a
+// zip bomb, an encrypted part, JavaScript in a PDF, plain and hidden in a compressed stream).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
+import {
+  CONSENTS, DOCX_TYPE, ENTRIES_BUCKET, FTO_PATHS, LIMITS, OBJECTS, PDF_TYPE, RULES_VERSION,
+  checkManuscript, countWords, validateEntryFields,
+} from '../../app/lib/fiftyToOneEntry.js';
+import { isId } from '../../app/lib/ids.js';
+
+// ── a minimal ZIP writer (stored or deflated parts) ──────────────────────────────────────────
+function zip(files, { encryptFirst = false, sizes = {} } = {}) {
+  const locals = []; const centrals = []; let offset = 0;
+  for (const [i, [name, text, method = 8]] of files.entries()) {
+    const raw = Buffer.from(text);
+    const data = method === 8 ? deflateRawSync(raw) : raw;
+    const nameB = Buffer.from(name);
+    const flags = encryptFirst && i === 0 ? 1 : 0;
+    const usize = sizes[name] ?? raw.length;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(flags, 6);
+    local.writeUInt16LE(method, 8); local.writeUInt32LE(crc32(raw), 14);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(usize, 22); local.writeUInt16LE(nameB.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(flags, 8); central.writeUInt16LE(method, 10); central.writeUInt32LE(crc32(raw), 16);
+    central.writeUInt32LE(data.length, 20); central.writeUInt32LE(usize, 24); central.writeUInt16LE(nameB.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameB, data); centrals.push(central, nameB);
+    offset += 30 + nameB.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...locals, cd, end]));
+}
+
+const MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
+const types = (main = MAIN) => `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="${main}"/></Types>`;
+const DOC_XML = '<w:document><w:body><w:p><w:r><w:t>Chapter One</w:t></w:r></w:p></w:body></w:document>';
+const docx = (extra = [], main = MAIN) => zip([['[Content_Types].xml', types(main)], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', DOC_XML], ...extra]);
+
+const pdf = (body) => new Uint8Array(Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${body}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1'));
+const flateStream = (text) => {
+  const data = deflateSync(Buffer.from(text, 'latin1'));
+  return Buffer.concat([Buffer.from(`3 0 obj\n<< /Type /ObjStm /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+};
+const pdfWith = (buf) => new Uint8Array(Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), buf, Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')]));
+
+// ── the manuscript ─────────────────────────────────────────────────────────────────────────
+test('a .docx is accepted by its content, and stored as a .docx', async () => {
+  assert.deepEqual(await checkManuscript(docx()), { ok: true, kind: 'docx', ext: 'docx', contentType: DOCX_TYPE });
+  assert.equal((await checkManuscript(docx(), DOCX_TYPE)).ok, true);
+});
+
+test('a PDF is accepted by its content', async () => {
+  assert.deepEqual(await checkManuscript(pdf('')), { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE });
+  const clean = pdfWith(flateStream('<< /Type /Page /Contents 4 0 R >>'));
+  assert.equal((await checkManuscript(clean, PDF_TYPE)).ok, true);
+});
+
+test('macro-enabled Word files are refused, however they are named', async () => {
+  assert.equal((await checkManuscript(docx([['word/vbaProject.bin', 'macro']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([], 'application/vnd.ms-word.document.macroEnabled.main+xml'))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/vbaData.xml', '<x/>']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/activeX/activeX1.xml', '<x/>']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/embeddings/oleObject1.bin', 'x']]))).reason, 'macros_or_objects');
+});
+
+test('a Word template, a plain ZIP and an old .doc are refused', async () => {
+  assert.equal((await checkManuscript(docx([], 'application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml'))).reason, 'not_a_docx');
+  assert.equal((await checkManuscript(zip([['notes.txt', 'hello']]))).reason, 'not_a_docx');
+  const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+  assert.equal((await checkManuscript(ole)).reason, 'old_word_format');
+});
+
+test('a name or a declared type cannot make a file something it is not', async () => {
+  const text = new Uint8Array(Buffer.from('Chapter One. It was a dark night.'));
+  assert.equal((await checkManuscript(text, DOCX_TYPE)).reason, 'wrong_type');
+  assert.equal((await checkManuscript(pdf(''), DOCX_TYPE)).reason, 'type_mismatch');
+  assert.equal((await checkManuscript(docx(), PDF_TYPE)).reason, 'type_mismatch');
+});
+
+test('zip bombs, encrypted parts and broken archives are refused', async () => {
+  const bomb = docx([['word/media/huge.bin', 'x']]);
+  const big = zip([['[Content_Types].xml', types()], ['word/document.xml', DOC_XML], ['word/media/huge.bin', 'x']], { sizes: { 'word/media/huge.bin': LIMITS.zipUncompressed + 1 } });
+  assert.equal((await checkManuscript(bomb)).ok, true);
+  assert.equal((await checkManuscript(big)).reason, 'too_large_unpacked');
+  const many = zip(Array.from({ length: LIMITS.zipEntries + 1 }, (_, i) => [`p${i}.xml`, '<x/>', 0]));
+  assert.equal((await checkManuscript(many)).reason, 'too_many_parts');
+  assert.equal((await checkManuscript(zip([['[Content_Types].xml', types()], ['word/document.xml', DOC_XML]], { encryptFirst: true }))).reason, 'encrypted');
+  assert.equal((await checkManuscript(docx().slice(0, 200))).reason, 'not_a_zip');
+});
+
+test('F8: a PDF that can run JavaScript, launch or carry files is refused', async () => {
+  assert.equal((await checkManuscript(pdf('2 0 obj << /S /JavaScript /JS (app.alert(1)) >> endobj'))).reason, 'pdf_active_content');
+  assert.equal((await checkManuscript(pdf('2 0 obj << /OpenAction << /S /Launch /F (x.exe) >> >> endobj'))).reason, 'pdf_active_content');
+  assert.equal((await checkManuscript(pdf('2 0 obj << /Names << /EmbeddedFiles 5 0 R >> >> endobj'))).reason, 'pdf_active_content');
+  assert.equal((await checkManuscript(pdf('2 0 obj << /AcroForm << /XFA 6 0 R >> >> endobj'))).reason, 'pdf_active_content');
+  // a name written with #xx escapes is the same name
+  assert.equal((await checkManuscript(pdf('2 0 obj << /S /J#61vaScript >> endobj'))).reason, 'pdf_active_content');
+  // hidden inside a compressed object stream
+  assert.equal((await checkManuscript(pdfWith(flateStream('<< /S /JavaScript /JS (x) >>')))).reason, 'pdf_active_content');
+  // a word in the text is not a name
+  assert.equal((await checkManuscript(pdf('(JavaScript is a language)'))).ok, true);
+});
+
+test('a compressed PDF stream that will not open is refused; image streams are not opened', async () => {
+  const broken = Buffer.concat([Buffer.from('3 0 obj\n<< /Type /ObjStm /Filter /FlateDecode >>\nstream\n', 'latin1'), Buffer.from('not deflate data at all'), Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  assert.equal((await checkManuscript(pdfWith(broken))).reason, 'pdf_unreadable');
+  const image = Buffer.concat([Buffer.from('4 0 obj\n<< /Type /XObject /Subtype /Image /Filter /FlateDecode >>\nstream\n', 'latin1'), Buffer.from([1, 2, 3, 4, 5]), Buffer.from('\nendstream\nendobj\n', 'latin1')]);
+  assert.equal((await checkManuscript(pdfWith(image))).ok, true);
+});
+
+test('size: empty and over 10 MB are refused; exactly 10 MB is allowed', async () => {
+  assert.equal((await checkManuscript(new Uint8Array(0))).reason, 'empty');
+  const over = new Uint8Array(LIMITS.manuscriptBytes + 1); over.set(Buffer.from('%PDF-'));
+  assert.equal((await checkManuscript(over)).reason, 'too_large');
+  const exact = new Uint8Array(LIMITS.manuscriptBytes); exact.set(Buffer.from('%PDF-1.7\n'));
+  assert.equal((await checkManuscript(exact)).ok, true);
+});
+
+// ── the fields ─────────────────────────────────────────────────────────────────────────────
+const ALL_TICKS = Object.fromEntries(CONSENTS.map(([k]) => [k, true]));
+const good = (over = {}) => ({
+  fullName: '  Ada Writer ', penName: '', title: 'The Long Road', country: 'NG', wordCount: 72000,
+  synopsis: 'A woman walks home.\n\nShe finds the house gone.', consents: ALL_TICKS, ...over,
+});
+
+test('countWords counts words, not spaces or punctuation', () => {
+  assert.equal(countWords('one two  three\nfour\tfive'), 5);
+  assert.equal(countWords(' — … '), 0);
+  assert.equal(countWords('Ọmọ ọba, 1967.'), 3);
+  assert.equal(countWords(null), 0);
+});
+
+test('a complete entry passes, cleaned', () => {
+  const r = validateEntryFields(good(), { rulesVersion: '2026-12-20' });
+  assert.equal(r.ok, true);
+  assert.equal(r.value.fullName, 'Ada Writer');
+  assert.equal(r.value.penName, null);
+  assert.equal(r.value.wordCount, 72000);
+  assert.equal(r.value.synopsisWords, 9);
+  assert.equal(r.value.rulesVersion, '2026-12-20');
+  assert.equal(Object.keys(r.value.consents).length, 7);
+});
+
+test('the word count: 40,000 to 100,000, whole numbers only', () => {
+  const at = (wordCount) => validateEntryFields(good({ wordCount }), { rulesVersion: 'v' });
+  assert.equal(at(40000).ok, true);
+  assert.equal(at(100000).ok, true);
+  assert.equal(at('85000').ok, true);
+  assert.equal(at(39999).errors.wordCount, 'too_short');
+  assert.equal(at(100001).errors.wordCount, 'too_long');
+  assert.equal(at(50000.5).errors.wordCount, 'invalid');
+  assert.equal(at('85,000').errors.wordCount, 'invalid');
+  assert.equal(at('').errors.wordCount, 'required');
+});
+
+test('the synopsis: up to 500 words', () => {
+  const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
+  assert.equal(validateEntryFields(good({ synopsis: words(500) }), { rulesVersion: 'v' }).ok, true);
+  assert.equal(validateEntryFields(good({ synopsis: words(501) }), { rulesVersion: 'v' }).errors.synopsis, 'too_long');
+  assert.equal(validateEntryFields(good({ synopsis: 'x'.repeat(LIMITS.synopsisChars + 1) }), { rulesVersion: 'v' }).errors.synopsis, 'too_long');
+  assert.equal(validateEntryFields(good({ synopsis: 'bad\u0000byte' }), { rulesVersion: 'v' }).errors.synopsis, 'invalid');
+  assert.equal(validateEntryFields(good({ synopsis: '   ' }), { rulesVersion: 'v' }).errors.synopsis, 'required');
+});
+
+test('names, title and country', () => {
+  const v = (o) => validateEntryFields(good(o), { rulesVersion: 'v' });
+  assert.equal(v({ fullName: '' }).errors.fullName, 'required');
+  assert.equal(v({ fullName: 'x'.repeat(121) }).errors.fullName, 'too_long');
+  assert.equal(v({ fullName: 'Ada\nWriter' }).errors.fullName, 'invalid');
+  assert.equal(v({ penName: 'A. W.' }).value.penName, 'A. W.');
+  assert.equal(v({ title: 'x'.repeat(201) }).errors.title, 'too_long');
+  assert.equal(v({ country: 'ZZ' }).errors.country, 'invalid');
+  assert.equal(v({ country: '' }).errors.country, 'required');
+  assert.equal(v({ country: 'GB' }).ok, true);
+});
+
+test('every tick box must be ticked, and no entry is possible before the rules are published', () => {
+  const ticks = { ...ALL_TICKS, nameKeptOut: false };
+  assert.deepEqual(validateEntryFields(good({ consents: ticks }), { rulesVersion: 'v' }).errors.consents, ['nameKeptOut']);
+  assert.equal(validateEntryFields(good({ consents: { ...ALL_TICKS, adult: 'yes' } }), { rulesVersion: 'v' }).ok, false);
+  // RULES_VERSION is null until the full rules are published: nothing can be entered yet
+  assert.equal(RULES_VERSION, null);
+  assert.equal(validateEntryFields(good()).errors.rules, 'not_published');
+});
+
+// ── names, ids and places ──────────────────────────────────────────────────────────────────
+test('entry numbers and test numbers are id kinds', () => {
+  assert.ok(isId('entryNo', 'F2O-001'));
+  assert.ok(isId('entryNo', 'F2O-050'));
+  assert.ok(!isId('entryNo', 'F2O-1'));
+  assert.ok(!isId('entryNo', 'f2o-001'));
+  assert.ok(!isId('entryNo', 'F2O-001/x'));
+  assert.ok(isId('testEntryNo', 'T-001'));
+  assert.ok(!isId('testEntryNo', 'F2O-001'));
+});
+
+test('where things live: two closed nodes and the manuscripts’ own bucket', () => {
+  assert.equal(FTO_PATHS.entry('F2O-001'), 'fifty_to_one/entries/F2O-001');
+  assert.equal(FTO_PATHS.identity('F2O-001'), 'fifty_to_one_identities/F2O-001');
+  assert.equal(OBJECTS.manuscript('F2O-001', 'pdf'), 'entries/F2O-001/manuscript.pdf');
+  assert.equal(OBJECTS.synopsis('F2O-001'), 'entries/F2O-001/synopsis.txt');
+  assert.equal(ENTRIES_BUCKET, 'calvary-scribblings-fifty-to-one-entries');
+  assert.notEqual(ENTRIES_BUCKET, 'calvary-scribblings.firebasestorage.app');
+});

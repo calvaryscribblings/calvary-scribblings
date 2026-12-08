@@ -59,9 +59,11 @@ const portOf = (v, fallback) => Number(String(v || '').split(':').pop()) || fall
 export const DB_PORT = portOf(process.env.FIREBASE_DATABASE_EMULATOR_HOST, 9000);
 export const STORAGE_PORT = portOf(process.env.FIREBASE_STORAGE_EMULATOR_HOST, 9199);
 
-export async function makeEnv() {
+// FTO-2.1: a suite may name its own demo- project (the Fifty to One suites run as demo-calvary-fto).
+export async function makeEnv({ projectId = 'demo-calvary-rules' } = {}) {
+  if (!projectId.startsWith('demo-')) throw new Error('makeEnv: a demo- project only');
   return initializeTestEnvironment({
-    projectId: 'demo-calvary-rules',
+    projectId,
     database: {
       rules: readFileSync(DB_RULES_PATH, 'utf8'),
       host: '127.0.0.1',
