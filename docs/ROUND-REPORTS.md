@@ -4,6 +4,77 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.1 — the entry system's foundation, hidden (8 Dec 2026)
+
+Ikenna ruled F1–F12 as suggested in FTO-2.0, and added the latch: once the 50th entry is in,
+entries stay closed until he reopens them by hand. The contract is `docs/FIFTY-TO-ONE.md`.
+Nothing on the site changes; the form waits for its mock and his approval.
+
+### What shipped (`cb44932e`)
+
+- **`heroState`:**
+  - F1: "open" lifts the clock, never the cap.
+  - The latch: `latched` keeps the state "full" until the admin reopens.
+  - The FTO-1 unit test that expected "open" at 50 entries now expects "full", as F1 says.
+  - The page still passes the clock alone, so its button is unchanged.
+- **`app/lib/fiftyToOneEntry.js`:**
+  - the database paths, and the manuscripts' own bucket `calvary-scribblings-fifty-to-one-entries` (F6), with its object names;
+  - the limits and `countWords`;
+  - the field checks: email from the account (F4), any country from the house list (F12), word count 40,000–100,000 as declared (F7), synopsis ≤500 words, all seven ticks;
+  - `RULES_VERSION` (null until the full rules are published, so no entry is possible yet);
+  - `checkManuscript`, which judges the bytes:
+    - **DOCX:** refused if it holds macros, ActiveX, embedded objects or an attached template, if it is a template, or if it is encrypted, Zip64, over 2,000 parts or over 200 MB unpacked.
+    - **PDF:** refused if it holds JavaScript, launch actions, embedded files, rich media or XFA, in the raw file or inside a compressed non-image stream, with `#xx` names decoded. A compressed stream that won't open is refused (F8).
+    - **Also refused:** `.doc`, anything else, empty files, files over 10 MB, and a declared type that disagrees with the content.
+- **Change from the FTO-2.0 plan:** the **synopsis lives beside its manuscript in the bucket**, not in the database. Deleting the writing then leaves no copy in the database's daily backups or the vault's database archive.
+- **Ids:** `entryNo` (`F2O-` and three digits) and `testEntryNo` (`T-` and three digits) in `app/lib/ids.js`.
+- **Database rules:** `fifty_to_one` and `fifty_to_one_identities` are `.read: false` and `.write: false`. No other rule changed.
+- **Tests:**
+  - **`tests/ci/fifty-to-one-entry.test.mjs`** (17) builds every DOCX and PDF in memory: the clean ones and each refusal. A Chromium-printed PDF with an image also passed a local check.
+  - **`tests/fifty-to-one/rules.emulator.test.mjs`** (10, `npm run test:fto:emulator`, project `demo-calvary-fto`) runs in the rules job. It proves that every actor, both founders included, reads and writes nothing under either node. A mutation proves it can fail: a founder read grant turned it red.
+  - **`tests/rules/helpers.mjs`:** `makeEnv` takes a `demo-` project id.
+  - No test touches production; nothing here sends mail, so there was nothing of Resend's to stub yet.
+
+### The bucket
+
+- **The vault can't copy it.** The puller copies only the two buckets its job names (`SITE_FILES_BUCKET`, `SITE_PRIVATE_BUCKET`) and discovers none. Its service account is granted only on those two (`docs/VAULT.md` §4), and its Storage-rules pull covers Firebase-linked buckets only. This bucket is none of those. I confirmed it from the code and the docs, and read nothing from production.
+- **Deletion leaves no copy in the bucket:** soft delete is off and there is no versioning. But **the bulk-write guard copies every object it deletes into the backup bucket**, and CLAUDE.md sends every production bulk write through it. FTO-2.5 needs a ruling on that: a manifest-only guard mode for this bucket, named in `EXEMPT`.
+
+### Deploy and live checks
+
+- **Rules:**
+  - Live rules backed up to `calvary-private` (`backups/rules-fto-2-1-20261208T051459Z/`). Both live files were byte-identical to `main`'s.
+  - `rules:check` on its own showed only this round's eight lines. The database rules were deployed at 05:15 London, and `rules:check` was clean after it.
+- **`main` fast-forwarded to `cb44932e`** at 05:15 London. The live `build.json` read `cb44932eba42` at 05:18.
+- **GET and HEAD only:** all twelve checks answered as they did before the push. Those are `/`, `/public-library`, `/stories/alive`, `/reader/alive`, `/bookstore`, `/fifty-to-one` (button still "Entries open Tuesday 5 January"), the share image, the sitemap and four old redirects.
+- **GitHub runs on `cb44932e`:** all 12 passed.
+  - `rules and hygiene` passed all five jobs, including `rules drift (repo === live)` and the new FTO-2.1 step (10/10).
+  - `reader tests` passed all four jobs.
+  - The 10 scheduled and clock-dispatched runs all passed.
+- **Local, Node 22:** `test:ci` 1990/1990, `test:rules` 867/867, `test:fto:emulator` 10/10, lint held at 218.
+
+### Apple's private relay
+
+Apple bounces mail to a `privaterelay.appleid.com` address unless the sender is registered under
+Sign in with Apple for Email Communication, and the mail passes SPF (on the envelope domain) or
+DKIM (on the From domain).
+
+- **Registration:** `docs/APPLE-WEB-SETUP.md` step 4 records it as done by Ikenna on 27 Nov: `calvaryscribblings.co.uk`, `send.calvaryscribblings.co.uk` (Resend's return path) and Firebase's `noreply@` sender.
+- **Public DNS agrees:**
+  - Resend's DKIM key is at `resend._domainkey.calvaryscribblings.co.uk`.
+  - `send.calvaryscribblings.co.uk` has SPF for Amazon SES and its MX.
+- **So** a confirmation from an `@calvaryscribblings.co.uk` sender should reach a relay address.
+- **For Ikenna:** confirm in the Apple Developer portal that all three sources show as verified. If `FROM_EMAIL` is ever on another domain, register that domain too.
+
+### Needs Ikenna
+
+1. **FTO-2.5:** may the deletion of manuscripts bypass the guard's backup copy (a manifest-only mode, listed in `EXEMPT`), so that nothing survives deletion?
+2. **Apple:** confirm that the three email sources show as verified in the portal.
+3. **The form's mock**, before FTO-2.3.
+4. **The full rules' publication date,** which becomes `RULES_VERSION`.
+
+---
+
 ## SEC-W1 — the admin checks tightened (8 Dec 2026)
 
 - **What changed:** `functions/api/admin/lookup-user.js`, `reset-attempt.js` and `submissions-by-slug.js` keep the founder-uid path. Their email path now also needs the Auth record to report the email as verified. Nothing else about what they do changed.
