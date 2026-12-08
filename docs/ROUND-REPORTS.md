@@ -4,6 +4,23 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## SEC-W1 — the admin checks tightened (8 Dec 2026)
+
+- **What changed:** `functions/api/admin/lookup-user.js`, `reset-attempt.js` and `submissions-by-slug.js` keep the founder-uid path. Their email path now also needs the Auth record to report the email as verified. Nothing else about what they do changed.
+- **The sweep:** I searched every Function, Worker and script, and both rules files, for any other privileged check made by email. There were none to fix: no `auth.token.email` in `database.rules.json` or `storage.rules`, and the Workers authorise by shared secret.
+- **Tests:** `npm run test:admin-auth:emulator` runs against the Auth emulator, and is in `rules and hygiene` (rules assertions job). For each Function it checks four cases:
+  - an unverified account holding an admin address is refused;
+  - the same account, verified, gets in;
+  - a founder uid gets in;
+  - an ordinary account is refused.
+  - Proof: on the old code the three "unverified is refused" tests fail, and on the new code all 16 pass.
+- **Results:** locally under Node 22, `test:ci` passed 1969/1969 and lint held at the 218 baseline.
+- **Live:** `a1a76585`, pushed at 04:17 London; the live `build.json` stamp read `a1a76585a57a` at 04:19. The three endpoints weren't called on the live site.
+- **CI on `main`:** all 13 runs on `a1a76585` passed. `rules and hygiene` passed all five jobs (the new step 16/16), and `reader tests` passed all four. The 11 scheduled and clock-dispatched runs all passed too.
+- **Owed:** whether the founder uids cover both people behind the email list. The repo can't settle it (see the round's reply), so the email path stays, verified-only, until Ikenna confirms.
+
+---
+
 ## FTO-1 — the Fifty to One page (7–8 Dec 2026)
 
 Branch `claude/fifty-to-one`, on `origin/main` (no rebase was needed; main had not moved). Built
