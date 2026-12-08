@@ -40,7 +40,8 @@ import { heroState } from '../lib/fiftyToOne.js';
 import IMAGES from '../lib/fiftyToOneImages.json';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-const TITLE = 'Fifty to One — A Debut Novel Competition';
+// Ruling 71: the browser tab and the link card read this, in sentence case.
+const TITLE = 'Fifty to One — a debut novel competition';
 const DESCRIPTION = 'The first 50 eligible debut novels, read down to one winner over three rounds and a final.';
 // Ruling 67: a 1200 x 630 card built from the hero, rendered once by
 // scripts/fifty-to-one/share-image.mjs and committed.

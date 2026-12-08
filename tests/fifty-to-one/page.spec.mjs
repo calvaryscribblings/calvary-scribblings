@@ -148,6 +148,11 @@ test('the copy rules, the metadata, and no rules link', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Privacy note' })).toHaveAttribute('href', '#privacy');
 
   const meta = (sel) => page.locator(sel).first().getAttribute('content');
+  // ruling 71: the tab and the link card carry the same title
+  const TITLE = 'Fifty to One — a debut novel competition';
+  await expect(page).toHaveTitle(TITLE);
+  expect(await meta('meta[property="og:title"]')).toBe(TITLE);
+  expect(await meta('meta[name="twitter:title"]')).toBe(TITLE);
   expect(await meta('meta[property="og:image"]')).toBe('https://calvaryscribblings.co.uk/fifty-to-one-share.png');
   expect(await meta('meta[name="twitter:card"]')).toBe('summary_large_image');
   expect(await meta('meta[name="description"]')).toBe('The first 50 eligible debut novels, read down to one winner over three rounds and a final.');
