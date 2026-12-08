@@ -198,9 +198,10 @@ jobs:
       - name: SEC-W1 — the admin Functions' caller checks (Auth emulator)
         run: npm run test:admin-auth:emulator
 
-      # FTO-2.1 — the Fifty to One nodes (fifty_to_one, fifty_to_one_identities) refuse every client,
-      # founders included, under the demo-calvary-fto project.
-      - name: FTO-2.1 — the Fifty to One nodes are closed (database emulator)
+      # FTO-2.1/2.2 — the Fifty to One nodes (fifty_to_one, fifty_to_one_identities) refuse every
+      # client, founders included; the status and admin Functions run for real against the Auth and
+      # database emulators. Project demo-calvary-fto; Resend stubbed; nothing reaches production.
+      - name: Fifty to One — the closed nodes and the Functions (Auth and database emulators)
         run: npm run test:fto:emulator
 
       # R33.2 — the horizon's decision, asserted without a database. Hermetic and

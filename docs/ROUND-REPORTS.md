@@ -4,6 +4,139 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.2 — the switch, the status, and the manuscript check fitted to real files (8 Dec 2026)
+
+Live as `bea38df2`. No form, and entries stay blocked by `RULES_VERSION` (null) until the full
+rules are published. No rules deploy this round: neither rules file changed. Contract:
+`docs/FIFTY-TO-ONE.md`.
+
+### The checkManuscript fix
+
+- **Template links.** Word records the template a file came from as an external relationship in `word/_rels/settings.xml.rels`, almost always a local `Normal.dotm`. The FTO-2.1 check looked for the wrong thing (a part *named* `attachedTemplate`), so it neither refused remote templates nor would it have seen them.
+  - It now reads every package relationship. A **local** template passes: Windows `file:///C:\…`, Mac `file:///Users/…`, `file://localhost/…`, a bare name, or a drive path.
+  - An external template, sub-document, frame or OLE link to **another machine** is refused as `remote_link`: a web address, a UNC path, `smb:`, or `file://` with a host. Hyperlinks and linked pictures pass.
+- **Real files showed three more corrections:**
+  1. **Native Word charts** keep their data as an embedded `.xlsx`. A clean embedded Office Open XML package now passes. Binary OLE objects (`oleObject*.bin`, old `.xls` or `.doc`, Equation Editor objects) are still refused (ruling F13 below).
+  2. **PDF names are read the way a reader parses them**, from the start of the object that holds each match.
+     - A link whose address mentions JavaScript (a real Chrome-made PDF links to Wikipedia's JavaScript page) is text, and passes.
+     - A stray `(` planted in bytes a reader never parses can't hide an action.
+     - Only the structure and the compressed object streams are searched. Fonts and pictures are left alone: their bytes would sooner or later spell `/JS` by chance.
+  3. **Small PDF fixes:**
+     - A stream's trailing bytes no longer spoil it.
+     - An indirect `/Length` is no longer misread.
+     - Encrypted PDFs are refused as `encrypted`.
+     - The `%PDF-` header may sit anywhere in the first 1,024 bytes, as the format allows.
+- **The main document** is found through the package's own relationships, not assumed to be `word/document.xml`.
+
+### The real-world set
+
+**1,378 files, 1,256 accepted.** Sources:
+- Apache POI's Word test documents;
+- pdf.js's PDF test suite;
+- pandoc's and mammoth's DOCX tests (all public, fetched read-only, never committed);
+- a 101,795-word, 30-chapter novel with pictures, made here as DOCX and PDF by LibreOffice 24.2 (installed for this), by pandoc, and by Chromium.
+
+| producer | accepted | refused, and why |
+|---|---|---|
+| Word for Windows, DOCX | 123 of 127 | 4 carry binary OLE objects (by design, F13) |
+| Word for Mac, DOCX | 6 of 6 | |
+| LibreOffice, DOCX (incl. the novel, made and round-tripped) | 12 of 12 | |
+| pandoc, DOCX (the novel) | 2 of 2 | |
+| pandoc and mammoth test files, DOCX | 91 of 92 | 1 holds a picture as an OLE object (by design) |
+| Word export, PDF | 24 of 25 | 1 runs a form-field script (by design, F8) |
+| macOS Quartz, PDF (Pages, Preview) | 25 of 26 | 1 runs form scripts (by design, F8) |
+| Skia, PDF (Google Docs, Chrome; incl. the novel) | 10 of 10 | |
+| LibreOffice, PDF (the novel, two ways) | 5 of 5 | |
+| everything else | 958 of 1,073 | scripts, attached files and XFA forms (pdf.js tests them); 26 encrypted; 13 fuzzed or truncated DOCX; 2 password-protected Word files; 2 unreadable object streams; 1 not a PDF |
+
+I read the refused files myself, not just their counts. Each sampled active-content refusal holds a real `/S /JavaScript` action, an `/EmbeddedFile`, or an XFA form. **No ordinary export from Word, LibreOffice, Chrome or macOS was refused.**
+
+**Stand-ins (said plainly):**
+- **Google Docs DOCX and Pages DOCX:** no real file from either could be made here or found in a public corpus. The nearest are pandoc's 92 DOCX files without `app.xml`, which are built like Google's.
+- **Google Docs PDF:** stood in for by Skia, the engine Chromium printed the novel with.
+- **Pages PDF:** stood in for by macOS Quartz, with 26 real files.
+
+`node scripts/fifty-to-one/check-files.mjs <folder>` runs the check over local files, so Ikenna's own trial files can be checked before the trial.
+
+### What shipped (`bea38df2`)
+
+- **`GET /api/fifty-to-one/status`:** returns `{ control, full }`, `no-store`, and never a count (F9). It answers 503 when it can't read.
+- **The hero button** asks it on load, every five minutes and when the tab returns. Its clock still turns it at 00:00 by itself, and it falls back to the clock alone if the status fails. Today it reads, as before, "Entries open Tuesday 5 January".
+- **`POST /api/fifty-to-one/admin`** (founders, by uid on the server; no email path):
+  - `read`: the standing count, numbers issued, the switch, the latch, and the button's state by the server's clock;
+  - `set` the switch;
+  - `reopen`: clears the latch, and is refused while 50 stand;
+  - writes are compare-and-swap.
+- **`/admin/fifty-to-one`:** n of 50, the switch, and the reopen button.
+- **The founder test flag moved to FTO-2.3.** `founder_preview` would need a rules change, and the flag means nothing before the form.
+- **Tests:**
+  - `tests/fifty-to-one/functions.emulator.test.mjs` (11) and the rules suite (10) run under `demo-calvary-fto` against the Auth and database emulators, with Resend stubbed. They check that nothing leaves for anywhere else and that no email is sent.
+  - The page spec (16, at 390 and 1440 px) adds the switch, "full" and a failed status.
+  - The unit tests (25) add the template, embedded-object, string, object-stream and header cases.
+
+### Checks and runs
+
+- **Local, Node 22:** `test:ci` 1998/1998, `test:fto:emulator` 21/21, the page suite 16/16, lint held at 218.
+- **`main` fast-forwarded to `bea38df2`** at 06:05 London. The live `build.json` read `bea38df2208b` at 06:09.
+- **GET and HEAD only:**
+  - The twelve usual answers were identical to before the push.
+  - `/api/fifty-to-one/status` went from 404 to 200, with `{"control":"auto","full":false}` and `Cache-Control: no-store`.
+  - `/admin/fifty-to-one` serves its page.
+  - The admin endpoint wasn't called.
+- **GitHub runs on `bea38df2`:** all 13 passed.
+  - `rules and hygiene` passed all five jobs, with the Fifty to One step at 21/21. Its `permission_denied` log lines are the rules suite's expected refusals.
+  - `reader tests` passed all four jobs, with the Fifty to One page at 16/16.
+  - The 11 scheduled and clock-dispatched runs all passed.
+
+### Needs Ikenna
+
+- **F13 (new):** are Word files carrying binary OLE objects refused, with modern charts (embedded `.xlsx`) accepted? (Suggested: yes. OLE objects are how macro and Equation Editor exploits travel, and a manuscript needs none.)
+- **The FTO-2.1 items still stand:**
+  - the guard exemption for deletion;
+  - Apple's three email sources shown as verified;
+  - the form's mock;
+  - the rules' publication date.
+
+### What the next rounds contain, and what each needs before it starts
+
+**FTO-2.3: the entry.**
+- **Contains:**
+  - `POST /api/fifty-to-one/enter`: verified email (F4), the window by the server's clock, the per-account claim, the fields, `checkManuscript`, staging upload into the entries bucket, the tally CAS (the 50th sets the latch), copy to `entries/F2O-nnn/`, synopsis beside it, one atomic PATCH, and a voided number on failure (F3);
+  - the form, drawn from the approved mock, shown only while open or in test mode, with the synopsis counted as they type;
+  - the founder test mode (`T-` numbers, its own paths, a flag the admin Function writes, so no rules deploy);
+  - `/fifty-to-one/rules` with `RULES_VERSION`, and "Read the full rules" back on the page.
+- **Tests:** emulator tests on Storage, Auth and the database: one entry, one per account, two at 49, 60 at once, a failed copy, every refusal and 10 MB + 1.
+- **Needs:**
+  - **Ikenna:** the approved form mock, covering desktop, phone, signed out, unverified email, already entered, each refusal message, the success screen with its number, closed and full;
+  - **Ikenna:** a ruling on F13;
+  - **the editorial chat:** the full rules text and its publication date.
+
+**FTO-2.4: the confirmation and the admin.**
+- **Contains:**
+  - the confirmation email (a composer on the Proofs pattern, sent exactly once through a claimed ledger, to the account's verified address, a failed send never failing the entry);
+  - the full `/admin/fifty-to-one`: the list with number, title, word count, time received and country; eligibility (pending, eligible, or ineligible with a reason, which frees a place, F2); synopsis and manuscript downloads through a Function that checks the stored generation and signs a 60 s attachment URL;
+  - founders' view of identities.
+- **Needs:**
+  - **Ikenna:** the email's wording;
+  - **Ikenna:** the standard ineligibility reasons;
+  - **Ikenna:** whether identities show in the list or only behind a click;
+  - **Ikenna:** Apple's email sources confirmed;
+  - **you:** nothing new. It uses the existing `RESEND_API_KEY` and `FROM_EMAIL`.
+
+**FTO-2.5: retention and the trial.**
+- **Contains:**
+  - the deletion script and its dated workflow (dry run Monday 3 May, apply Saturday 8 May 09:00 London, winner kept, F11);
+  - the staging sweep;
+  - `clear-tests` before 5 January;
+  - account deletion withdrawing an entry (F5) in `_deletion.js` and the scrub;
+  - recording the winner in the admin;
+  - a runbook for Ikenna's live trial with real Google Docs, Pages and Word files.
+- **Needs:**
+  - **Ikenna:** the guard ruling, because the guard copies every object it deletes into the backup bucket, which breaks "no copy anywhere" (suggested: a manifest-only mode for this bucket, named in `EXEMPT`);
+  - **you:** confirm the Actions secret `FIREBASE_SERVICE_ACCOUNT` is the same service account that holds Storage Object Admin on the entries bucket.
+
+---
+
 ## FTO-2.1 — the entry system's foundation, hidden (8 Dec 2026)
 
 Ikenna ruled F1–F12 as suggested in FTO-2.0, and added the latch: once the 50th entry is in,
