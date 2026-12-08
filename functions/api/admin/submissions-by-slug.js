@@ -3,9 +3,11 @@ const ADMIN_UIDS = ['XaG6bTGqdDXh7VkBTw4y1H2d2s82', 'GfXFIc0dThZ1cs2SBBQIFao4aSz
 const ADMIN_EMAILS = ['ikennaworksfromhome@gmail.com', 'fynbecki@gmail.com'];
 
 // Authorise by UID OR admin email — matches the app's admin rule (commit 3293247).
+// SEC-W1: the email path counts only when the Auth record says that email is VERIFIED.
 function isAdmin(caller) {
   if (!caller) return false;
   if (ADMIN_UIDS.includes(caller.uid)) return true;
+  if (caller.emailVerified !== true) return false;
   const email = caller.email?.toLowerCase();
   return !!email && ADMIN_EMAILS.includes(email);
 }
@@ -29,7 +31,7 @@ async function verifyAdminToken(token, apiKey) {
   if (!res.ok) return null;
   const data = await res.json();
   const u = data?.users?.[0];
-  return u ? { uid: u.localId ?? null, email: u.email ?? null } : null;
+  return u ? { uid: u.localId ?? null, email: u.email ?? null, emailVerified: u.emailVerified === true } : null;
 }
 
 function base64url(buf) {

@@ -119,6 +119,8 @@ on:
       # SAFETY-2B — the vault's puller and its tests, the restore scripts' emulator config.
       - 'vault/**'
       - 'tests/vault/**'
+      # SEC-W1 — the admin Functions' caller checks.
+      - 'tests/admin/**'
       - 'docs/VAULT.md'
       - 'firebase.vault-test.json'
       - 'scripts/lint-baseline.json'
@@ -188,6 +190,11 @@ jobs:
       # index builder the scheduled publish asks is in test:ci and test:newsletter.
       - name: LIMITS-1 — bulk reset and deletion within 45 of the 50 subrequests
         run: npm run test:limits:emulator
+
+      # SEC-W1 — the three older admin Functions (functions/api/admin/) against the Auth emulator:
+      # who gets in and who is refused. Nothing leaves for anywhere but the emulator.
+      - name: SEC-W1 — the admin Functions' caller checks (Auth emulator)
+        run: npm run test:admin-auth:emulator
 
       # R33.2 — the horizon's decision, asserted without a database. Hermetic and
       # fast, and it sits beside the rules suite because both answer the same
