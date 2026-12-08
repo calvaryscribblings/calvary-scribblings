@@ -75,6 +75,27 @@ edge guard passed in Preview.
 - **Checked:** the page answers 200 and shows the "soon" button, and the portraits load. Cloudflare sends `x-robots-tag: noindex` on the preview by itself.
 - **Link previews:** the page's `og:image` names the live address, which only works after the merge. Until then, check the image at the URL above.
 
+### Go-live (FTO-1 SHIP, 8 Dec 2026)
+
+Ikenna reversed ruling 70: the page went live now, not on Thursday. It was done inside the
+00:00–19:30 window.
+
+- **Before the push:** every finished GitHub run on the branch had passed.
+- **Ruling 71:** the browser tab and the link card read "Fifty to One — a debut novel competition", and the description is unchanged. The page spec now checks `<title>`, `og:title` and `twitter:title`. Under Node 22, `test:ci` passed 1969/1969, lint held at the 218 baseline, and the page suite passed 12/12. Committed as `d7e1f9ed` and pushed to the branch.
+- **`main`** had not moved from `4547b342`, so nothing was merged. It was **fast-forwarded to `d7e1f9ed` at 03:24 London**, a plain push with no force.
+- **The live site,** checked with GET and HEAD only:
+  - Cloudflare's production build finished at 03:26:37 UTC; the live `build.json` says commit `d7e1f9ed93fb`.
+  - https://calvaryscribblings.co.uk/fifty-to-one answers 200, and the button reads "Entries open Tuesday 5 January" (state `soon`, linking to `#enter`). `<title>`, `og:title` and `twitter:title` carry the new title, and `og:image` names the share image.
+  - https://calvaryscribblings.co.uk/fifty-to-one-share.png answers 200, `image/png`, 81,803 bytes.
+  - `sitemap.xml` lists the page.
+  - The home page, `/public-library`, `/stories/alive`, `/reader/alive` and `/bookstore` answered 200 before and after the push.
+  - `/creative`, `/offline.html`, `/alive` and `/voices/arthor-eze` 301 to the same places as before.
+  - Nothing that worked before broke, so there was no revert.
+- **GitHub runs on `main` at `d7e1f9ed`, all watched to the end, none re-run, cancelled or dispatched:** 17 runs, all success.
+  - `reader tests` passed all four jobs, including the Fifty to One page step.
+  - `rules and hygiene` passed all five jobs.
+  - The clock's scheduled and dispatched runs also passed: edition ×5, account scrub ×2, index reconcile ×2, push announce ×2, proofs mail ×2, covers apply and covers schedule.
+
 ### What threatens Thursday
 
 1. **The release window.** The merge to `main` has to land before 19:30 London. For a Thursday announcement, that means Wednesday, or Thursday morning at the latest, after Ikenna's look.
