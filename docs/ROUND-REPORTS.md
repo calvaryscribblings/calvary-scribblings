@@ -4,6 +4,79 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.4a — the confirmation email (9 Dec 2026)
+
+Live as `475cf027` (01:42 London). The full admin list waits for Ikenna's ruling on who sees
+writers' names (FTO-2.4b). Contract: `docs/FIFTY-TO-ONE.md` › The confirmation email.
+
+### What shipped
+
+- **The email** (`app/lib/fiftyToOneMail.js`): part 4 of the approved mock, word for word, with the entry's own number, title, time received and manuscript (its file name and size).
+  - **Safe for mail apps:**
+    - tables and inline styles, with no style sheet and no classes;
+    - Cormorant Garamond and Cinzel where a mail app loads web fonts, Georgia everywhere else;
+    - the logos as PNGs at twice their drawn size, from the live site (`/fifty-to-one-assets/*-email.png`, new; mail apps such as Outlook don't show WebP);
+    - a hidden preheader, everything the writer typed escaped, and a plain-text version alongside.
+  - I checked it rendered in Chromium twice: once with the web fonts, once with only the fallback.
+- **Sending.** The entry Function sends it after the entry is recorded, to the account's **verified** address, from `Calvary Scribblings <FROM_EMAIL>`, `reply_to admin@calvaryscribblings.co.uk`. The subject is "Your Fifty to One entry: F2O-nnn". **Test entries** get the same email, with **"[Test] "** first in the subject.
+- **Exactly once,** in two ways:
+  - **the ledger:** `fifty_to_one/mail/{entryNo}`, claimed create-only before the first send and by compare-and-swap before each retry;
+  - **Resend's `Idempotency-Key`:** one per entry, the same on every attempt, so a send that timed out after Resend took it is never delivered twice.
+- **A failed send never fails the entry, and is retried. How:**
+  - The writer gets their number regardless, and the failure is recorded in the ledger.
+  - **`POST /api/fifty-to-one/mail-tick`** retries it. That's a new second step in `.github/workflows/proofs-mail.yml`, which already runs every 15 minutes on the clock, with the ops token, so there's no new secret and no clock change.
+  - It retries a failed send at once, a send left "sending" by a request that died after 10 minutes, and an entry with no ledger record at all.
+  - It gives up after six attempts or 23 hours (Resend keeps a key for 24), marking the record `gave_up` for the FTO-2.4b admin. A voided number is never confirmed.
+- **The "Sent" screen's line,** "We’ve emailed a confirmation to …", now shows whenever the send succeeded. When it failed and is waiting for a retry, the screen doesn't claim it.
+
+### Tests
+
+All on the emulators under `demo-calvary-fto`, Resend stubbed. The stub keeps Resend's idempotency, so a repeated key delivers nothing.
+- **`test:ci` (7, the email itself):**
+  - the subject, and "[Test]";
+  - the entry's own details in both versions, escaped;
+  - none of the mock's samples;
+  - the mock's words;
+  - no style sheet, Georgia on every font, PNG logos sized and named, no WebP;
+  - plain text with no markup.
+- **`test:fto:emulator`,** 10 new (49 in all):
+  - one email, to the verified address, from `FROM_EMAIL`, with the key;
+  - "[Test]" for a test entry;
+  - a failed send: the entry stands, `mailSent: false`, then the tick sends it;
+  - a timeout after Resend took it: retried, delivered once;
+  - a stale "sending";
+  - given up at six attempts and at 23 hours;
+  - an entry with no ledger record, found and sent;
+  - a voided number, never sent;
+  - two ticks at once: one email;
+  - the tick refusing without the ops token.
+- **`test:fto:form`:** the Sent screen now says it was emailed, and the subject is checked.
+- **Local, Node 22:** `test:ci` 2015/2015, emulators 49/49, form 11/11, page 18/18, lint 218.
+
+### Live checks and runs
+
+- **Live:** `build.json` `475cf0279f2a` at 01:42 London.
+- **GET and HEAD only:**
+  - the twelve usual checks were identical to the before-snapshot;
+  - both email logos went from 404 to 200, `image/png`;
+  - `status` was still `no-store`;
+  - the tick answered 405 to a GET (it takes POST only).
+- **All 18 runs on `475cf027` passed:**
+  - `rules and hygiene` (5 jobs; emulators 49/49, form 11/11);
+  - `reader tests` (4 jobs; page 18/18);
+  - three **proofs mail** runs, whose new step reached the live tick each time: `HTTP 200 due=0`. That's the ops token working live, and no entry waiting;
+  - and the other scheduled runs.
+
+### When Ikenna's trial shows the email
+
+**From now on** (live since 01:42 London on Wednesday 9 December): every test entry he sends
+emails him straight away, at the address on his account, with the subject "[Test] Your Fifty to One
+entry: T-nnn". The tick found no earlier test entries waiting, so nothing arrives unexpectedly. If
+one doesn't come within a minute, check the spam folder. A failed send is tried again within 15
+minutes.
+
+---
+
 ## FTO-2.3 — the entry (9 Dec 2026)
 
 Built from the form mock Ikenna approved on 8 December (parts 1–3: the form, its other states,
