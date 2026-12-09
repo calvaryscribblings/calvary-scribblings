@@ -526,3 +526,44 @@ export const MANUSCRIPT_REASONS = Object.freeze({
   remote_link: 'remote_link',
   pdf_active_content: 'pdf_active_content',
 });
+
+// ── FTO-2.4b: eligibility, and who sees names ──────────────────────────────────────────────
+// The reasons an entry can be ineligible, in the order Ikenna approved (the form mock's header,
+// 8 Dec 2026). "Other" needs a note. Marking an entry ineligible frees its place (F2); reopening
+// entries after the latch stays by hand.
+export const INELIGIBLE_REASONS = Object.freeze([
+  ['not_first_novel', 'Not a first novel'],
+  ['already_published', 'Already published, including self-published'],
+  ['has_agent', 'The writer has an agent'],
+  ['not_complete', 'Not complete'],
+  ['not_adult_fiction', 'Not adult fiction'],
+  ['not_english', 'Not written in English'],
+  ['word_count', 'Outside 40,000–100,000 words'],
+  ['name_in_manuscript', 'The writer’s name is in the manuscript or synopsis'],
+  ['under_18', 'Under 18'],
+  ['not_own_work', 'Not the writer’s own work'],
+  ['second_entry', 'A second entry from the same writer'],
+  ['other', 'Other, with a note'],
+]);
+export const ELIGIBILITY_STATUSES = Object.freeze(['pending', 'eligible', 'ineligible']);
+export const NOTE_MAX = 500;
+
+/** A change of eligibility, checked: { ok, value } or { ok: false, error }. */
+export function checkEligibility({ status, reason = null, note = null } = {}) {
+  if (!ELIGIBILITY_STATUSES.includes(status)) return { ok: false, error: 'status' };
+  if (status !== 'ineligible') return { ok: true, value: { status, reason: null, note: null } };
+  if (!INELIGIBLE_REASONS.some(([k]) => k === reason)) return { ok: false, error: 'reason' };
+  const n = typeof note === 'string' ? note.trim() : '';
+  if (n.length > NOTE_MAX || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(n)) return { ok: false, error: 'note' };
+  if (reason === 'other' && !n) return { ok: false, error: 'note_required' };
+  return { ok: true, value: { status, reason, note: n || null } };
+}
+
+// The names keeper (Ikenna, 9 Dec 2026): ONE non-judging person who sees writers' names, granted
+// and removed by a founder only. Stored by uid; her name and email are never written anywhere.
+// Every grant, removal and view of names is logged by uid and time (fifty_to_one/access_log).
+export const KEEPER_PATHS = Object.freeze({
+  root: `${FTO_ROOT}/keepers`,
+  keeper: (uid) => `${FTO_ROOT}/keepers/${uid}`,
+  log: `${FTO_ROOT}/access_log`,
+});

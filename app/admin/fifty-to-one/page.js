@@ -1,9 +1,15 @@
 'use client';
 
-// FTO-2.2 — /admin/fifty-to-one: the competition's switch, for founders. The entry list, eligibility
-// and downloads come in FTO-2.4 (docs/FIFTY-TO-ONE.md). Everything here goes through
-// POST /api/fifty-to-one/admin, which checks isFounder on the server; this page's own check only
-// decides what to draw. The database nodes are closed to every client, founders included.
+// /admin/fifty-to-one — the competition's admin (FTO-2.2 switch, FTO-2.3 test mode, FTO-2.4b list).
+//
+// TWO VIEWS (Ikenna's rulings, 9 Dec 2026):
+//   · A FOUNDER: the count, the switch, the rules note, their test mode, the names keeper (grant by
+//     her account's email, remove, the access log), and the entries WITHOUT names, with
+//     eligibility and downloads. Founders' test entries in their own section.
+//   · THE NAMES KEEPER (one non-judging person a founder grants): the entries WITH names (full
+//     name, pen name, email) and the eligibility controls. No switch, no downloads.
+// Everything goes through the Fifty to One Functions, which decide on the server who sees what;
+// this page's own checks only decide what to draw. The database nodes are closed to every client.
 
 import { useState } from 'react';
 import { useAuth } from '../../lib/AuthContext';
@@ -11,12 +17,14 @@ import { useReliableLoad } from '../../lib/useReliable';
 import AdminLoad from '../../components/AdminLoad';
 import { isFounder } from '../../lib/founders';
 import { HERO_BUTTON } from '../../lib/fiftyToOne';
+import EntriesList from './EntriesList';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
   page: { minHeight: '100vh', background: '#0c0c10', color: '#f0ece4', padding: '2.5rem 1rem 6rem', fontFamily: FF },
   wrap: { maxWidth: 760, margin: '0 auto' },
   h1: { fontSize: '2rem', fontWeight: 400, margin: '0 0 6px' },
+  h2: { fontSize: '1.4rem', fontWeight: 400, margin: '2rem 0 0.75rem' },
   sub: { color: 'rgba(240,236,228,0.6)', fontSize: '1rem', margin: '0 0 1.5rem', lineHeight: 1.6 },
   card: { border: '1px solid rgba(240,236,228,0.12)', borderRadius: 10, padding: '1.1rem 1.25rem', marginBottom: '1rem', background: '#141419' },
   kind: { fontSize: '0.66rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: '#c9a84c', fontWeight: 700 },
@@ -25,7 +33,9 @@ const S = {
   ghost: { background: 'none', border: '1px solid rgba(240,236,228,0.25)', color: 'rgba(240,236,228,0.85)', padding: '9px 14px', minHeight: 44, borderRadius: 8, fontFamily: FF, fontSize: '0.95rem', cursor: 'pointer' },
   on: { background: '#6b2fad', borderColor: '#6b2fad', color: '#fff' },
   quiet: { fontSize: '0.9rem', color: 'rgba(240,236,228,0.55)', lineHeight: 1.5, margin: '8px 0 0' },
+  input: { flex: '1 1 240px', background: '#0c0c10', color: '#f0ece4', border: '1px solid rgba(240,236,228,0.25)', borderRadius: 8, padding: '9px 12px', minHeight: 44, fontFamily: FF, fontSize: '1rem' },
   err: { color: '#f2a7a7', margin: '0.6rem 0 0' },
+  log: { margin: '8px 0 0', padding: 0, listStyle: 'none', fontSize: '0.9rem', lineHeight: 1.6, color: 'rgba(240,236,228,0.75)' },
 };
 
 const MODE_WORDS = {
@@ -34,39 +44,93 @@ const MODE_WORDS = {
   closed: ['Closed', 'Closed now, whatever the clock says.'],
 };
 
-async function call(user, body) {
-  const res = await fetch('/api/fifty-to-one/admin', {
+const LOG_WORDS = {
+  grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
+  view_names: 'viewed the list with names', 'eligibility:eligible': 'marked eligible', 'eligibility:ineligible': 'marked ineligible',
+  'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',
+};
+const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+async function post(user, path, body) {
+  const res = await fetch(`/api/fifty-to-one/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
     body: JSON.stringify(body),
   });
   const j = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(j?.error || `Something went wrong (${res.status}).`);
+  if (!res.ok) {
+    const e = new Error(j?.error || `Something went wrong (${res.status}).`);
+    e.status = res.status;
+    throw e;
+  }
   return j;
 }
 
 export default function FiftyToOneAdmin() {
   const { user, loading } = useAuth() || {};
-  const founder = isFounder(user?.uid);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const load = useReliableLoad(async () => (user && founder ? call(user, { action: 'read' }) : null), [user, founder]);
-
-  const act = async (body) => {
-    setBusy(true); setErr('');
-    try { await call(user, body); } catch (e) { setErr(e.message); }
-    load.retry();
-    setBusy(false);
-  };
-
   if (loading) return <main style={S.page} />;
-  if (!founder) return <main style={S.page}><div style={S.wrap}><h1 style={S.h1}>Fifty to One</h1><p style={S.sub}>This page is for the founders.</p></div></main>;
+  if (!user) return <main style={S.page}><div style={S.wrap}><h1 style={S.h1}>Fifty to One</h1><p style={S.sub}>Sign in to see this page.</p></div></main>;
+  return isFounder(user.uid) ? <FounderView user={user} /> : <KeeperView user={user} />;
+}
 
+// ── the names keeper ────────────────────────────────────────────────────────────────────────
+function KeeperView({ user }) {
+  const list = useReliableLoad(async () => {
+    try { return await post(user, 'list', {}); } catch (e) { if (e.status === 403) return { role: null }; throw e; }
+  }, [user.uid]);
   return (
     <main style={S.page}>
       <div style={S.wrap}>
         <h1 style={S.h1}>Fifty to One</h1>
-        <p style={S.sub}>The entry switch. The entries themselves, eligibility and downloads arrive with the entry form.</p>
+        <AdminLoad load={list} subject="Fifty to One" isEmpty={() => false}>
+          {(d) => (d.role !== 'keeper'
+            ? <p style={S.sub} data-role="none">This page is for the competition team.</p>
+            : (
+              <div data-role="keeper">
+                <p style={S.sub}>The entries with their writers’ names, for checking eligibility. The judges never see these names. Each time this list opens, it is logged.</p>
+                <p style={S.quiet}>{d.standing} of {d.cap} entries stand.</p>
+                <h2 style={S.h2}>Entries</h2>
+                <EntriesList user={user} role="keeper" rows={d.entries} onChanged={list.retry} emptyLine="No entries yet." />
+                {d.tests.length > 0 && (
+                  <>
+                    <h2 style={S.h2}>Test entries</h2>
+                    <p style={S.quiet}>The founders’ trial entries. They never count towards the 50.</p>
+                    <EntriesList user={user} role="keeper" rows={d.tests} onChanged={list.retry} emptyLine="" />
+                  </>
+                )}
+              </div>
+            ))}
+        </AdminLoad>
+      </div>
+    </main>
+  );
+}
+
+// ── a founder ───────────────────────────────────────────────────────────────────────────────
+function FounderView({ user }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [email, setEmail] = useState('');
+  const [log, setLog] = useState(null);
+  const load = useReliableLoad(async () => post(user, 'admin', { action: 'read' }), [user.uid]);
+  const list = useReliableLoad(async () => post(user, 'list', {}), [user.uid]);
+
+  const act = async (body, after) => {
+    setBusy(true); setErr('');
+    try { await post(user, 'admin', body); after?.(); } catch (e) { setErr(e.message); }
+    load.retry(); list.retry();
+    setBusy(false);
+  };
+  const showLog = async () => {
+    setErr('');
+    try { setLog((await post(user, 'admin', { action: 'accessLog' })).lines); } catch (e) { setErr(e.message); }
+  };
+
+  return (
+    <main style={S.page}>
+      <div style={S.wrap} data-role="founder">
+        <h1 style={S.h1}>Fifty to One</h1>
+        <p style={S.sub}>The switch, the entries and who can see writers’ names.</p>
         <AdminLoad load={load} subject="Fifty to One" isEmpty={() => false}>
           {(d) => {
             const state = HERO_BUTTON[d.state] ? d.state : 'soon';
@@ -115,10 +179,45 @@ export default function FiftyToOneAdmin() {
                     {d.standing >= d.cap && <p style={S.quiet}>Fifty entries still stand. Mark one ineligible first.</p>}
                   </section>
                 )}
+                <section style={S.card} data-keeper={d.keeper ? 'granted' : 'none'}>
+                  <div style={S.kind}>The names keeper</div>
+                  <p style={S.quiet}>One person who isn’t judging sees the writers’ names, to check eligibility. Founders never see them. Every grant, removal and view of names is logged.</p>
+                  {d.keeper ? (
+                    <>
+                      <p style={{ ...S.quiet, color: '#f0ece4' }}>Access granted on {when(d.keeper.grantedAt)}, to the account ending {d.keeper.uidTail}. She opens this same page, signed in to that account.</p>
+                      <div style={S.row}>
+                        <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Remove names access? She will no longer see the list.')) act({ action: 'removeKeeper' }); }}>Remove access</button>
+                      </div>
+                    </>
+                  ) : (
+                    <form style={S.row} onSubmit={(e) => { e.preventDefault(); act({ action: 'grantKeeper', email }, () => setEmail('')); }}>
+                      <input type="email" required autoComplete="off" aria-label="Her account’s email address" placeholder="Her account’s email address" value={email} onChange={(e) => setEmail(e.target.value)} style={S.input} data-field-large />
+                      <button type="submit" disabled={busy || !email.trim()} style={S.ghost}>Grant access</button>
+                    </form>
+                  )}
+                  <div style={S.row}><button type="button" style={S.ghost} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</button></div>
+                  {log && (log.length
+                    ? <ul style={S.log} data-access-log>{log.map((l, i) => (
+                      <li key={`${l.at}-${i}`}>{when(l.at)} · {l.by === 'founder' ? 'A founder' : `The names keeper (…${l.byTail})`} {LOG_WORDS[l.action] || l.action}{l.target ? ` ${l.target}` : ''}</li>
+                    ))}</ul>
+                    : <p style={S.quiet}>Nothing logged yet.</p>)}
+                </section>
                 {err && <p role="alert" style={S.err}>{err}</p>}
               </>
             );
           }}
+        </AdminLoad>
+        <AdminLoad load={list} subject="the entries" isEmpty={() => false}>
+          {(l) => (
+            <>
+              <h2 style={S.h2}>Entries</h2>
+              <p style={S.quiet}>Without names: those are for the names keeper only.</p>
+              <EntriesList user={user} role="founder" rows={l.entries} onChanged={() => { list.retry(); load.retry(); }} emptyLine="No entries yet." />
+              <h2 style={S.h2}>Test entries</h2>
+              <p style={S.quiet}>Your trial entries, marked as tests. They never count towards the 50.</p>
+              <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." />
+            </>
+          )}
         </AdminLoad>
       </div>
     </main>

@@ -14,6 +14,9 @@ import { handleStatus } from '../../functions/api/fifty-to-one/status.js';
 import { handleMe } from '../../functions/api/fifty-to-one/me.js';
 import { handleEnter } from '../../functions/api/fifty-to-one/enter.js';
 import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
+import { handleList } from '../../functions/api/fifty-to-one/list.js';
+import { handleEligibility } from '../../functions/api/fifty-to-one/eligibility.js';
+import { handleDownload } from '../../functions/api/fifty-to-one/download.js';
 import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
@@ -56,6 +59,10 @@ async function wire(page, { now, rulesVersion = null, statusOverride = null } = 
   await page.route('**/api/fifty-to-one/status', hand(handleStatus));
   await page.route('**/api/fifty-to-one/me', hand(handleMe));
   await page.route('**/api/fifty-to-one/enter', hand(handleEnter, { now, rulesVersion }));
+  await page.route('**/api/fifty-to-one/admin', hand(handleAdmin, { now }));
+  await page.route('**/api/fifty-to-one/list', hand(handleList, { now }));
+  await page.route('**/api/fifty-to-one/eligibility', hand(handleEligibility, { now }));
+  await page.route('**/api/fifty-to-one/download', hand(handleDownload, { now }));
   const mail = [];
   await page.route('**/api/auth/send-verification', (route) => { mail.push(1); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
   await page.clock.setFixedTime(new Date(now));
@@ -239,6 +246,68 @@ test('the form at 390 px: no sideways scroll', async ({ page }) => {
   await expect(page.locator('.fto-form')).toBeVisible();
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
   expect(scroll).toBeLessThanOrEqual(client);
+});
+
+// ── FTO-2.4b: /admin/fifty-to-one, for a founder and for the names keeper ───────────────────
+test('the admin list: a founder sees entries without names; the names keeper, granted, sees them with names', async ({ page, browser }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  const adminCall = (token, body) => handleAdmin({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/admin', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  await adminCall(f.idToken, { action: 'testMode', on: true });
+  // a test entry, made through the real form
+  await open(page, await wire(page, { now: BEFORE }), f.uid);
+  await fill(page);
+  await page.click('.fto-send');
+  await expect(page.locator('[data-entry-no]')).toHaveText('T-001');
+
+  // the founder's admin: the test entry, no name, downloads
+  const w = await wire(page, { now: BEFORE });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-role="founder"]')).toBeVisible();
+  const row = page.locator('[data-entry-row="T-001"]');
+  await expect(row).toContainText('The Long Road');
+  await expect(row).toContainText('Test entry');
+  await expect(row).not.toContainText('A. Test Writer');
+  await expect(row.locator('[data-names]')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Download manuscript' })).toBeVisible();
+
+  // grant the names keeper by her account's email
+  const k = await tokenFor();
+  await page.getByPlaceholder('Her account’s email address').fill(k.email);
+  await page.getByRole('button', { name: 'Grant access' }).click();
+  await expect(page.locator('[data-keeper="granted"]')).toContainText(`account ending ${k.uid.slice(-6)}`);
+  await expect(page.locator('[data-keeper="granted"]')).not.toContainText(k.email);
+
+  // the keeper's own view: names, eligibility, no downloads, no switch
+  const ctx = await browser.newContext();
+  const kp = await ctx.newPage();
+  await wire(kp, { now: BEFORE });
+  await kp.goto('/admin/fifty-to-one'); await signIn(kp, k.uid);
+  await expect(kp.locator('[data-role="keeper"]')).toBeVisible();
+  const krow = kp.locator('[data-entry-row="T-001"]');
+  await expect(krow.locator('[data-names]')).toContainText('A. Test Writer');
+  await expect(krow.locator('[data-names]')).toContainText(/@example\.test/);
+  await expect(krow.getByRole('button', { name: 'Download manuscript' })).toHaveCount(0);
+  await expect(kp.getByRole('button', { name: 'Follow the clock' })).toHaveCount(0);
+  await krow.getByLabel('Eligibility of T-001').selectOption('ineligible');
+  await krow.getByLabel('Reason for T-001').selectOption('other');
+  await krow.getByLabel('Note for T-001').fill('trial');
+  await krow.getByRole('button', { name: 'Save' }).click();
+  await expect(krow).toContainText('Ineligible — Other, with a note: trial');
+  await ctx.close();
+
+  // and the founder's access log shows the grant and the view, without her email
+  await page.getByRole('button', { name: /access log/ }).click();
+  await expect(page.locator('[data-access-log]')).toContainText('gave names access to the account ending');
+  await expect(page.locator('[data-access-log]')).toContainText('viewed the list with names');
+  await expect(page.locator('[data-access-log]')).not.toContainText('@');
+  expectLocalOnly(w.finished);
+});
+
+test('a reader who opens the admin page sees only that it is for the competition team', async ({ page }) => {
+  const u = await tokenFor();
+  await wire(page, { now: BEFORE });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, u.uid);
+  await expect(page.locator('[data-role="none"]')).toHaveText('This page is for the competition team.');
 });
 
 // Opt-in: FTO_SHOTS=<folder> saves the form, a refused file and the sent screen, for comparing

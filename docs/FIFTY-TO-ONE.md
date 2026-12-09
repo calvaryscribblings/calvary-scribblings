@@ -23,6 +23,11 @@ The plan and its reasoning are in `docs/ROUND-REPORTS.md` (FTO-2.0). Code: `app/
 | F11 | Manuscripts are deleted on Saturday 8 May 2027 at 09:00 London, after a dry run on Monday 3 May; the winner's is kept. |
 | F12 | Writers from any country; the country comes from the house list (`app/lib/bookstore/countries.js`). |
 | F13 | A Word file carrying a binary OLE object is refused; a modern chart (an embedded clean `.xlsx`) passes. (8 Dec) |
+| — | **Names (9 Dec).** Writers' names go to ONE non-judging person, the **names keeper**, not the founders. A founder grants her by her account's email, and only founders grant or remove. Her name and email are never written into the repo, a report or a log. She sees the list with names and the eligibility controls; she can't work the switch or download. Every grant, removal and view of names is logged by uid and time. |
+| — | **Founders (9 Dec)** see the same list without names: number, title, word count, time received, country, the email's state, eligibility, and synopsis and manuscript downloads. |
+| — | **Eligibility (9 Dec)** uses the 12 reasons in the form mock's header, in that order; "Other" needs a note. Ineligible frees the place (F2); reopening after the latch stays by hand. |
+| — | **Deletion (9 Dec).** The 8 May deletion may skip the guard's backup copy for the manuscripts bucket and keep a **manifest** (names, generations, MD5s) instead (FTO-2.5). |
+| — | **The full rules** go up by Friday 18 December; their page comes in its own round when the text arrives. |
 
 ## The window
 
@@ -234,10 +239,39 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
   It gives up after six attempts or 23 hours (Resend keeps an idempotency key for 24), marking
   the record `gave_up` for the admin in FTO-2.4b. A voided number is never confirmed.
 
+## The admin list (FTO-2.4b)
+
+`/admin/fifty-to-one` draws one of two views, and the Functions decide on the server who sees what:
+
+| who | sees | does |
+|---|---|---|
+| a founder | every entry **without names**: number, title, word count, received, country, the email's state, eligibility; test entries in their own section | the switch, test mode, eligibility, downloads, the names keeper, the access log |
+| the names keeper | the same list **with names**: full name, pen name, email | eligibility only |
+| anyone else | "This page is for the competition team." | nothing |
+
+- **`fifty_to_one/keepers/{uid}`** `{ grantedAt, grantedBy }`: one keeper at most.
+  - The grant looks her account up by email on the server (Identity Toolkit, as admin), keeps the uid and drops the email.
+  - It refuses a founder, a second keeper, or an unknown address.
+- **`fifty_to_one/access_log/{push}`** `{ at, by, action, target? }`, recording:
+  - `grant` and `remove` (the target is the keeper's uid);
+  - `view_names`, on every list the keeper opens;
+  - `eligibility:*` and `download:*` (the target is the entry number).
+
+  Uids and times only. Founders see it with uids cut to their last six characters.
+- **`POST /api/fifty-to-one/list`:** a founder's answer is built without reading the identities at all.
+- **`POST /api/fifty-to-one/eligibility`:** a compare-and-swap on the entry's eligibility.
+  - Ineligible gives the place back (standing − 1).
+  - Back to pending or eligible takes it again (standing + 1), refused if 50 stand.
+  - The latch is untouched.
+  - Test entries never touch the tally.
+- **`POST /api/fifty-to-one/download`:** founders only.
+  - The object's generation must match the one recorded on arrival (409 if not).
+  - A 60-second signed GCS URL whose `response-content-disposition` saves the file as `F2O-nnn-manuscript.docx` or `F2O-nnn-synopsis.txt`, never under the writer's own file name.
+
 ## Owed before the rounds that need them
 
-- **FTO-2.5, deletion.** Ikenna's brief says deleting a manuscript leaves **no copy anywhere,
-  including the backup bucket**. The bulk-write guard (`scripts/safety/guard.mjs`) copies every
+- **FTO-2.5, deletion — RULED 9 Dec: the guard keeps a manifest, not the bytes, for this bucket.**
+  Ikenna's brief says deleting a manuscript leaves **no copy anywhere, including the backup bucket**. The bulk-write guard (`scripts/safety/guard.mjs`) copies every
   object it deletes into the backup bucket first, and CLAUDE.md says every production bulk write
   goes through it. The two meet only with a ruling: a guard mode for this bucket that keeps a
   manifest (names, generations, MD5s) instead of the bytes, named in `EXEMPT` in

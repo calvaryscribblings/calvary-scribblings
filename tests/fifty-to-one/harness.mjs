@@ -115,7 +115,7 @@ export async function tokenFor({ uid, verified = true } = {}) {
   else await post(idt(`accounts:signUp?key=${KEY}`), { email, password });
   const { localId, idToken } = await post(idt(`accounts:signInWithPassword?key=${KEY}`), { email, password, returnSecureToken: true });
   if (verified) await post(idt(`projects/${PROJECT}/accounts:update`), { localId, emailVerified: true }, true);
-  return { uid: localId, idToken };
+  return { uid: localId, idToken, email };
 }
 export async function clearAccounts() {
   await realFetch(`${AUTH}/emulator/v1/projects/${PROJECT}/accounts`, { method: 'DELETE' });
