@@ -35,6 +35,9 @@ const LOGO_HEIGHTS = {
 };
 const DENSITIES = [1, 2, 3];
 
+// The heights the confirmation email draws the logos at (the mock's part 4).
+const EMAIL_LOGO_HEIGHTS = { 'calvary-scribblings-logo': 52, 'linea-house-publishing-logo': 40 };
+
 export const JUDGES = ['ezioma-kalu', 'ever-obi', 'rosemary-okafor', 'ikenna-okeh', 'ikenna-okpara'];
 
 async function main() {
@@ -42,7 +45,7 @@ async function main() {
   if (!src) throw new Error('usage: node scripts/fifty-to-one/make-images.mjs <assets folder>');
   const SRC = resolve(src);
   mkdirSync(OUT_DIR, { recursive: true });
-  for (const f of readdirSync(OUT_DIR)) if (f.endsWith('.webp')) rmSync(join(OUT_DIR, f));
+  for (const f of readdirSync(OUT_DIR)) if (f.endsWith('.webp') || f.endsWith('-email.png')) rmSync(join(OUT_DIR, f));
 
   const manifest = { judges: {}, logos: {} };
 
@@ -71,8 +74,22 @@ async function main() {
     manifest.logos[name] = { width: meta.width, height: meta.height, widths };
   }
 
+  // FTO-2.4a — the confirmation email's logos. Mail apps (Outlook above all) don't show WebP, so
+  // each logo is also a PNG, at twice the height the email draws it (52 and 40 px), palette-packed.
+  // Served from the live site at /fifty-to-one-assets/<name>-email.png.
+  manifest.emailLogos = {};
+  for (const [name, shown] of Object.entries(EMAIL_LOGO_HEIGHTS)) {
+    const file = join(SRC, `${name}.png`);
+    const meta = await sharp(file).metadata();
+    const height = Math.min(shown * 2, meta.height);
+    const width = Math.round((height * meta.width) / meta.height);
+    await sharp(file).resize({ height }).png({ palette: true, quality: 90, compressionLevel: 9, effort: 10 })
+      .toFile(join(OUT_DIR, `${name}-email.png`));
+    manifest.emailLogos[name] = { file: `${name}-email.png`, width, height, shownHeight: shown, shownWidth: Math.round((shown * meta.width) / meta.height) };
+  }
+
   writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-  const n = Object.values(manifest).flatMap((g) => Object.values(g)).reduce((s, x) => s + x.widths.length, 0);
+  const n = Object.values(manifest).flatMap((g) => Object.values(g)).reduce((s, x) => s + (x.widths ? x.widths.length : 1), 0);
   console.log(`[fifty-to-one images] wrote ${n} files and the manifest`);
 }
 

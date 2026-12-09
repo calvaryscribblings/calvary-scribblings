@@ -21,7 +21,7 @@ const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:909
 export const STORAGE = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199'}`;
 
 /** Switches a test can flip to make the next calls fail, as an outage would. */
-export const faults = { copy: false, upload: false };
+export const faults = { copy: false, upload: false, resend: null };   // resend: an HTTP status to answer with, or 'timeout'
 
 /** Google's storage addresses, on the storage emulator (its copyTo lives at /b/…, not /storage/v1/b/…). */
 function storageTarget(url) {
@@ -41,7 +41,8 @@ export const ENV = Object.freeze({
   FROM_EMAIL: 'noreply@example.test',
 });
 
-export const sent = [];          // every email the stub "sent"
+export const sent = [];          // every email the stub DELIVERED (Resend's idempotency applied)
+export const attempts = [];      // every call made to Resend, delivered or not
 export const refused = [];       // every host the harness refused
 let realFetch = null;
 
@@ -67,8 +68,18 @@ export function install() {
       return realFetch(st, { ...rest, headers: { ...(init.headers || {}), Authorization: 'Bearer owner' } });
     }
     if (url.startsWith('https://api.resend.com/')) {
-      sent.push(JSON.parse(init.body || '{}'));
-      return new Response(JSON.stringify({ id: `stub-${sent.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      const headers = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+      const attempt = { ...JSON.parse(init.body || '{}'), idempotencyKey: headers['idempotency-key'] ?? null, delivered: false };
+      attempts.push(attempt);
+      if (faults.resend === 'timeout') { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; }
+      if (faults.resend) return new Response('{"message":"fault"}', { status: faults.resend });
+      // Resend's idempotency: a key it has seen answers with the first send and delivers nothing.
+      const seen = attempts.find((a) => a !== attempt && a.delivered && a.idempotencyKey && a.idempotencyKey === attempt.idempotencyKey);
+      if (seen) return new Response(JSON.stringify({ id: seen.id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      attempt.delivered = true;
+      attempt.id = `stub-${attempts.length}`;
+      sent.push(attempt);
+      return new Response(JSON.stringify({ id: attempt.id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) return realFetch(input, init);
     refused.push(new URL(url).host);

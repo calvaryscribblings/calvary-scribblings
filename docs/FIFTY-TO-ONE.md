@@ -208,6 +208,32 @@ Built from the approved mock (parts 1–3). Every word is in `app/lib/fiftyToOne
   - `npm run test:fto:emulator`: rules, Functions and entry, 40-odd cases;
   - `npm run test:fto:form`: the form in a browser on `next dev`, against the emulators.
 
+## The confirmation email (FTO-2.4a)
+
+From part 4 of the approved mock, wording and all: `app/lib/fiftyToOneMail.js` (HTML and plain
+text). Tables and inline styles; no style sheet; the web fonts with Georgia as the fallback
+everywhere; the logos as PNGs at twice their drawn size from the live site
+(`/fifty-to-one-assets/*-email.png`, made by `make-images.mjs`); everything the writer typed is escaped.
+
+- **Sent by the entry Function**, after the entry is recorded, to the account's verified address,
+  from `Calvary Scribblings <FROM_EMAIL>`, `reply_to admin@`. Subject "Your Fifty to One entry:
+  F2O-nnn"; a founder's test entry gets "[Test] " first.
+- **Exactly once.** The ledger (`fifty_to_one/mail/{entryNo}`, `…/test/mail/{T-nnn}`) is claimed
+  create-only before the first send and by compare-and-swap before each retry. Every attempt for
+  one entry carries the same Resend `Idempotency-Key` (`fifty-to-one-<entryNo>`), so a send that
+  timed out after Resend accepted it is never delivered twice.
+- **A failed send never fails the entry.** The writer gets their number either way, and the screen
+  says "We’ve emailed a confirmation to …" only when the send succeeded. The failure is recorded,
+  and **`POST /api/fifty-to-one/mail-tick`** retries it. That tick runs every 15 minutes as a second
+  step of `.github/workflows/proofs-mail.yml`, which is already on the clock, with the ops token.
+- **What the tick retries:**
+  - a failed send, at once;
+  - a send left "sending" by a request that died, after 10 minutes;
+  - an entry with no ledger record at all.
+
+  It gives up after six attempts or 23 hours (Resend keeps an idempotency key for 24), marking
+  the record `gave_up` for the admin in FTO-2.4b. A voided number is never confirmed.
+
 ## Owed before the rounds that need them
 
 - **FTO-2.5, deletion.** Ikenna's brief says deleting a manuscript leaves **no copy anywhere,

@@ -56,3 +56,14 @@ jobs:
         shell: bash   # pipefail: the script's own exit status still fails the step (W12)
         run: |
           node scripts/proofs/mail-tick.mjs 2>&1 | node scripts/ops/log-guard.mjs
+
+      # FTO-2.4a — the Fifty to One confirmations that failed, tried again (functions/api/fifty-to-one/
+      # _mail.js: exactly once by the ledger and Resend's idempotency key; given up at 23 hours).
+      # Counts only in the log. Runs even if the step above failed: they are separate emails.
+      - name: Fifty to One confirmations, retried
+        if: ${{ !cancelled() }}
+        env:
+          PROOFS_SERVICE_ACCOUNT: ${{ runner.temp }}/serviceAccountKey.json
+        shell: bash
+        run: |
+          node scripts/fifty-to-one/mail-tick.mjs 2>&1 | node scripts/ops/log-guard.mjs

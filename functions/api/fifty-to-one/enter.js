@@ -3,7 +3,7 @@
 //   Authorization: Bearer <Firebase ID token>
 //   multipart/form-data:  entry = JSON of the fields   manuscript = the file
 //
-//   200 { entryNo, title, receivedAt, test }
+//   200 { entryNo, title, receivedAt, test, mailSent }
 //   400 { code: 'fields', errors }  |  { code: 'manuscript', reason }  |  { code: 'bad_request' }
 //   401 { code: 'signed_out' }       403 { code: 'email_unverified' }
 //   409 { code: 'closed' | 'full' | 'already_entered' | 'busy' }
@@ -38,6 +38,7 @@ import { isFounder } from '../../../app/lib/founders.js';
 import { isId } from '../../../app/lib/ids.js';
 import { CAP, entryState } from '../../../app/lib/fiftyToOne.js';
 import { FTO_PATHS, LIMITS, OBJECTS, RULES_VERSION, checkManuscript, validateEntryFields } from '../../../app/lib/fiftyToOneEntry.js';
+import { claimAndSend } from './_mail.js';
 import {
   json, readPath, putIfUnchanged, putIfAbsent, removePath, patchRoot, controlOf, tallyOf, incrementPath,
   serviceTokenWithStorage, putObject, copyObject, deleteObject,
@@ -215,7 +216,15 @@ export async function handleEnter({ request, env }, { now = Date.now(), rulesVer
     return fail(502, 'failed');
   }
   await deleteObject(token, staging);
-  return json({ entryNo, title: v.title, receivedAt: now, test: testMode });
+
+  // ── 6. the confirmation (FTO-2.4a): sent once, never failing the entry; a failed send is
+  // retried by the mail tick (_mail.js). The screen says it was emailed only when it was. ──
+  const mail = await claimAndSend(env, token, {
+    to: me.email,
+    entry: { entryNo, title: v.title, receivedAt: now, fileName, size: bytes.length, test: testMode },
+    now,
+  }).catch(() => ({ sent: false }));
+  return json({ entryNo, title: v.title, receivedAt: now, test: testMode, mailSent: mail.sent === true });
 }
 
 export const onRequestPost = (context) => handleEnter(context);

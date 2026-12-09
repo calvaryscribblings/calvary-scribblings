@@ -170,3 +170,13 @@ export async function incrementPath(env, token, path, by) {
   if (!Number.isFinite(v)) throw new Error('increment_value');
   return v;
 }
+
+/** The keys under a path (RTDB shallow read), or [] when there is nothing there. */
+export async function readKeys(env, token, path) {
+  const res = await fetch(`${dbBase(env)}/${path}.json?shallow=true`, {
+    headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`keys_${res.status}`);
+  const v = await res.json();
+  return v && typeof v === 'object' ? Object.keys(v) : [];
+}

@@ -28,6 +28,8 @@ export const FTO_PATHS = Object.freeze({
   testIdentity: (testNo) => `${FTO_ROOT}/test/identities/${testNo}`,
   testTally: `${FTO_ROOT}/test/tally`,                  // { issued }: T- numbers, never the real tally
   testFounder: (uid) => `${FTO_ROOT}/test/founders/${uid}`, // true while a founder's test mode is on
+  mailRoot: `${FTO_ROOT}/mail`,                        // FTO-2.4a: the confirmations' ledger
+  testMailRoot: `${FTO_ROOT}/test/mail`,
 });
 
 // The manuscripts' own bucket (ruling F6): London, uniform access, public access prevention, NO

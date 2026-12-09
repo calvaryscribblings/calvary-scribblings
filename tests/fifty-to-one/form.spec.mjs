@@ -17,7 +17,7 @@ import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
 import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
-import { ENV, PROJECT, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects } from './harness.mjs';
+import { ENV, PROJECT, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
 import { docx, REFUSED, DOCX } from './fixtures.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
@@ -123,8 +123,9 @@ test('a founder in test mode sees the form before the window, sends a real file,
   await expect(page.locator('[data-entry-no]')).toHaveText('T-001');
   await expect(page.locator('[data-entry="sent"]')).toContainText('The Long Road');
   await expect(page.locator('[data-entry="sent"]')).toContainText('London time');
-  // no confirmation email exists yet (FTO-2.4), so the page doesn't claim one
-  await expect(page.locator('[data-entry="sent"]')).not.toContainText('emailed');
+  // FTO-2.4a: the confirmation went (to the Resend stub), so the page says so, to the account's address
+  await expect(page.locator('[data-entry="sent"]')).toContainText(/We’ve emailed a confirmation to fto\d+@example\.test\./);
+  expect(sent.at(-1).subject).toBe('[Test] Your Fifty to One entry: T-001');
   expect(await listObjects('')).toEqual(['test/T-001/manuscript.docx', 'test/T-001/synopsis.txt']);
   expect(await get(FTO_PATHS.tally)).toBe(null);
   // and the page now says this account has entered
@@ -197,6 +198,8 @@ test('a writer enters: the number on screen, and then "you’ve entered" for goo
   await page.click('.fto-send');
   await expect(page.locator('[data-entry-no]')).toHaveText('F2O-001');
   await expect(page.locator('[data-entry="sent"]')).toContainText('The longlist of 25 is announced on Thursday 28 January.');
+  await expect(page.locator('[data-entry="sent"]')).toContainText('We’ve emailed a confirmation to');
+  expect(sent.at(-1).subject).toBe('Your Fifty to One entry: F2O-001');
   expect(await get(FTO_PATHS.tally)).toEqual({ issued: 1, standing: 1 });
   await page.reload(); await signIn(page, u.uid);
   await expect(page.locator('[data-entry="entered"]')).toContainText('Your entry number is F2O-001, for The Long Road. It’s one entry per account.');

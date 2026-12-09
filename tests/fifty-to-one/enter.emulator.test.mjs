@@ -22,7 +22,7 @@ const IN_WINDOW = OPENS_MS + 3_600_000;
 const RULES = '2026-12-20';
 
 before(async () => { install(); await clearAccounts(); });
-beforeEach(async () => { await wipe(); await wipeObjects(); faults.copy = false; faults.upload = false; });
+beforeEach(async () => { await wipe(); await wipeObjects(); faults.copy = false; faults.upload = false; faults.resend = null; });
 after(() => clearAccounts());
 
 function entryRequest(token, { fields = goodFields(), bytes = docx(), name = 'the-long-road.docx', type = DOCX, headers = {} } = {}) {
@@ -65,7 +65,7 @@ test('an entry: its number, its writing in the bucket, the person kept apart', a
   const r = await enter(w.idToken, { bytes });
   assert.equal(r.status, 200);
   assert.equal(r.cache, 'no-store');
-  assert.deepEqual(r.body, { entryNo: 'F2O-001', title: 'The Long Road', receivedAt: IN_WINDOW, test: false });
+  assert.deepEqual(r.body, { entryNo: 'F2O-001', title: 'The Long Road', receivedAt: IN_WINDOW, test: false, mailSent: true });
 
   const rec = await get(FTO_PATHS.entry('F2O-001'));
   assert.equal(rec.title, 'The Long Road');
@@ -237,7 +237,7 @@ test('a founder with test mode on enters a TEST entry: T- numbers, own paths, ne
 
   const r = await enter(f.idToken, {}, { now: OPENS_MS - 86_400_000, rulesVersion: null });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { entryNo: 'T-001', title: 'The Long Road', receivedAt: OPENS_MS - 86_400_000, test: true });
+  assert.deepEqual(r.body, { entryNo: 'T-001', title: 'The Long Road', receivedAt: OPENS_MS - 86_400_000, test: true, mailSent: true });
   assert.equal(await get(FTO_PATHS.tally), null);
   assert.equal(await get(FTO_PATHS.entry('T-001')), null);
   assert.equal((await get(FTO_PATHS.testEntry('T-001'))).rulesVersion, 'unpublished');
@@ -273,7 +273,6 @@ test('me: who is asking, whether their email is confirmed, and their entry', asy
   assert.equal((await me(u.idToken)).verified, false);
 });
 
-test('nothing left for anywhere but the emulators, and no email was sent (that is FTO-2.4)', () => {
+test('nothing left for anywhere but the emulators', () => {
   assert.deepEqual(refused, []);
-  assert.equal(sent.length, 0);
 });

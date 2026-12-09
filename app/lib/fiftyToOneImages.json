@@ -76,5 +76,21 @@
         636
       ]
     }
+  },
+  "emailLogos": {
+    "calvary-scribblings-logo": {
+      "file": "calvary-scribblings-logo-email.png",
+      "width": 95,
+      "height": 104,
+      "shownHeight": 52,
+      "shownWidth": 48
+    },
+    "linea-house-publishing-logo": {
+      "file": "linea-house-publishing-logo-email.png",
+      "width": 184,
+      "height": 80,
+      "shownHeight": 40,
+      "shownWidth": 92
+    }
   }
 }
