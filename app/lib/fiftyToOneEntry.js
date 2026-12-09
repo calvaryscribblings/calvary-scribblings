@@ -26,6 +26,8 @@ export const FTO_PATHS = Object.freeze({
   testEntry: (testNo) => `${FTO_ROOT}/test/entries/${testNo}`,
   testClaim: (uid) => `${FTO_ROOT}/test/claims/${uid}`,
   testIdentity: (testNo) => `${FTO_ROOT}/test/identities/${testNo}`,
+  testTally: `${FTO_ROOT}/test/tally`,                  // { issued }: T- numbers, never the real tally
+  testFounder: (uid) => `${FTO_ROOT}/test/founders/${uid}`, // true while a founder's test mode is on
 });
 
 // The manuscripts' own bucket (ruling F6): London, uniform access, public access prevention, NO
@@ -295,7 +297,7 @@ async function checkDocx(b) {
   const dir = zipDirectory(b);
   if (dir.error) return { ok: false, reason: dir.error };
   const names = new Set(dir.entries.map((e) => e.name));
-  if (dir.entries.some((e) => DOCX_REFUSED.some((re) => re.test(e.name)))) return { ok: false, reason: 'macros_or_objects' };
+  if (dir.entries.some((e) => DOCX_REFUSED.some((re) => re.test(e.name)))) return { ok: false, reason: 'macros' };
   // The main document is wherever the package's own relationships say (word/document.xml in every
   // exporter seen, but the format allows any path).
   let main = 'word/document.xml';
@@ -308,14 +310,16 @@ async function checkDocx(b) {
   }
   if (!names.has('[Content_Types].xml') || !names.has(main)) return { ok: false, reason: 'not_a_docx' };
   for (const e of dir.entries.filter((x) => EMBEDDED.test(x.name) && !x.name.endsWith('/'))) {
-    if (!EMBEDDED_OOXML.test(e.name) || !(await embeddedPackageIsClean(b, e))) return { ok: false, reason: 'macros_or_objects' };
+    if (!EMBEDDED_OOXML.test(e.name) || !(await embeddedPackageIsClean(b, e))) return { ok: false, reason: 'embedded_object' };
   }
   const ct = await zipRead(b, dir.entries.find((e) => e.name === '[Content_Types].xml'), 1024 * 1024);
   if (!ct) return { ok: false, reason: 'not_a_docx' };
   const types = new TextDecoder().decode(ct);
-  if (/macroEnabled/i.test(types)) return { ok: false, reason: 'macros_or_objects' };
+  if (/macroEnabled/i.test(types)) return { ok: false, reason: 'macros' };
   if (!types.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')) {
-    return { ok: false, reason: 'not_a_docx' };   // a template (.dotx) or anything else
+    // A Word template (.dotx) is refused as one, so the writer is told what to do; anything else
+    // that is not a document is unreadable.
+    return { ok: false, reason: /wordprocessingml\.template\.main\+xml/.test(types) ? 'word_template' : 'not_a_docx' };
   }
   const link = await remoteLink(b, dir.entries);
   if (link) return { ok: false, reason: link };
@@ -462,6 +466,19 @@ async function checkPdf(b) {
   return { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE };
 }
 
+// A password-protected .docx is not a ZIP: Word wraps it in an OLE container (the same signature as
+// an old .doc) holding an "EncryptedPackage" stream. Its name, in UTF-16, tells the two apart.
+const ENCRYPTED_PACKAGE = Array.from('EncryptedPackage').flatMap((c) => [c.charCodeAt(0), 0]);
+function isEncryptedOoxml(b) {
+  const lim = Math.min(b.length, 1024 * 1024) - ENCRYPTED_PACKAGE.length;
+  for (let i = 0; i <= lim; i++) {
+    let k = 0;
+    while (k < ENCRYPTED_PACKAGE.length && b[i + k] === ENCRYPTED_PACKAGE[k]) k++;
+    if (k === ENCRYPTED_PACKAGE.length) return true;
+  }
+  return false;
+}
+
 // The PDF header may sit anywhere in the first 1,024 bytes (ISO 32000), and readers accept that.
 function pdfHeaderAt(b) {
   const lim = Math.min(b.length - 5, 1024);
@@ -481,8 +498,29 @@ export async function checkManuscript(bytes, declaredType = '') {
   let result;
   if (pdfHeaderAt(b) >= 0) result = await checkPdf(b);                                              // %PDF- (within 1 KB)
   else if (startsWith(b, [0x50, 0x4b, 0x03, 0x04])) result = await checkDocx(b);                   // PK..
-  else if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) result = { ok: false, reason: 'old_word_format' }; // .doc
+  else if (startsWith(b, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) result = { ok: false, reason: isEncryptedOoxml(b) ? 'encrypted' : 'old_word_format' }; // .doc, or a password-protected .docx
   else result = { ok: false, reason: 'wrong_type' };
   if (result.ok && declaredType && declaredType !== result.contentType) return { ok: false, reason: 'type_mismatch' };
   return result;
 }
+
+/**
+ * Every reason checkManuscript can give, and the message group it belongs to on the form
+ * (app/lib/fiftyToOneCopy.js holds the words). Kept here so a new reason cannot go unworded:
+ * tests/ci/fifty-to-one-entry.test.mjs checks every reason has a group.
+ */
+export const MANUSCRIPT_REASONS = Object.freeze({
+  wrong_type: 'wrong_type',
+  old_word_format: 'old_word_format',
+  word_template: 'word_template',
+  too_large: 'too_large',
+  empty: 'empty',
+  not_a_zip: 'unreadable', zip64: 'unreadable', too_many_parts: 'unreadable', too_large_unpacked: 'unreadable',
+  not_a_docx: 'unreadable', pdf_unreadable: 'unreadable',
+  encrypted: 'encrypted',
+  type_mismatch: 'type_mismatch',
+  macros: 'macros',
+  embedded_object: 'embedded_object',
+  remote_link: 'remote_link',
+  pdf_active_content: 'pdf_active_content',
+});

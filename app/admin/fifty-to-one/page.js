@@ -88,6 +88,23 @@ export default function FiftyToOneAdmin() {
                   </div>
                   <p style={S.quiet}>{MODE_WORDS[d.mode][1]}</p>
                 </section>
+                {!d.rulesPublished && (
+                  <section style={S.card} data-rules="unpublished">
+                    <div style={S.kind}>Entries can’t open yet</div>
+                    <p style={S.quiet}>The full rules aren’t published, so the page never shows “Enter your novel”, whatever the switch says, and no real entry can be made. They open once the rules are published and their date is set as the rules version. Your test mode works now.</p>
+                  </section>
+                )}
+                <section style={S.card} data-test-mode={d.testMode ? 'on' : 'off'}>
+                  <div style={S.kind}>Test mode, for your account</div>
+                  <p style={S.quiet}>{d.testMode
+                    ? 'On. The form shows for you on the live page, whatever the clock says. Your entries are numbered T-001 upward, kept apart from the real ones, and never count towards the 50.'
+                    : 'Off. Turn it on to try the form on the live page with your own files.'}</p>
+                  <div style={S.row}>
+                    <button type="button" disabled={busy} aria-pressed={d.testMode} style={{ ...S.ghost, ...(d.testMode ? S.on : {}) }} onClick={() => act({ action: 'testMode', on: !d.testMode })}>{d.testMode ? 'Turn test mode off' : 'Turn test mode on'}</button>
+                    {d.testMode && <button type="button" disabled={busy} style={S.ghost} onClick={() => act({ action: 'clearMyTest' })}>Let me enter again</button>}
+                  </div>
+                  {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until they are cleared before 5 January.</p>}
+                </section>
                 {d.latched && (
                   <section style={S.card}>
                     <div style={S.kind}>Held closed</div>

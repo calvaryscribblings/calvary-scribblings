@@ -4,18 +4,31 @@
 //   oauth2.googleapis.com/token          → a dummy admin token ("owner", which the emulators accept)
 //   identitytoolkit accounts:lookup      → the AUTH EMULATOR (a real emulator ID token)
 //   the database (FAKE host)             → the DATABASE EMULATOR, namespace NS
+//   storage.googleapis.com               → the STORAGE EMULATOR (the entries bucket, by name)
 //   api.resend.com                       → a stub that records each email and sends nothing
 //   anything else                        → refused, and counted
 //
 // The pattern is tests/square/dm-route.mjs's (W55.2).
 
 import { generateKeyPairSync } from 'node:crypto';
+import { ENTRIES_BUCKET } from '../../app/lib/fiftyToOneEntry.js';
 
 export const PROJECT = process.env.GCLOUD_PROJECT || 'demo-calvary-fto';
 export const NS = 'demo-calvary-fto-functions';
 const FAKE = 'https://fto.emulator.test';
 const DB = `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000'}`;
 const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099'}`;
+export const STORAGE = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199'}`;
+
+/** Switches a test can flip to make the next calls fail, as an outage would. */
+export const faults = { copy: false, upload: false };
+
+/** Google's storage addresses, on the storage emulator (its copyTo lives at /b/…, not /storage/v1/b/…). */
+function storageTarget(url) {
+  if (url.startsWith('https://storage.googleapis.com/upload/storage/v1/')) return `${STORAGE}${url.slice('https://storage.googleapis.com'.length)}`;
+  if (url.startsWith('https://storage.googleapis.com/storage/v1/')) return `${STORAGE}/${url.slice('https://storage.googleapis.com/storage/v1/'.length)}`;
+  return null;
+}
 const KEY = 'emulator-api-key';
 
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
@@ -46,6 +59,12 @@ export function install() {
     if (url.startsWith(FAKE)) {
       const u = new URL(url);
       return realFetch(`${DB}${u.pathname}?ns=${NS}${u.search ? `&${u.search.slice(1)}` : ''}`, { ...rest, headers: { ...(init.headers || {}), Authorization: 'Bearer owner' } });
+    }
+    const st = storageTarget(url);
+    if (st) {
+      if (faults.copy && /\/copyTo\//.test(url)) return new Response('{"error":"fault"}', { status: 503 });
+      if (faults.upload && url.includes('/upload/')) return new Response('{"error":"fault"}', { status: 503 });
+      return realFetch(st, { ...rest, headers: { ...(init.headers || {}), Authorization: 'Bearer owner' } });
     }
     if (url.startsWith('https://api.resend.com/')) {
       sent.push(JSON.parse(init.body || '{}'));
@@ -96,3 +115,17 @@ export const request = (path, { method = 'GET', token, body } = {}) => new Reque
   headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
   body: body ? JSON.stringify(body) : undefined,
 });
+
+// ── the storage emulator, as admin ──────────────────────────────────────────────────────────
+export async function listObjects(prefix = '') {
+  const r = await realFetch(`${STORAGE}/b/${ENTRIES_BUCKET}/o?prefix=${encodeURIComponent(prefix)}`, { headers: { Authorization: 'Bearer owner' } });
+  if (!r.ok) return [];
+  return ((await r.json()).items || []).map((i) => i.name).sort();
+}
+export async function readObject(name) {
+  const r = await realFetch(`${STORAGE}/b/${ENTRIES_BUCKET}/o/${encodeURIComponent(name)}?alt=media`, { headers: { Authorization: 'Bearer owner' } });
+  return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+}
+export async function wipeObjects() {
+  for (const n of await listObjects('')) await realFetch(`${STORAGE}/b/${ENTRIES_BUCKET}/o/${encodeURIComponent(n)}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+}

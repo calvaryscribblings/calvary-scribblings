@@ -105,7 +105,17 @@ test('the five judges, in order, with their portraits', async ({ page }) => {
   expect(Math.round(width)).toBe(vw >= 460 ? 196 : Math.round((vw - 68) / 2));
 });
 
-test('the hero button follows the clock', async ({ page }) => {
+// FTO-2.3: while the full rules are unpublished (RULES_VERSION null, as shipped), the public page
+// never reads "open", whatever the clock or the switch says. Where a case needs the open state,
+// the status (played in the browser below) says the rules are published, as it will once they are.
+async function withStatus(page, answer) {
+  await page.route('**/api/fifty-to-one/status', (route) => (answer === 503
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
+    : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body: JSON.stringify(answer) })));
+}
+const RULES_OUT = { control: 'auto', full: false, rules: true };
+
+test('the hero button follows the clock (as shipped: the rules unpublished, so never "open")', async ({ page }) => {
   const btn = page.locator('.fto-hero [data-state]');
 
   await open(page, ANNOUNCEMENT);
@@ -116,55 +126,62 @@ test('the hero button follows the clock', async ({ page }) => {
   await expect(btn).toHaveAttribute('data-state', 'soon');
 
   await open(page, OPEN_AT);
-  await expect(btn).toHaveText('Enter your novel');
-  await expect(btn).toHaveAttribute('href', '#enter');
-
-  await open(page, LAST_MINUTE);
-  await expect(btn).toHaveAttribute('data-state', 'open');
+  await expect(btn).toHaveText('Entries open Tuesday 5 January');
 
   await open(page, CLOSED_AT);
   await expect(btn).toHaveText('Entries are closed');
   expect(await btn.evaluate((el) => el.tagName)).toBe('P');
 });
 
-// FTO-2.2: /api/fifty-to-one/status adds the switch and "full" to the clock (never a count, F9).
-// The export has no Functions, so the answer is played in the browser; without one the status
-// call 404s and the button follows the clock alone, as every test above shows.
-async function withStatus(page, answer) {
-  await page.route('**/api/fifty-to-one/status', (route) => (answer === 503
-    ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
-    : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Cache-Control': 'no-store' }, body: JSON.stringify(answer) })));
-}
+test('once the rules are published, the clock opens it at 00:00 and it stays open until the last minute', async ({ page }) => {
+  const btn = page.locator('.fto-hero [data-state]');
+  await withStatus(page, RULES_OUT);
+  await open(page, BEFORE_OPEN);
+  await expect(btn).toHaveText('Entries open Tuesday 5 January');
+  await open(page, OPEN_AT);
+  await expect(btn).toHaveText('Enter your novel');
+  await expect(btn).toHaveAttribute('href', '#enter');
+  await open(page, LAST_MINUTE);
+  await expect(btn).toHaveAttribute('data-state', 'open');
+});
 
 test('the switch and the cap, from the status', async ({ page }) => {
   const btn = page.locator('.fto-hero [data-state]');
-  await withStatus(page, { control: 'closed', full: false });
+  await withStatus(page, { ...RULES_OUT, control: 'closed' });
   await open(page, OPEN_AT);
   await expect(btn).toHaveText('Entries are closed');
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
-  await withStatus(page, { control: 'auto', full: true });
+  await withStatus(page, { ...RULES_OUT, full: true });
   await open(page, OPEN_AT);
   await expect(btn).toHaveText('All 50 places are taken');
   expect(await btn.evaluate((el) => el.tagName)).toBe('P');
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
-  await withStatus(page, { control: 'open', full: false });
+  await withStatus(page, { ...RULES_OUT, control: 'open' });
   await open(page, ANNOUNCEMENT);
   await expect(btn).toHaveText('Enter your novel');
+
+  // the switch open, but the rules unpublished: still not open
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
+  await withStatus(page, { control: 'open', full: false, rules: false });
+  await open(page, OPEN_AT);
+  await expect(btn).toHaveText('Entries open Tuesday 5 January');
 });
 
-test('when the status cannot be read, the clock alone decides', async ({ page }) => {
+test('when the status cannot be read, the clock alone decides, and the rules count as unpublished', async ({ page }) => {
   await withStatus(page, 503);
   await open(page, OPEN_AT);
-  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Enter your novel');
-  await open(page, ANNOUNCEMENT);
   await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries open Tuesday 5 January');
+  await open(page, CLOSED_AT);
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries are closed');
 });
 
 test('the button turns at midnight without a reload', async ({ page }) => {
+  await withStatus(page, RULES_OUT);
   await page.clock.install({ time: new Date(OPEN_AT.getTime() - 30_000) });
   await page.goto('/fifty-to-one');
   const btn = page.locator('.fto-hero [data-state]');

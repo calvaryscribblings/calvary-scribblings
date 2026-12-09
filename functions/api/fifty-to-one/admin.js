@@ -4,6 +4,9 @@
 //
 //   { action: 'read' }                         → { mode, latched, standing, issued, cap, full }
 //   { action: 'set', mode: 'auto'|'open'|'closed' }
+//   { action: 'testMode', on: boolean }        FTO-2.3: this founder's test mode (F10)
+//   { action: 'clearMyTest' }                   FTO-2.3: forget this founder's test entry, so the
+//                                               form can be tried again (the entry itself stays)
 //   { action: 'reopen' }                        clears the latch (Ikenna's rule: after the 50th
 //                                               entry, closed until reopened by hand). Refused while
 //                                               50 entries still stand (F1: the cap is above the
@@ -15,13 +18,16 @@
 
 import { lookupUser } from '../bookstore/_lib.js';
 import { isFounder } from '../../../app/lib/founders.js';
-import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
-import { CAP, heroState } from '../../../app/lib/fiftyToOne.js';
-import { MODES, json, putIfUnchanged, readState, serviceToken } from './_fto.js';
+import { FTO_PATHS, RULES_VERSION } from '../../../app/lib/fiftyToOneEntry.js';
+import { CAP, entryState } from '../../../app/lib/fiftyToOne.js';
+import { MODES, json, patchRoot, putIfUnchanged, readPath, readState, removePath, serviceToken } from './_fto.js';
 
-// `state` is what the page's button shows now, by the server's clock.
-const view = ({ control, tally }, now) => ({
-  state: heroState({ now, count: tally.standing, control: control.mode, latched: control.latched }),
+// `state` is what the page's button shows now, by the server's clock (never "open" while the
+// rules are unpublished). `testMode` is the calling founder's own.
+const view = ({ control, tally }, now, testMode = false) => ({
+  state: entryState({ now, count: tally.standing, control: control.mode, latched: control.latched, rulesPublished: RULES_VERSION !== null }),
+  rulesPublished: RULES_VERSION !== null,
+  testMode,
   mode: control.mode,
   latched: control.latched,
   standing: tally.standing,
@@ -41,7 +47,8 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Invalid request.' }, 400); }
   const action = body?.action;
-  if (!['read', 'set', 'reopen'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  if (!['read', 'set', 'reopen', 'testMode', 'clearMyTest'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  if (action === 'testMode' && typeof body.on !== 'boolean') return json({ error: 'Invalid request.' }, 400);
   if (action === 'set' && !MODES.includes(body.mode)) return json({ error: 'Invalid mode.' }, 400);
 
   let token, state;
@@ -52,7 +59,24 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
     console.error('[fifty-to-one/admin] read failed:', String(e?.message || e).slice(0, 40));
     return json({ error: 'Couldn’t read the competition just now.' }, 502);
   }
-  if (action === 'read') return json(view(state, now));
+  const testPath = FTO_PATHS.testFounder(me.localId);
+  let testMode;
+  try { testMode = (await readPath(env, token, testPath)).value === true; } catch { testMode = false; }
+  if (action === 'read') return json(view(state, now, testMode));
+  if (action === 'testMode' || action === 'clearMyTest') {
+    try {
+      if (action === 'testMode') {
+        await patchRoot(env, token, { [testPath]: body.on ? true : null });
+        testMode = body.on;
+      } else {
+        await removePath(env, token, FTO_PATHS.testClaim(me.localId));
+      }
+    } catch (e) {
+      console.error('[fifty-to-one/admin] test write failed:', String(e?.message || e).slice(0, 40));
+      return json({ error: 'Couldn’t change test mode just now.' }, 502);
+    }
+    return json(view(state, now, testMode));
+  }
 
   let next;
   if (action === 'set') {
@@ -70,7 +94,7 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
     console.error('[fifty-to-one/admin] write failed:', String(e?.message || e).slice(0, 40));
     return json({ error: 'Couldn’t change the switch just now.' }, 502);
   }
-  return json(view({ control: { mode: next.mode, latched: next.latched }, tally: state.tally }, now));
+  return json(view({ control: { mode: next.mode, latched: next.latched }, tally: state.tally }, now, testMode));
 }
 
 export const onRequestPost = (context) => handleAdmin(context);

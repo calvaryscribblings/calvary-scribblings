@@ -54,3 +54,15 @@ export function heroState({ now, count = null, control = null, latched = false }
   if (now >= CLOSES_MS) return 'closed';
   return 'open';
 }
+
+/**
+ * FTO-2.3 — the state the PUBLIC sees: heroState, except that entries never read "open" while the
+ * full rules are unpublished (RULES_VERSION null in app/lib/fiftyToOneEntry.js), whatever the
+ * switch says: nobody can agree to rules that do not exist. The button then keeps its opening
+ * words before and during the window, and "closed" or "full" still show as they are.
+ * A founder's test mode is not public and does not go through here.
+ */
+export function entryState({ now, count = null, control = null, latched = false, rulesPublished = false } = {}) {
+  const s = heroState({ now, count, control, latched });
+  return s === 'open' && rulesPublished !== true ? 'soon' : s;
+}

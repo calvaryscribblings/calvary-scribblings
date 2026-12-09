@@ -36,7 +36,9 @@
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import HeroButton from './HeroButton';
-import { heroState } from '../lib/fiftyToOne.js';
+import EntrySection from './EntrySection';
+import { entryState } from '../lib/fiftyToOne.js';
+import { RULES_VERSION } from '../lib/fiftyToOneEntry.js';
 import IMAGES from '../lib/fiftyToOneImages.json';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
@@ -263,6 +265,74 @@ const CSS = `
 .fto-ready li{display:flex;gap:12px;align-items:flex-start;font-size:clamp(18px,1.4vw,20px);font-weight:500;line-height:1.45;color:#F5F0E8}
 .fto-ready svg{margin-top:4px}
 
+.fto-card{text-align:left}
+.fto-card .fto-kicker{text-align:left}
+.fto-card-title{margin:10px 0 0;font-size:clamp(30px,3.4vw,40px);font-weight:700;line-height:1.08;color:#FFFFFF}
+.fto-card-body{margin:10px 0 0;font-size:clamp(19px,1.6vw,21px);font-weight:600;line-height:1.45;color:#E4D8EF}
+.fto-card-body-tight{margin-top:14px}
+.fto-card-hint{margin:12px 0 0;font-size:16.5px;font-weight:600;font-style:italic;line-height:1.4;color:#CDBBE3}
+.fto-card-hint a,.fto-card a{color:#FFFFFF}
+.fto-light-btn{margin-top:18px;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;border:0;background:#F5F0E8;font-family:inherit;font-size:20px;font-weight:700;color:#2A0B4F;cursor:pointer}
+.fto-outline-btn{margin-top:18px;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;border:2px solid #E4D8EF;background:transparent;font-family:inherit;font-size:20px;font-weight:700;color:#FFFFFF;cursor:pointer}
+.fto-outline-btn:disabled{opacity:.7;cursor:default}
+.fto-number-box{margin-top:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px;text-align:center}
+.fto-number-label{margin:0;font-family:'Cinzel',Georgia,serif;font-size:13px;font-weight:700;letter-spacing:2px;color:#CDBBE3}
+.fto-number{margin:6px 0 0;font-family:'Cinzel',Georgia,serif;font-size:44px;font-weight:700;letter-spacing:2px;line-height:1.1;color:#C9A84C}
+.fto-sent-facts{margin-top:14px;display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(255,255,255,.16);padding-top:14px}
+.fto-sent-facts p{margin:0;font-size:18px;font-weight:600;line-height:1.4;color:#FFFFFF}
+.fto-fact-label{font-family:'Cinzel',Georgia,serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#CDBBE3}
+
+.fto-form-head{text-align:center}
+.fto-form{margin:40px 0 0;background:#FFFFFF;border-radius:20px;padding:clamp(22px,3vw,40px);text-align:left;color:#1F1430}
+.fto-test-note{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#E9E0F2;font-size:17px;font-weight:700;line-height:1.4;color:#2A0B4F}
+.fto-signed-in{margin:0;font-size:17px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
+.fto-link-btn{padding:0;border:0;background:none;font:inherit;font-style:italic;color:#4A1A85;text-decoration:underline;cursor:pointer}
+.fto-fieldset{margin:24px 0 0;padding:0;border:0;min-width:0}
+.fto-fieldset:focus{outline:none}
+.fto-rule+.fto-fieldset{margin-top:0}
+.fto-legend{padding:0;font-family:'Cinzel',Georgia,serif;font-size:15px;font-weight:700;letter-spacing:2px;line-height:1.3;color:#2A0B4F}
+.fto-grid{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px 24px}
+.fto-stack{margin-top:18px;display:flex;flex-direction:column;gap:22px}
+.fto-stack-tight{margin-top:18px}
+.fto-narrow{max-width:320px}
+.fto-label{display:block;margin:0;font-size:19px;font-weight:700;line-height:1.3;color:#1F1430}
+.fto-opt{font-weight:600;font-style:italic;color:#5E5470}
+.fto-field{margin-top:8px;width:100%;height:52px;padding:0 16px;border:1.5px solid #CDBBE3;border-radius:12px;background:#FFFFFF;font-family:'Cormorant Garamond',Georgia,serif;font-size:20px;font-weight:600;color:#1F1430}
+.fto-field-bad{border:2px solid #9B1C31}
+.fto-field-locked{margin-top:0;padding-right:112px;border-color:#E4D8EF;background:#F5F0E8;color:#2D2140}
+.fto-rel{position:relative;margin-top:8px}
+.fto-rel .fto-field{margin-top:0}
+.fto-verified{position:absolute;right:14px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:#4A1A85}
+.fto-select{appearance:none;-webkit-appearance:none;padding-right:44px}
+.fto-chev{position:absolute;right:16px;top:50%;transform:translateY(-50%);pointer-events:none}
+.fto-textarea{display:block;height:auto;min-height:220px;padding:14px 16px;font-size:19px;font-weight:500;line-height:1.45;resize:vertical}
+.fto-hint{margin:6px 0 0;font-size:16.5px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
+.fto-hint-above{margin-top:6px}
+.fto-center{text-align:center;margin-top:12px}
+.fto-count{margin:8px 0 0;text-align:right;font-size:16.5px;font-weight:700;line-height:1.4;color:#4A1A85}
+.fto-count-over{color:#9B1C31}
+.fto-err{margin:10px 0 0;display:flex;gap:8px;align-items:flex-start;font-size:16.5px;font-weight:700;line-height:1.4;color:#9B1C31}
+.fto-err svg{flex:0 0 auto;margin-top:3px}
+.fto-rule{height:1px;margin:32px 0 28px;background:#E4D8EF}
+.fto-filebox{position:relative;margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;border:1.5px solid #CDBBE3;border-radius:14px;padding:16px}
+.fto-filebox-bad{border:2px solid #9B1C31}
+.fto-filebox svg{flex:0 0 auto}
+.fto-filemeta{flex:1 1 180px;min-width:0}
+.fto-filename{margin:0;font-size:19px;font-weight:700;line-height:1.3;color:#1F1430;overflow-wrap:anywhere}
+.fto-filekind{margin:2px 0 0;font-size:16.5px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
+.fto-file-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1.5px solid #4A1A85;border-radius:999px;font-size:18px;font-weight:700;color:#2A0B4F;cursor:pointer}
+.fto-file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.fto-file-input:focus-visible+*,.fto-filebox:focus-within .fto-file-btn{outline:2px solid #5B23A0;outline-offset:2px}
+.fto-ticks{margin-top:18px;display:flex;flex-direction:column;gap:12px}
+.fto-tick{display:flex;gap:12px;align-items:flex-start;font-size:19px;font-weight:600;line-height:1.35;color:#1F1430}
+.fto-tick input{flex:0 0 auto;margin:1px 0 0;width:24px;height:24px;accent-color:#5B23A0}
+.fto-send{margin-top:32px;width:100%;min-height:58px;border:0;border-radius:999px;background:#5B23A0;box-shadow:0 6px 16px rgba(42,11,79,.22);font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:#FFFFFF;cursor:pointer}
+.fto-send-busy{margin-top:16px;background:#DCD5E4;box-shadow:none;color:#4B4458;font-size:20px;cursor:default}
+.fto-sending{margin-top:32px}
+.fto-sending-row{display:flex;justify-content:space-between;gap:12px;font-size:19px;font-weight:700;line-height:1.3;color:#1F1430}
+.fto-bar{margin-top:10px;height:10px;border-radius:999px;background:#E4D8EF;overflow:hidden}
+.fto-bar div{height:100%;border-radius:999px;background:#5B23A0}
+
 .fto-privacy{padding:clamp(44px,8vw,96px) 24px 0}
 .fto-privacy-card{max-width:760px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-start;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:20px;padding:clamp(20px,2.4vw,30px)}
 .fto-privacy-title{margin:0;font-family:'Cinzel',Georgia,serif;font-weight:700;font-size:18px;letter-spacing:2px;line-height:1.3;color:#2A0B4F}
@@ -283,7 +353,7 @@ const CSS = `
 
 // The button's state when the export is built: the prerendered HTML's, and the button's server
 // snapshot (HeroButton.js). Module scope, so it is read once per build, not on each render.
-const BUILD_STATE = heroState({ now: Date.now() });
+const BUILD_STATE = entryState({ now: Date.now(), rulesPublished: RULES_VERSION !== null });
 
 export default function FiftyToOnePage() {
   return (
@@ -431,6 +501,10 @@ export default function FiftyToOnePage() {
 
         <section id="enter" className="fto-enter" data-section="enter">
           <div className="fto-enter-inner">
+            {/* FTO-2.3: the form and its states draw here once entries open (or in a founder's
+                test mode); until then, and in the prerendered HTML, the section reads as FTO-1. */}
+            <EntrySection initial={BUILD_STATE}>
+            <div className="fto-enter-static">
             <p className="fto-kicker">ENTER</p>
             <h2 className="fto-enter-title">The entry form opens here on Tuesday 5 January.</h2>
             <p className="fto-enter-when">At 00:00 London time. It closes at 23:59 on Monday 11 January, or as soon as 50 entries are in.</p>
@@ -445,6 +519,8 @@ export default function FiftyToOnePage() {
                 ))}
               </ul>
             </div>
+            </div>
+            </EntrySection>
           </div>
         </section>
 

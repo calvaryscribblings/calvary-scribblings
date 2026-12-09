@@ -1,0 +1,263 @@
+// FTO-2.3 — the Fifty to One entry form, end to end in a browser, against the emulators.
+//
+//   npm run test:fto:form   (firebase emulators:exec --only auth,database,storage --project demo-calvary-fto …)
+//
+// The page runs under `next dev` with the emulator switch; its /api/fifty-to-one/* requests are
+// answered by the real Functions here, whose own calls go to the emulators (harness.mjs). The
+// browser may reach localhost (the page, the emulators) and Google Fonts and nothing else, and
+// every completed request is checked. Writers are invented emulator accounts.
+
+import { test, expect } from '@playwright/test';
+import { initializeApp, deleteApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { handleStatus } from '../../functions/api/fifty-to-one/status.js';
+import { handleMe } from '../../functions/api/fifty-to-one/me.js';
+import { handleEnter } from '../../functions/api/fifty-to-one/enter.js';
+import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
+import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
+import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
+import { FOUNDER_UIDS } from '../../app/lib/founders.js';
+import { ENV, PROJECT, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects } from './harness.mjs';
+import { docx, REFUSED, DOCX } from './fixtures.mjs';
+
+const IN_WINDOW = OPENS_MS + 3_600_000;
+const BEFORE = OPENS_MS - 5 * 86_400_000;
+const LOCAL = /^(localhost|127\.0\.0\.1)$/;
+const FONTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+
+let admin;
+test.beforeAll(async () => {
+  install();
+  admin = initializeApp({ projectId: PROJECT }, 'fto-form');
+});
+test.afterAll(async () => { await deleteApp(admin); await clearAccounts(); });
+test.beforeEach(async () => { await wipe(); await wipeObjects(); await clearAccounts(); });
+
+/** Wire the page: block everything outside, hand /api/fifty-to-one/* to the real Functions. */
+async function wire(page, { now, rulesVersion = null, statusOverride = null } = {}) {
+  const finished = [];
+  page.on('requestfinished', (r) => finished.push(new URL(r.url()).hostname));
+  if (process.env.FTO_DEBUG) {
+    page.on('console', (m) => console.log('[page]', m.type(), m.text().slice(0, 300)));
+    page.on('pageerror', (e) => console.log('[pageerror]', String(e).slice(0, 300)));
+    page.on('requestfailed', (r) => console.log('[failed]', r.url().slice(0, 120), r.failure()?.errorText));
+  }
+  await page.route('**/*', (route) => {
+    const host = new URL(route.request().url()).hostname;
+    return LOCAL.test(host) || FONTS.has(host) ? route.continue() : route.abort();
+  });
+  const hand = (handler, opts = {}) => async (route) => {
+    const req = route.request();
+    const res = await handler({ request: new Request(req.url(), { method: req.method(), headers: new Headers(req.headers()), body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postDataBuffer() }), env: ENV }, opts);
+    let body = await res.text();
+    if (statusOverride && handler === handleStatus && res.status === 200) body = JSON.stringify({ ...JSON.parse(body), ...statusOverride });
+    return route.fulfill({ status: res.status, contentType: 'application/json', body });
+  };
+  await page.route('**/api/fifty-to-one/status', hand(handleStatus));
+  await page.route('**/api/fifty-to-one/me', hand(handleMe));
+  await page.route('**/api/fifty-to-one/enter', hand(handleEnter, { now, rulesVersion }));
+  const mail = [];
+  await page.route('**/api/auth/send-verification', (route) => { mail.push(1); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+  await page.clock.setFixedTime(new Date(now));
+  return { finished, mail };
+}
+
+// The site asks a new account for a name and a date of birth before anything else (the completion
+// step and the age check, Providers). An invented reader who has done both, in the namespace the
+// page's own database client uses on the emulator.
+const CLIENT_DB = `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST || '127.0.0.1:9000'}`;
+async function seedReader(uid) {
+  const put = (path, value) => fetch(`${CLIENT_DB}/${path}.json?ns=calvary-scribblings-default-rtdb`, { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify(value) });
+  await put(`users/${uid}/displayName`, 'A Test Writer');
+  await put(`users/${uid}/handle`, `writer${uid.slice(0, 6).toLowerCase()}`);
+  await put(`users_private/${uid}/dob`, '1990-01-01');
+}
+
+async function signIn(page, uid) {
+  await seedReader(uid);
+  await page.waitForFunction(() => !!window.__FB_EMULATOR_SIGNIN__, null, { timeout: 120000 });
+  await page.evaluate((t) => window.__FB_EMULATOR_SIGNIN__(t), await getAuth(admin).createCustomToken(uid));
+}
+
+async function open(page, wiring, uid) {
+  await page.goto('/fifty-to-one#enter');
+  if (uid) await signIn(page, uid);
+  return wiring;
+}
+
+const enter = (page) => page.locator('[data-section="enter"]');
+const expectLocalOnly = (finished) => expect(finished.filter((h) => !LOCAL.test(h) && !FONTS.has(h))).toEqual([]);
+
+async function fill(page, { file = docx(), name = 'the-long-road.docx', type = DOCX } = {}) {
+  await page.fill('#f-fullName', 'A. Test Writer');
+  await page.selectOption('#f-country', 'GB');
+  await page.fill('#f-title', 'The Long Road');
+  await page.fill('#f-wordCount', '72,000');
+  await page.fill('#f-synopsis', 'A woman walks home and finds the house gone.');
+  await page.setInputFiles('#f-manuscript', { name, mimeType: type, buffer: Buffer.from(file) });
+  for (const box of await page.locator('.fto-tick input').all()) await box.check();
+}
+
+// ── while the rules are unpublished ──────────────────────────────────────────────────────────
+test('while RULES_VERSION is null the public page never offers the form, even with the switch open', async ({ page }) => {
+  await put(FTO_PATHS.control, { mode: 'open' });
+  const w = await open(page, await wire(page, { now: IN_WINDOW }));
+  await expect(enter(page)).toContainText('The entry form opens here on Tuesday 5 January.');
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries open Tuesday 5 January');
+  await expect(page.locator('.fto-form')).toHaveCount(0);
+  expectLocalOnly(w.finished);
+});
+
+// ── a founder's test mode ────────────────────────────────────────────────────────────────────
+test('a founder in test mode sees the form before the window, sends a real file, and gets a T- number', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  await handleAdmin({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/admin', { method: 'POST', headers: { authorization: `Bearer ${f.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'testMode', on: true }) }) });
+  const w = await open(page, await wire(page, { now: BEFORE }), f.uid);
+  await expect(page.locator('.fto-test-note')).toBeVisible();
+  await expect(page.locator('.fto-form-head h2')).toHaveText('Enter your novel.');
+  await expect(page.locator('#f-email')).toHaveValue(/@example\.test$/);
+  await fill(page);
+  await expect(page.locator('.fto-count')).toHaveText('9 of 500 words');
+  await page.click('.fto-send');
+  await expect(page.locator('[data-entry="sent"]')).toBeVisible();
+  await expect(page.locator('[data-entry-no]')).toHaveText('T-001');
+  await expect(page.locator('[data-entry="sent"]')).toContainText('The Long Road');
+  await expect(page.locator('[data-entry="sent"]')).toContainText('London time');
+  // no confirmation email exists yet (FTO-2.4), so the page doesn't claim one
+  await expect(page.locator('[data-entry="sent"]')).not.toContainText('emailed');
+  expect(await listObjects('')).toEqual(['test/T-001/manuscript.docx', 'test/T-001/synopsis.txt']);
+  expect(await get(FTO_PATHS.tally)).toBe(null);
+  // and the page now says this account has entered
+  await page.reload(); await signIn(page, f.uid);
+  await expect(page.locator('[data-entry="entered"]')).toContainText('T-001');
+  expectLocalOnly(w.finished);
+});
+
+// ── the public form, with the rules published (as it will be) ───────────────────────────────
+const OPEN = { now: IN_WINDOW, rulesVersion: '2026-12-20', statusOverride: { rules: true } };
+
+test('signed out: the card asks the writer to sign in', async ({ page }) => {
+  const w = await open(page, await wire(page, OPEN));
+  await expect(page.locator('[data-entry="signed-out"]')).toContainText('Sign in with your Calvary account to enter.');
+  await expect(page.getByRole('button', { name: 'Sign in to enter' })).toBeVisible();
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Enter your novel');
+  expectLocalOnly(w.finished);
+});
+
+test('an unconfirmed email: the card, and the link sent again', async ({ page }) => {
+  const u = await tokenFor({ verified: false });
+  const w = await open(page, await wire(page, OPEN), u.uid);
+  await expect(page.locator('[data-entry="unverified"]')).toContainText('Confirm your email first.');
+  await page.getByRole('button', { name: 'Send the link again' }).click();
+  await expect(page.getByRole('button', { name: 'Link sent' })).toBeVisible();
+  expect(w.mail.length).toBe(1);
+});
+
+test('every field is checked as the writer sends, with the mock’s words', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  await page.click('.fto-send');
+  await expect(page.locator('#e-fullName')).toHaveText('Enter your full name.');
+  await expect(page.locator('#e-country')).toHaveText('Choose the country you live in.');
+  await expect(page.locator('#e-title')).toHaveText('Enter your novel’s title.');
+  await expect(page.locator('#e-synopsis')).toHaveText('Add a synopsis of up to 500 words.');
+  await expect(page.locator('#e-manuscript')).toHaveText('Choose your manuscript.');
+  await expect(page.locator('#e-consents')).toHaveText('Tick every box. Each one is a condition of entry.');
+  await page.fill('#f-wordCount', '38,500');
+  await page.click('.fto-send');
+  await expect(page.locator('#e-wordCount')).toHaveText('Your novel must be between 40,000 and 100,000 words.');
+  await page.fill('#f-synopsis', Array.from({ length: 512 }, (_, i) => `w${i}`).join(' '));
+  await expect(page.locator('.fto-count')).toHaveText('512 of 500 words');
+  await page.click('.fto-send');
+  await expect(page.locator('#e-synopsis')).toHaveText('Your synopsis is 512 words. Bring it down to 500 or fewer.');
+  expect(await listObjects('')).toEqual([]);
+});
+
+test('a file is turned away as soon as it is chosen, with its own message', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  const cases = {
+    macros: 'This Word file contains macros, which we can’t accept. Save it as a plain Word document (.docx) or a PDF.',
+    embedded_object: 'This Word file contains an embedded object we can’t accept. Save it as a PDF and send that instead.',
+    remote_link: 'This Word file links to a template on another computer or website. Save it as a PDF and send that instead.',
+    old_word_format: 'This is an older Word file (.doc). Save it as a .docx or a PDF and choose it again.',
+    pdf_active_content: 'This PDF contains scripts, attached files or a form, which we can’t accept. Export a plain PDF from your writing app and choose that.',
+  };
+  for (const [reason, words] of Object.entries(cases)) {
+    const [bytes, name, type] = REFUSED[reason];
+    await page.setInputFiles('#f-manuscript', { name, mimeType: type, buffer: Buffer.from(bytes) });
+    await expect(page.locator('#e-manuscript')).toHaveText(words);
+  }
+});
+
+test('a writer enters: the number on screen, and then "you’ve entered" for good', async ({ page }) => {
+  const u = await tokenFor();
+  const w = await open(page, await wire(page, OPEN), u.uid);
+  await fill(page);
+  await page.click('.fto-send');
+  await expect(page.locator('[data-entry-no]')).toHaveText('F2O-001');
+  await expect(page.locator('[data-entry="sent"]')).toContainText('The longlist of 25 is announced on Thursday 28 January.');
+  expect(await get(FTO_PATHS.tally)).toEqual({ issued: 1, standing: 1 });
+  await page.reload(); await signIn(page, u.uid);
+  await expect(page.locator('[data-entry="entered"]')).toContainText('Your entry number is F2O-001, for The Long Road. It’s one entry per account.');
+  expectLocalOnly(w.finished);
+});
+
+test('the window closes while the form is open: the writer is told, and the file is not kept', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, { ...OPEN, now: IN_WINDOW }), u.uid);
+  await fill(page);
+  await page.unroute('**/api/fifty-to-one/enter');
+  await page.route('**/api/fifty-to-one/enter', async (route) => {
+    const req = route.request();
+    const res = await handleEnter({ request: new Request(req.url(), { method: 'POST', headers: new Headers(req.headers()), body: req.postDataBuffer() }), env: ENV }, { now: CLOSES_MS + 1, rulesVersion: '2026-12-20' });
+    return route.fulfill({ status: res.status, contentType: 'application/json', body: await res.text() });
+  });
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toHaveText('Entries closed before your entry arrived. We’re sorry — it hasn’t been entered, and your file won’t be kept.');
+  expect(await listObjects('')).toEqual([]);
+});
+
+test('closed: the card, once the window has closed', async ({ page }) => {
+  await open(page, await wire(page, { ...OPEN, now: CLOSES_MS + 60_000 }));
+  await expect(page.locator('[data-entry="closed"]')).toContainText('Fifty to One closed at 23:59 on Monday 11 January.');
+});
+
+test('full: the card, at 50 standing', async ({ page }) => {
+  await put(FTO_PATHS.tally, { issued: 50, standing: 50 });
+  await open(page, await wire(page, OPEN));
+  await expect(page.locator('[data-entry="full"]')).toContainText('All 50 places are taken.');
+});
+
+test('the form at 390 px: no sideways scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  await expect(page.locator('.fto-form')).toBeVisible();
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+  expect(scroll).toBeLessThanOrEqual(client);
+});
+
+// Opt-in: FTO_SHOTS=<folder> saves the form, a refused file and the sent screen, for comparing
+// with the mock by eye. Never runs in CI.
+test('screenshots for the eye (FTO_SHOTS only)', async ({ page }) => {
+  test.skip(!process.env.FTO_SHOTS, 'FTO_SHOTS not set');
+  const dir = process.env.FTO_SHOTS;
+  for (const width of [1440, 390]) {
+    await wipe(); await wipeObjects(); await clearAccounts();
+    await page.setViewportSize({ width, height: 900 });
+    const u = await tokenFor();
+    await open(page, await wire(page, OPEN), u.uid);
+    await fill(page);
+    await page.locator('[data-section="enter"]').screenshot({ path: `${dir}/form-${width}.png` });
+    const [bytes, name, type] = REFUSED.embedded_object;
+    await page.setInputFiles('#f-manuscript', { name, mimeType: type, buffer: Buffer.from(bytes) });
+    await page.locator('.fto-filebox').scrollIntoViewIfNeeded();
+    await page.locator('[data-section="enter"]').screenshot({ path: `${dir}/refused-${width}.png` });
+    await page.setInputFiles('#f-manuscript', { name: 'the-long-road.docx', mimeType: DOCX, buffer: Buffer.from(docx()) });
+    await page.click('.fto-send');
+    await expect(page.locator('[data-entry="sent"]')).toBeVisible();
+    await page.locator('[data-section="enter"]').screenshot({ path: `${dir}/sent-${width}.png` });
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  }
+});

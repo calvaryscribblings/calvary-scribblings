@@ -5,8 +5,8 @@
 // writes use the service account's OAuth token over REST, which the rules do not bind. Responses are
 // never cached anywhere: `Cache-Control: no-store`. Logs carry outcome codes only, never a uid.
 
-import { dbBase, mintAccessToken, FIREBASE_TIMEOUT_MS } from '../bookstore/_lib.js';
-import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
+import { dbBase, mintAccessToken, FIREBASE_TIMEOUT_MS, SCOPES } from '../bookstore/_lib.js';
+import { ENTRIES_BUCKET, FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
 import { CAP } from '../../../app/lib/fiftyToOne.js';
 
 export const MODES = Object.freeze(['auto', 'open', 'closed']);
@@ -77,3 +77,96 @@ export const publicState = ({ control, tally }) => ({
   control: control.mode,
   full: tally.standing >= CAP || control.latched,
 });
+
+// ── FTO-2.3: the entries bucket (ruling F6) ─────────────────────────────────────────────────
+// Every object is written only if nothing is there (ifGenerationMatch=0), with no Firebase
+// download token (so no public URL can ever exist) and Cache-Control: private, no-store.
+const GCS = 'https://storage.googleapis.com';
+const STORAGE_SCOPE = 'https://www.googleapis.com/auth/devstorage.read_write';
+const enc = encodeURIComponent;
+
+/** A service-account token that reaches the database and the entries bucket. */
+export async function serviceTokenWithStorage(env) {
+  if (!env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) throw new Error('not_configured');
+  return mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY, `${SCOPES} ${STORAGE_SCOPE}`);
+}
+
+/** Upload bytes as a new object. Returns the object resource (generation, md5Hash, size). */
+export async function putObject(token, name, bytes, contentType) {
+  const boundary = `fto${crypto.randomUUID().replace(/-/g, '')}`;
+  const meta = JSON.stringify({ name, contentType, cacheControl: 'private, no-store, max-age=0' });
+  const te = new TextEncoder();
+  const head = te.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`);
+  const tail = te.encode(`\r\n--${boundary}--`);
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head, 0); body.set(bytes, head.length); body.set(tail, head.length + bytes.length);
+  const res = await fetch(`${GCS}/upload/storage/v1/b/${enc(ENTRIES_BUCKET)}/o?uploadType=multipart&ifGenerationMatch=0`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`upload_${res.status}`);
+  return res.json();
+}
+
+/** Copy an object to a new name that must not exist yet. Returns the new object's resource. */
+export async function copyObject(token, from, to) {
+  const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o/${enc(from)}/copyTo/b/${enc(ENTRIES_BUCKET)}/o/${enc(to)}?ifGenerationMatch=0`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`copy_${res.status}`);
+  return res.json();
+}
+
+/** Delete an object. A missing one is not an error. Never throws: returns true when it is gone. */
+export async function deleteObject(token, name) {
+  try {
+    const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o/${enc(name)}`, {
+      method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+/** PUT only if nothing is there yet (create-only). Returns false when something already is. */
+export async function putIfAbsent(env, token, path, value) {
+  return putIfUnchanged(env, token, path, value, 'null_etag');
+}
+
+/** Delete a path outright. */
+export async function removePath(env, token, path) {
+  const res = await fetch(`${dbBase(env)}/${path}.json`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`remove_${res.status}`);
+}
+
+/** One atomic multi-path update at the root. */
+export async function patchRoot(env, token, updates) {
+  const res = await fetch(`${dbBase(env)}/.json`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`patch_${res.status}`);
+}
+
+/** Add `by` to a number atomically (RTDB ServerValue.increment) and return its new value. */
+export async function incrementPath(env, token, path, by) {
+  const res = await fetch(`${dbBase(env)}/${path}.json`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ '.sv': { increment: by } }),
+    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`increment_${res.status}`);
+  const v = await res.json();
+  if (!Number.isFinite(v)) throw new Error('increment_value');
+  return v;
+}

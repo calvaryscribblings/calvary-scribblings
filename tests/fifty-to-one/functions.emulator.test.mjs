@@ -37,18 +37,18 @@ test('status, with nothing set: the clock decides, nothing is full, and nothing 
   const { res, body } = await status();
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(body, { control: 'auto', full: false });
+  assert.deepEqual(body, { control: 'auto', full: false, rules: false });
 });
 
 test('status says full at 50 standing entries, or while the latch holds, and never gives the count (F9)', async () => {
   await put(FTO_PATHS.tally, { issued: 52, standing: 50 });
-  assert.deepEqual((await status()).body, { control: 'auto', full: true });
+  assert.deepEqual((await status()).body, { control: 'auto', full: true, rules: false });
   await put(FTO_PATHS.tally, { issued: 52, standing: 49 });
-  assert.deepEqual((await status()).body, { control: 'auto', full: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: false });
   await put(FTO_PATHS.control, { mode: 'auto', latched: true });
   const { body } = await status();
-  assert.deepEqual(body, { control: 'auto', full: true });
-  assert.deepEqual(Object.keys(body).sort(), ['control', 'full']);
+  assert.deepEqual(body, { control: 'auto', full: true, rules: false });
+  assert.deepEqual(Object.keys(body).sort(), ['control', 'full', 'rules']);
 });
 
 test('status reports the switch, and reads anything unknown as "auto", never "open"', async () => {
@@ -77,7 +77,7 @@ test('admin: a founder reads the count, and sets the switch', async () => {
   const r = await admin({ action: 'read' });
   assert.equal(r.res.status, 200);
   assert.equal(r.res.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(r.body, { state: 'closed', mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false });  // 1.8e12 ms is 2027-01-15: after the window
+  assert.deepEqual(r.body, { state: 'closed', rulesPublished: false, testMode: false, mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false });  // 1.8e12 ms is 2027-01-15: after the window
   assert.equal((await admin({ action: 'set', mode: 'closed' })).res.status, 200);
   const stored = await get(FTO_PATHS.control);
   assert.equal(stored.mode, 'closed');
@@ -95,7 +95,7 @@ test('admin: setting the switch keeps the latch (the cap and the latch are above
   await put(FTO_PATHS.tally, { issued: 50, standing: 49 });
   await admin({ action: 'set', mode: 'open' });
   assert.equal((await get(FTO_PATHS.control)).latched, true);
-  assert.deepEqual((await status()).body, { control: 'open', full: true });
+  assert.deepEqual((await status()).body, { control: 'open', full: true, rules: false });
 });
 
 test('admin: reopen clears the latch only when a place is free', async () => {
@@ -109,7 +109,7 @@ test('admin: reopen clears the latch only when a place is free', async () => {
   assert.equal(r.res.status, 200);
   assert.equal(r.body.latched, false);
   assert.equal((await get(FTO_PATHS.control)).latched, false);
-  assert.deepEqual((await status()).body, { control: 'auto', full: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: false });
 });
 
 test('a change made in between is never overwritten (compare-and-swap)', async () => {

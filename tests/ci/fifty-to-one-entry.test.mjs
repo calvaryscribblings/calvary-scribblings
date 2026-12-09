@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
 import {
-  CONSENTS, DOCX_TYPE, ENTRIES_BUCKET, FTO_PATHS, LIMITS, OBJECTS, PDF_TYPE, RULES_VERSION,
+  MANUSCRIPT_REASONS, CONSENTS, DOCX_TYPE, ENTRIES_BUCKET, FTO_PATHS, LIMITS, OBJECTS, PDF_TYPE, RULES_VERSION,
   checkManuscript, countWords, validateEntryFields,
 } from '../../app/lib/fiftyToOneEntry.js';
 import { isId } from '../../app/lib/ids.js';
@@ -72,10 +72,10 @@ test('a PDF is accepted by its content', async () => {
 });
 
 test('macro-enabled Word files are refused, however they are named', async () => {
-  assert.equal((await checkManuscript(docx([['word/vbaProject.bin', 'macro']]))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([], 'application/vnd.ms-word.document.macroEnabled.main+xml'))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([['word/vbaData.xml', '<x/>']]))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([['word/activeX/activeX1.xml', '<x/>']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/vbaProject.bin', 'macro']]))).reason, 'macros');
+  assert.equal((await checkManuscript(docx([], 'application/vnd.ms-word.document.macroEnabled.main+xml'))).reason, 'macros');
+  assert.equal((await checkManuscript(docx([['word/vbaData.xml', '<x/>']]))).reason, 'macros');
+  assert.equal((await checkManuscript(docx([['word/activeX/activeX1.xml', '<x/>']]))).reason, 'macros');
   });
 
 // FTO-2.2: Word records the template a document came from as an external relationship. A local
@@ -138,9 +138,9 @@ test('a planted "(" cannot hide an action: names are read from the start of thei
 test('a native Word chart (an embedded .xlsx) passes; a binary OLE object or a macro sheet does not', async () => {
   const sheet = (extra = []) => Buffer.from(zip([['[Content_Types].xml', types('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml')], ['xl/workbook.xml', '<workbook/>'], ...extra]));
   assert.equal((await checkManuscript(docx([['word/embeddings/Microsoft_Excel_Worksheet.xlsx', sheet(), 0]]))).ok, true);
-  assert.equal((await checkManuscript(docx([['word/embeddings/Microsoft_Excel_Worksheet.xlsx', sheet([['xl/vbaProject.bin', 'm']]), 0]]))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([['word/embeddings/oleObject1.bin', 'ole']]))).reason, 'macros_or_objects');
-  assert.equal((await checkManuscript(docx([['word/embeddings/Sheet1.xls', 'ole']]))).reason, 'macros_or_objects');
+  assert.equal((await checkManuscript(docx([['word/embeddings/Microsoft_Excel_Worksheet.xlsx', sheet([['xl/vbaProject.bin', 'm']]), 0]]))).reason, 'embedded_object');
+  assert.equal((await checkManuscript(docx([['word/embeddings/oleObject1.bin', 'ole']]))).reason, 'embedded_object');
+  assert.equal((await checkManuscript(docx([['word/embeddings/Sheet1.xls', 'ole']]))).reason, 'embedded_object');
 });
 
 test('a font or picture whose bytes happen to spell a refused name passes', async () => {
@@ -149,7 +149,7 @@ test('a font or picture whose bytes happen to spell a refused name passes', asyn
 });
 
 test('a Word template, a plain ZIP and an old .doc are refused', async () => {
-  assert.equal((await checkManuscript(docx([], 'application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml'))).reason, 'not_a_docx');
+  assert.equal((await checkManuscript(docx([], 'application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml'))).reason, 'word_template');
   assert.equal((await checkManuscript(zip([['notes.txt', 'hello']]))).reason, 'not_a_docx');
   const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
   assert.equal((await checkManuscript(ole)).reason, 'old_word_format');
@@ -293,4 +293,19 @@ test('where things live: two closed nodes and the manuscripts’ own bucket', ()
   assert.equal(OBJECTS.synopsis('F2O-001'), 'entries/F2O-001/synopsis.txt');
   assert.equal(ENTRIES_BUCKET, 'calvary-scribblings-fifty-to-one-entries');
   assert.notEqual(ENTRIES_BUCKET, 'calvary-scribblings.firebasestorage.app');
+});
+
+test('a password-protected .docx is reported as password-protected, not as an old .doc', async () => {
+  const name = Buffer.from('EncryptedPackage', 'utf16le');
+  const ole = new Uint8Array(Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(500), name, Buffer.alloc(100)]));
+  assert.equal((await checkManuscript(ole)).reason, 'encrypted');
+});
+
+test('every reason the check can give has a message group', async () => {
+  const seen = new Set(['wrong_type', 'old_word_format', 'word_template', 'too_large', 'empty', 'not_a_zip', 'zip64', 'too_many_parts',
+    'too_large_unpacked', 'not_a_docx', 'pdf_unreadable', 'encrypted', 'type_mismatch', 'macros', 'embedded_object', 'remote_link', 'pdf_active_content']);
+  const src = (await import('node:fs')).readFileSync(new URL('../../app/lib/fiftyToOneEntry.js', import.meta.url), 'utf8');
+  for (const m of src.matchAll(/reason: '([a-z_0-9]+)'/g)) seen.add(m[1]);
+  for (const m of src.matchAll(/return '([a-z_0-9]+)';/g)) seen.add(m[1]);
+  for (const r of seen) assert.ok(MANUSCRIPT_REASONS[r], `no message group for ${r}`);
 });

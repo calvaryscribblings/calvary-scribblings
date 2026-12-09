@@ -394,6 +394,12 @@ jobs:
       # email already on a password account, Google and Apple side by side.
       - name: APPLE-W1 — Sign in with Apple, end to end
         run: npm run test:apple-signin
+
+      # FTO-2.3 — the Fifty to One entry form in a browser: next dev with the emulator switch,
+      # project demo-calvary-fto, the real Functions answering the page, Resend stubbed.
+      - name: Fifty to One — the entry form, end to end
+        run: npm run test:fto:form
+        if: ${{ !cancelled() }}
       # CR-2 — Continue Reading, against the same emulators: the row present for a reader with
       # something started and absent (no reads at all) signed out, the card as drawn and its bars
       # level, the ✕ by hover, focus and touch, a card coming back after reading on, the resume jump,

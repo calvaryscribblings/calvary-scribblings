@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CAP, CLOSES_MS, HERO_BUTTON, OPENS_MS, heroState } from '../../app/lib/fiftyToOne.js';
+import { CAP, CLOSES_MS, HERO_BUTTON, OPENS_MS, entryState, heroState } from '../../app/lib/fiftyToOne.js';
 import { londonWallToUtcMs } from '../../app/lib/londonTime.js';
 
 const at = (wall, extraMs = 0) => londonWallToUtcMs(wall) + extraMs;
@@ -100,4 +100,17 @@ test('the wording and the links are the mock part 2’s', () => {
   assert.deepEqual({ ...HERO_BUTTON.open }, { label: 'Enter your novel', href: '#enter' });
   assert.deepEqual({ ...HERO_BUTTON.closed }, { label: 'Entries are closed', href: null });
   assert.deepEqual({ ...HERO_BUTTON.full }, { label: 'All 50 places are taken', href: null });
+});
+
+test('FTO-2.3: while the rules are unpublished, the public never sees "open", whatever the switch says', () => {
+  const mid = at('2027-01-08T12:00');
+  assert.equal(entryState({ now: mid }), 'soon');
+  assert.equal(entryState({ now: mid, control: 'open' }), 'soon');
+  assert.equal(entryState({ now: OPENS_MS - MINUTE, control: 'open' }), 'soon');
+  assert.equal(entryState({ now: mid, rulesPublished: true }), 'open');
+  // closed and full still show as they are
+  assert.equal(entryState({ now: at('2027-01-12T00:00') }), 'closed');
+  assert.equal(entryState({ now: mid, control: 'closed' }), 'closed');
+  assert.equal(entryState({ now: mid, latched: true }), 'full');
+  assert.equal(entryState({ now: mid, rulesPublished: 'yes' }), 'soon');
 });

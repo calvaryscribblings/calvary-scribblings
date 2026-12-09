@@ -22,6 +22,7 @@ The plan and its reasoning are in `docs/ROUND-REPORTS.md` (FTO-2.0). Code: `app/
 | F10 | A founder's test entries use `T-` numbers and their own paths, never touch the tally, and are cleared before 5 January. |
 | F11 | Manuscripts are deleted on Saturday 8 May 2027 at 09:00 London, after a dry run on Monday 3 May; the winner's is kept. |
 | F12 | Writers from any country; the country comes from the house list (`app/lib/bookstore/countries.js`). |
+| F13 | A Word file carrying a binary OLE object is refused; a modern chart (an embedded clean `.xlsx`) passes. (8 Dec) |
 
 ## The window
 
@@ -151,6 +152,62 @@ both is the proof still owed.
   `{ edition: true }`; a `fiftyToOne` child needs a rules change, and the flag is useless before
   the form exists.
 
+## The entry (FTO-2.3)
+
+- **`POST /api/fifty-to-one/enter`** (multipart: `entry` = the fields as JSON, `manuscript` = the
+  file). In order:
+  1. the account (signed in, a **verified** email, F4) and the request's size;
+  2. the window by the server's clock (`entryState`: the switch, the standing count, the latch,
+     and the rules version);
+  3. the fields and the manuscript, in memory;
+  4. a create-only **claim** on the account (one entry each; a claim a dead request left
+     pending is taken over after 15 minutes);
+  5. the file **staged** (`staging/{uid}/{nonce}`);
+  6. the **number**: `standing` is raised with the database's atomic increment, and whoever takes
+     it past 50 puts it straight back and is told "full" (F1). Only an accepted entry takes a
+     number from `issued`. Sixty writers at once give exactly 50 entries, `F2O-001` to `F2O-050`;
+  7. the manuscript copied under its number, the synopsis beside it;
+  8. one atomic PATCH: the anonymous entry, the identity (with the file's original name, which
+     often holds the writer's own), the claim, and the latch at the 50th.
+- **On any failure after staging**, the staged file is deleted at once. After the number, the
+  number is also voided (never reused, F3) and the place given back.
+- **`POST /api/fifty-to-one/me`**: the signed-in writer's email, whether it is verified, their
+  test mode, and their entry.
+- **`GET /api/fifty-to-one/status`** now also says whether the rules are published (`rules`).
+
+### While the rules are unpublished
+
+`RULES_VERSION` is `null`, so:
+- **The public page never reads "open"**, whatever the switch says (`entryState`). The button keeps
+  "Entries open Tuesday 5 January", the `#enter` section stays as FTO-1 drew it, and
+  `/admin/fifty-to-one` says why.
+- **The entry Function refuses every real entry** as `closed`.
+- **The rules link** in "I agree to the rules" is plain text until the rules page exists.
+- **To open entries:** publish the rules at `/fifty-to-one/rules`, set `RULES_VERSION` to their
+  date, and bring back "Read the full rules" on the page.
+
+### The founder test mode (F10)
+
+`/admin/fifty-to-one` → **Turn test mode on** writes `fifty_to_one/test/founders/{uid}`. Only the
+admin Function writes it, for the founder who asks. While it is on, that founder alone:
+- sees the form on the live page, whatever the clock, the switch or the rules version say;
+- gets entries numbered **T-001** upward, with their own tally, claims, records and objects
+  (`test/T-nnn/…`), which never touch the real tally or the cap.
+
+**Let me enter again** clears their test claim. The test entries stay until `clear-tests` before
+5 January (FTO-2.5).
+
+### The form
+
+Built from the approved mock (parts 1–3). Every word is in `app/lib/fiftyToOneCopy.js`, and
+`tests/ci/fifty-to-one-copy.test.mjs` holds every code to its message.
+- **The browser runs the same field and file checks as the server**, so a refused file is named
+  the moment it is chosen. The server checks it all again.
+- **The "Sent" screen promises an email only when one was sent:** the confirmation is FTO-2.4.
+- **Tests:**
+  - `npm run test:fto:emulator`: rules, Functions and entry, 40-odd cases;
+  - `npm run test:fto:form`: the form in a browser on `next dev`, against the emulators.
+
 ## Owed before the rounds that need them
 
 - **FTO-2.5, deletion.** Ikenna's brief says deleting a manuscript leaves **no copy anywhere,
@@ -159,4 +216,4 @@ both is the proof still owed.
   goes through it. The two meet only with a ruling: a guard mode for this bucket that keeps a
   manifest (names, generations, MD5s) instead of the bytes, named in `EXEMPT` in
   `scripts/safety/check.mjs` with its reason. FTO-2.5 asks for it.
-- **FTO-2.3:** `RULES_VERSION` is set when the full rules are published at `/fifty-to-one/rules`.
+- **When the rules are published:** `RULES_VERSION` takes their date, `/fifty-to-one/rules` and "Read the full rules" arrive.
