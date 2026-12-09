@@ -4,6 +4,117 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.3 — the entry (9 Dec 2026)
+
+Built from the form mock Ikenna approved on 8 December (parts 1–3: the form, its other states,
+every message), with F13 ruled yes. Live as `420e42ae`, with `ff12a8b9` following (a test guard,
+below). The mock file isn't committed and none of its samples ship. Contract:
+`docs/FIFTY-TO-ONE.md`. No rules deploy: neither rules file changed.
+
+### What shipped
+
+- **`POST /api/fifty-to-one/enter`.** It checks, in order:
+  1. a verified account (F4), then the request's size;
+  2. the window by the server's clock, and `RULES_VERSION`;
+  3. the fields and the manuscript, in memory;
+  4. a create-only claim per account;
+  5. the file staged in the entries bucket;
+  6. **the place taken with the database's atomic increment**;
+  7. the manuscript copied under its number, with the synopsis beside it;
+  8. one atomic PATCH (anonymous entry, identity apart, claim, and the latch at the 50th).
+- **The increment replaced the planned compare-and-swap loop.** That loop held the cap, but it turned 24 of 60 simultaneous writers away as "busy" while places were free. The increment gives exactly 50 (`F2O-001`–`F2O-050`) and tells the other 10 "full".
+- **Failures clean up.** Any failure after staging deletes the staged file at once (Ikenna's point 3). After the number, it also voids the number (F3) and gives the place back.
+- **The file's original name lives with the identity, not the entry,** because a writer's name is often in it.
+- **`POST /api/fifty-to-one/me`:** the writer's email, whether it's verified, test mode, and their entry. **`status`** now also says whether the rules are published.
+- **The form and every state and message from the mock:** signed out, email not confirmed ("Send the link again"), already entered, the form, sending (with real upload progress), sent, closed, full, a file turned away, a field to fix.
+  - Every word is in `app/lib/fiftyToOneCopy.js`.
+  - The browser runs the same checks as the server, so a refused file is named the moment it's chosen.
+  - The synopsis is a `GrowTextarea` (ruling 390).
+  - Fields keep the mock's 20 px on phones (`data-field-large`).
+- **F13:** a Word file with a binary OLE object is refused with the mock's message. Macros, embedded objects, Word templates and password-protected `.docx` now each have their own reason and message.
+- **While `RULES_VERSION` is null** (it is):
+  - the public page never shows "Enter your novel", whatever the switch says;
+  - the entry Function refuses every real entry;
+  - the "rules" in "I agree to the rules" is plain text;
+  - `/admin/fifty-to-one` says why.
+- **The founder test mode** isn't blocked by any of that (see Ikenna's steps below).
+- **Not built, by the brief:** `/fifty-to-one/rules`, "Read the full rules", and the confirmation email (FTO-2.4). The "Sent" screen says "We’ve emailed a confirmation…" only when one was sent, so for now it doesn't.
+
+### Tests
+
+All on the emulators under `demo-calvary-fto`, Resend stubbed, nothing reaching production.
+- **`test:fto:emulator` (39).** It checks:
+  - signed out and unconfirmed;
+  - real entries refused while the rules are unpublished, even with the switch open;
+  - an entry with the person kept apart and no file name on the anonymous record;
+  - one per account, and a stale claim taken over;
+  - fields and every refusal, with nothing written;
+  - over 10 MB, both by the file and by the request's declared size;
+  - the window, the switch, full and the latch;
+  - two at 49 (one wins, the latch is set);
+  - **60 at once: exactly 50, numbered 001–050**;
+  - a failed copy (number voided, place returned, nothing kept, the next entry gets 002);
+  - a failed staging;
+  - test mode end to end;
+  - a reader unable to turn test mode on;
+  - `me`.
+- **`test:fto:form` (11).** The form in a real browser (`next dev` with the emulator switch), with the real Functions answering the page:
+  - each state, with the mock's words;
+  - field errors;
+  - each refused file named on choosing;
+  - a writer entering and then seeing "you’ve entered";
+  - the window closing mid-form (the file isn't kept);
+  - closed, full, and 390 px with no sideways scroll;
+  - only localhost and Google Fonts reached.
+  - New in the rules workflow's browser job.
+- **`test:ci`** adds the copy test: every code to a message, house style, the mock's lines.
+- **The FTO-1 page suite (18)** now checks that the clock alone no longer opens the page while the rules are unpublished.
+- **Local, Node 22:** `test:ci` 2008/2008, `test:fto:emulator` 39/39, `test:fto:form` 11/11, the page suite 18/18, lint held at 218, and every suite in the rules job's node step.
+
+### Live checks and runs
+
+- **The deploy:** `420e42ae` was live at 00:36 London (`build.json` `420e42aef2a0`).
+- **GET and HEAD only:**
+  - `/`, `/public-library`, `/stories/alive`, `/reader/alive`, `/bookstore`, `/fifty-to-one`, the share image and the sitemap all answered 200.
+  - The four old redirects went where they always have.
+  - `/fifty-to-one` still reads "Entries open Tuesday 5 January", and its `#enter` section is as FTO-1 drew it.
+  - `/api/fifty-to-one/status` returned `{"control":"auto","full":false,"rules":false}`, `no-store`.
+  - `/admin/fifty-to-one` answers 200.
+  - Nothing was posted to the entry, me or admin endpoints.
+- **The scratch folder was cleared during the round,** so the twelve-page before-snapshot was lost. The after-answers match what every earlier round recorded.
+- **On `420e42ae`, one job failed:** `rules and hygiene` › "newsletter · lint ratchet · audit" › the Seasonal Reading Program's phase-copy guard. It looks for "now on" (the NOW ON banner word) anywhere in `app/`, and the mock's "how we’ll refer to your novel from now on" matched.
+  - The guard now skips "from now on" and still catches NOW ON and "Now on until …".
+  - I ran every suite in that job's node step locally, and all passed.
+  - Pushed as `ff12a8b9`.
+  - The other 18 runs on `420e42ae` passed, including the new form step.
+- **Runs on `ff12a8b9`:** all 18 passed.
+  - `rules and hygiene` passed all five jobs, including the Fifty to One emulator step and the new form step (11/11 in CI).
+  - `reader tests` passed all four jobs, with the page suite at 18/18.
+  - The 16 scheduled and clock-dispatched runs all passed.
+  - `ff12a8b9b72f` is live.
+
+### Ikenna's trial on the live site
+
+1. Sign in to calvaryscribblings.co.uk with your own account, and open **calvaryscribblings.co.uk/admin/fifty-to-one**.
+2. Under **Test mode, for your account**, press **Turn test mode on**.
+3. Open **calvaryscribblings.co.uk/fifty-to-one#enter**, in the same browser and signed in. The form appears there, for you only, with a lavender line: "Test mode: this entry is numbered T- and never counts towards the 50."
+4. Fill it in and choose a manuscript: a `.docx` saved from **Word**, then from **Pages** (File › Export To › Word), then from **Google Docs** (File › Download › Microsoft Word); or a PDF exported from any of them. Tick every box and press **Send my entry**.
+5. You should see **Your entry is in.**, a number from **T-001** upward, the title and the time received. No email yet: that's FTO-2.4.
+6. **To try another file,** go back to `/admin/fifty-to-one` and press **Let me enter again**. Reload the page; the form is back.
+7. **If a file is refused,** the message says why. Please send me the file, or its name and which app saved it, and I'll check it. `node scripts/fifty-to-one/check-files.mjs <folder>` runs the same check on a computer.
+8. When you're done, press **Turn test mode off**. Your test entries stay until they're cleared before 5 January (FTO-2.5). They're apart from the real ones and never touch the count.
+
+### What's next, and what it needs
+
+- **FTO-2.4 (the confirmation email and the full admin):**
+  - **Needs:** the email is in the mock's part 4, and the 12 ineligibility reasons are in its header, so nothing more from Ikenna, except confirming Apple's three email sources show as verified.
+- **FTO-2.5 (retention):**
+  - **Needs:** the guard ruling (a deletion that keeps no copy).
+- **Opening entries:**
+  - **Needs:** the full rules, their page, and `RULES_VERSION`.
+
+---
+
 ## FTO-2.2 — the switch, the status, and the manuscript check fitted to real files (8 Dec 2026)
 
 Live as `bea38df2`. No form, and entries stay blocked by `RULES_VERSION` (null) until the full
