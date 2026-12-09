@@ -12,8 +12,9 @@ import { isFounder } from '../../../app/lib/founders.js';
 import { isId } from '../../../app/lib/ids.js';
 import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
 import { json, readPath, serviceToken } from './_fto.js';
+import { testModeOpen } from '../../../app/lib/fiftyToOneHousekeeping.js';
 
-export async function handleMe({ request, env }) {
+export async function handleMe({ request, env }, { now = Date.now() } = {}) {
   const auth = request.headers.get('authorization') ?? '';
   const idToken = auth.startsWith('Bearer ') ? auth.slice(7) : null;
   const me = idToken ? await lookupUser(idToken, env.NEXT_PUBLIC_FIREBASE_API_KEY).catch(() => null) : null;
@@ -21,7 +22,7 @@ export async function handleMe({ request, env }) {
   if (!uid || !isId('uid', uid)) return json({ code: 'signed_out' }, 401);
   try {
     const token = await serviceToken(env);
-    const test = isFounder(uid) && (await readPath(env, token, FTO_PATHS.testFounder(uid))).value === true;
+    const test = isFounder(uid) && testModeOpen(now) && (await readPath(env, token, FTO_PATHS.testFounder(uid))).value === true;
     const claim = (await readPath(env, token, test ? FTO_PATHS.testClaim(uid) : FTO_PATHS.claim(uid))).value;
     let entered = null;
     const no = claim?.state === 'entered' ? claim.entryNo : null;

@@ -199,8 +199,9 @@ admin Function writes it, for the founder who asks. While it is on, that founder
 - gets entries numbered **T-001** upward, with their own tally, claims, records and objects
   (`test/T-nnn/…`), which never touch the real tally or the cap.
 
-**Let me enter again** clears their test claim. The test entries stay until `clear-tests` before
-5 January (FTO-2.5).
+**Let me enter again** clears their test claim. **Clear test entries** (below the test list)
+removes every test entry. From **00:00 London on Tuesday 5 January 2027** test mode is off for
+everyone, whatever a flag says, and the tick clears any test entry still there (FTO-2.5).
 
 ### The form
 
@@ -268,12 +269,114 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
   - The object's generation must match the one recorded on arrival (409 if not).
   - A 60-second signed GCS URL whose `response-content-disposition` saves the file as `F2O-nnn-manuscript.docx` or `F2O-nnn-synopsis.txt`, never under the writer's own file name.
 
+## Housekeeping (FTO-2.5)
+
+The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do their part in
+`functions/api/fifty-to-one/_house.js` and `tick.js`, and the scheduled job does its part in
+`scripts/fifty-to-one/housekeeping.mjs`. Both run every 15 minutes in `proofs-mail.yml` (the
+**Fifty to One housekeeping** step), so nothing needs dispatching. Every date is London time.
+
+| when | what | where |
+|---|---|---|
+| until the dry run | a founder records the **winner** (one standing entry, by number) and may change it | admin, `fifty_to_one/winner` |
+| 00:00 Tue 5 Jan 2027 | **test mode off** for everyone; the tick clears any test entry left | `tick.js` |
+| every tick | **staging sweep**: any `staging/` object **older** than 24 hours is deleted | the script, manifest mode |
+| every tick | **bucket check**, read-only `testIamPermissions`, as the Functions' account and the workflow's | both; admin page |
+| 00:00 Thu 8 Apr 2027 | the winner is announced: an account deletion now **keeps** the winner's manuscript and synopsis | `_house.js` |
+| 09:00 Mon 3 May 2027 | **the dry run** writes the plan: every object that goes, and the winner's two that stay, each with its generation and MD5. Nothing is deleted. The winner is fixed from here. | the script; admin page |
+| 09:00 Sat 8 May 2027 | **the deletion**: exactly the plan, once, through the guard's manifest mode | the script |
+
+- **The 8 May run refuses**, writes why to `fifty_to_one/housekeeping/deletion`, and the admin
+  page shows it, if:
+  - a founder has pressed **Hold the deletion** (logged; **Release the hold** undoes it);
+  - no winner is recorded (then no plan was written either);
+  - there is no plan;
+  - the plan includes the winner's files, or was made around another winner;
+  - any object in the plan is now at another generation or MD5.
+
+  An object in the plan that is already **gone** (an account deletion took it) is counted, not
+  refused. An object that arrived after the plan is left alone: the run deletes the plan and
+  nothing else. When it has run, it records `done` and never runs again.
+- **Manifest mode** (`scripts/safety/guard.mjs`, `MANIFEST_ONLY_BUCKETS`).
+  - **What it keeps:** a delete in the manuscripts bucket is backed up as a manifest (name, generation, MD5, size), written and read back first. The bytes are never copied.
+  - **How each delete is made:** conditional on the recorded generation. A caller that names the generation it planned around is refused if the object has moved.
+  - **What it refuses:**
+    - a delete in this bucket without `{ manifestOnly: true }`;
+    - that flag for any other bucket;
+    - anything but deletes;
+    - `adminBucket()` on this bucket.
+  - **Who may ask for it:** only a script named in `EXEMPT` with reason `manifest-only`, which is `scripts/fifty-to-one/housekeeping.mjs` (CI checks it).
+  - **Restoring:** `restore.mjs` refuses a manifest, because it holds no bytes to restore.
+- **What 8 May leaves, node by node:**
+  - **Deleted:** every object in the bucket except the winner's two.
+  - **Untouched, by the ruling ("leaves the identity and entry records alone for now"):**
+    - `fifty_to_one/entries/*`, now pointing at objects that are gone;
+    - `fifty_to_one_identities/*`;
+    - `fifty_to_one/claims/*`, `mail/*`, `tally`, `control`, `keepers`, `access_log`, `winner`;
+    - `housekeeping/*`, which holds the plan's object names, among them any staged upload's name, which carries a uid.
+
+  Removing them is a later round's ruling.
+- **An account deletion (F5)** is a step of `POST /api/account/delete` (`fiftyToOne`, before
+  Auth).
+  - **What goes:** the claim, the entry's files, its identity, its mail ledger, and the claim itself. The entry becomes `{ state: 'void', why: 'withdrawn' }`.
+  - **The place:** a standing entry gives its place back once. The marker carries `place: 'owed'` until it's done, so a retry never frees it twice. The latch is untouched.
+  - **The winner:** before 8 April, withdrawing the winner clears `winner` (logged). From 8 April the winner's two files stay, and the marker says `kept: 'winner'`.
+  - **Staged uploads:** not looked for here. One exists only if a Function died mid-entry, and the sweep takes it within 24 hours.
+  - **Cost:** 2 subrequests for an account that never entered. Today's heaviest reader now takes two calls, not one (44 of 45 were already in use), and the page makes the second call itself.
+- **Clear test entries** (founders, logged) deletes, under `test/`:
+  - the files;
+  - `test/entries`, `test/identities`, `test/claims` and `test/mail`.
+
+  It keeps `test/tally`, so a T- number is never given twice, because Resend remembers an idempotency key for a day. It goes in batches of 30 files and answers `more` for the rest.
+- **The bucket check** records only the permission names granted and missing. It never records
+  or prints any part of the service account, its address included.
+  - **The Functions need:** list, get, create, delete.
+  - **The workflow needs:** list, get, delete.
+
+## The live trial (Ikenna, test mode)
+
+Everything below is on the live site, before 00:00 on Tuesday 5 January. There are no commands to
+run. Have three files ready: one saved from **Word** (`.docx`), one exported from **Pages** (File →
+Export To → Word), and one downloaded from **Google Docs** (File → Download → Microsoft Word).
+
+**On your Mac**
+1. Sign in at calvaryscribblings.co.uk and open **calvaryscribblings.co.uk/admin/fifty-to-one**.
+   You see "Test mode, for your account: Off".
+2. Press **Turn test mode on**. It says "On. The form shows for you on the live page…".
+3. Open **calvaryscribblings.co.uk/fifty-to-one** and press the button at the top. The form
+   opens for you alone (to everyone else the page still says entries open on 5 January).
+4. Fill it in with the **Word** file and press **Send my entry**. You see your number,
+   **T-001**, the title, and "We’ve emailed…". Within a minute an email arrives whose subject
+   begins **[Test]**.
+5. Back on the admin page, press **Let me enter again**. Repeat step 4 with the **Google Docs**
+   file. You get **T-002**.
+
+**On your phone**
+6. Sign in on the phone, open **calvaryscribblings.co.uk/fifty-to-one**, and enter with the
+   **Pages** export (from Files or iCloud Drive). You get **T-003** and the email. (Press **Let
+   me enter again** on the admin page first if the form says you've already entered.)
+
+**Back on the Mac: the admin page**
+7. Reload **/admin/fifty-to-one**. Under **Test entries** you see T-001, T-002 and T-003, each
+   marked **Test entry**, with title, word count, time and country, and **no names**.
+8. **Download** one: press **Download manuscript** on T-002. The file saves as
+   `T-002-manuscript.docx` and opens in Word.
+9. **Grant the names keeper**: in **The names keeper**, type her Calvary account's email and
+   press **Grant access**. It says "Access granted on …, to the account ending …".
+10. **Her view**: she signs in on her own device and opens **/admin/fifty-to-one**. She sees
+    T-001 to T-003 **with** your full name, pen name and email, and the eligibility controls, but
+    no downloads and no switch.
+11. **Mark one ineligible**: she (or you) sets T-003 to **Ineligible**, chooses a reason (for
+    "Other", type a note), and presses **Save**. The row then says "Ineligible —" and the reason.
+    "Entries standing" stays at 0: test entries never count.
+12. Press **Show the access log**. It lists the grant, her view, the eligibility change and your
+    download, with times, and no email address.
+13. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+    says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
+    by itself at 00:00 on 5 January.)
+
 ## Owed before the rounds that need them
 
-- **FTO-2.5, deletion — RULED 9 Dec: the guard keeps a manifest, not the bytes, for this bucket.**
-  Ikenna's brief says deleting a manuscript leaves **no copy anywhere, including the backup bucket**. The bulk-write guard (`scripts/safety/guard.mjs`) copies every
-  object it deletes into the backup bucket first, and CLAUDE.md says every production bulk write
-  goes through it. The two meet only with a ruling: a guard mode for this bucket that keeps a
-  manifest (names, generations, MD5s) instead of the bytes, named in `EXEMPT` in
-  `scripts/safety/check.mjs` with its reason. FTO-2.5 asks for it.
+- **Built in FTO-2.5:** the guard's manifest mode for this bucket (above, "Housekeeping").
+- **Later, by ruling:** what happens to the entry and identity records after 8 May.
 - **When the rules are published:** `RULES_VERSION` takes their date, `/fifty-to-one/rules` and "Read the full rules" arrive.

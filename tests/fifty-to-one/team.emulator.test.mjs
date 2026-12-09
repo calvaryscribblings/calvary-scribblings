@@ -22,6 +22,7 @@ import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObj
 import { docx, DOCX, goodFields } from './fixtures.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
+const BEFORE_TEST_END = OPENS_MS - 86_400_000;   // FTO-2.5: test mode ends when entries open
 let founder, keeper, reader;
 
 before(async () => { install(); await clearAccounts(); });
@@ -42,11 +43,11 @@ const list = call(handleList, 'list');
 const eligibility = call(handleEligibility, 'eligibility');
 const download = call(handleDownload, 'download');
 
-async function enter(w, fields = goodFields()) {
+async function enter(w, fields = goodFields(), now = IN_WINDOW) {
   const form = new FormData();
   form.set('entry', JSON.stringify(fields));
   form.set('manuscript', new File([docx()], 'a-test-writer-novel.docx', { type: DOCX }));
-  const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now: IN_WINDOW, rulesVersion: '2026-12-20' });
+  const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion: '2026-12-20' });
   return (await res.json()).entryNo;
 }
 const grant = () => admin(founder.idToken, { action: 'grantKeeper', email: keeper.email });
@@ -124,8 +125,8 @@ test('the keeper can’t work the switch or download', async () => {
 });
 
 test('test entries come back apart, marked as tests', async () => {
-  await admin(founder.idToken, { action: 'testMode', on: true });
-  await enter(founder);
+  await admin(founder.idToken, { action: 'testMode', on: true }, { now: BEFORE_TEST_END });
+  await enter(founder, goodFields(), BEFORE_TEST_END);
   const r = await list(founder.idToken);
   assert.deepEqual(r.body.entries, []);
   assert.equal(r.body.tests.length, 1);
@@ -184,9 +185,10 @@ test('an ineligible entry can’t take a place back when 50 already stand', asyn
 });
 
 test('a test entry’s eligibility never touches the real tally', async () => {
-  await admin(founder.idToken, { action: 'testMode', on: true });
-  const t = await enter(founder);
-  await eligibility(founder.idToken, { entryNo: t, status: 'ineligible', reason: 'other', note: 'trial' });
+  await admin(founder.idToken, { action: 'testMode', on: true }, { now: BEFORE_TEST_END });
+  const t = await enter(founder, goodFields(), BEFORE_TEST_END);
+  assert.equal(t, 'T-001');
+  assert.equal((await eligibility(founder.idToken, { entryNo: t, status: 'ineligible', reason: 'other', note: 'trial' })).status, 200);
   assert.equal(await get(FTO_PATHS.tally), null);
 });
 

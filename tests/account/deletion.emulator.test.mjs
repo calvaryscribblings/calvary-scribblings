@@ -57,6 +57,7 @@ function ioFor(outside, { failOnce } = {}) {
     async paystackFindSubscriptions() { return []; },
     async storageList(prefix) { trip('storage'); outside.push(`list ${prefix}`); return prefix.startsWith('avatars/') ? [prefix] : []; },
     async storageDelete(name) { outside.push(`rm ${name}`); },
+    async ftoWithdraw(uid) { trip('fiftyToOne'); outside.push(`fto ${uid}`); },   // FTO-2.5: run for real in tests/fifty-to-one/house.emulator.test.mjs
     async authDelete(uid) { trip('auth'); outside.push(`auth ${uid}`); },
   };
 }
@@ -213,7 +214,7 @@ describe('the whole deletion, endpoint then scrub', () => {
     assert.deepEqual(leaks, [], `the uid survives at:\n${leaks.join('\n')}`);
     // …and the email is gone from every row keyed by it
     assert.deepEqual(walkFor(after, 'eaving@').concat(walkFor(after, EMAIL)), []);
-    assert.deepEqual(outside, [`stripe sub_T`, `list avatars/${T}`, `rm avatars/${T}`, `list headers/${T}`, `list open_pages/${T}/`, `auth ${T}`, 'rm-prefix voices/v1/', 'rebuild']);
+    assert.deepEqual(outside, [`stripe sub_T`, `list avatars/${T}`, `rm avatars/${T}`, `list headers/${T}`, `list open_pages/${T}/`, `fto ${T}`, `auth ${T}`, 'rm-prefix voices/v1/', 'rebuild']);
   });
 
   test('KEPT records are kept, and nothing that identifies a person points at them', async () => {
@@ -229,7 +230,7 @@ describe('the whole deletion, endpoint then scrub', () => {
     // W12: plus logRef — a random del-xxxxxxxx the scrub prints in its public log instead of the uid.
     assert.deepEqual(Object.keys(after.deletions[T]).sort(), ['completedAt', 'logRef', 'requestedAt', 'steps', 'uid', 'updatedAt']);
     assert.match(after.deletions[T].logRef, LOG_REF_RE);
-    assert.deepEqual(Object.keys(after.deletions[T].steps).sort(), ['auth', 'membership', 'owned', 'scrub', 'storage']);
+    assert.deepEqual(Object.keys(after.deletions[T].steps).sort(), ['auth', 'fiftyToOne', 'membership', 'owned', 'scrub', 'storage']);
   });
 
   test('what STAYS stays: other readers\' work, and every counter comes down by exactly their share', async () => {
@@ -379,7 +380,7 @@ describe('SHOP-B1 · the paperback shop\'s nodes', () => {
 });
 
 describe('resume: a failure at each step, then a retry', () => {
-  for (const step of ['membership', 'owned', 'storage', 'auth']) {
+  for (const step of ['membership', 'owned', 'storage', 'fiftyToOne', 'auth']) {
     test(`fails at "${step}" → error, and the retry leaves the same clean database`, async () => {
       const outside = [];
       await assert.rejects(runDeletion(T, EMAIL, ioFor(outside, { failOnce: step }), quiet),

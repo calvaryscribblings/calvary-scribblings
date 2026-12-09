@@ -180,3 +180,34 @@ export async function readKeys(env, token, path) {
   const v = await res.json();
   return v && typeof v === 'object' ? Object.keys(v) : [];
 }
+
+/** FTO-2.5 — every object under a prefix of the entries bucket: [{ name, generation, md5Hash, size, timeCreated }]. */
+export async function listObjects(token, prefix, { max = 1000 } = {}) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o?prefix=${enc(prefix)}${pageToken ? `&pageToken=${enc(pageToken)}` : ''}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`list_${res.status}`);
+    const body = await res.json();
+    for (const it of body.items || []) out.push({ name: it.name, generation: String(it.generation ?? ''), md5Hash: it.md5Hash ?? null, size: Number(it.size) || 0, timeCreated: it.timeCreated ?? null });
+    pageToken = body.nextPageToken || '';
+  } while (pageToken && out.length < max);
+  return out;
+}
+
+/** FTO-2.5 — delete, or throw: for the paths where a file left behind is a promise broken. */
+export async function deleteObjectOrThrow(token, name) {
+  if (!(await deleteObject(token, name))) throw new Error('delete_failed');
+}
+
+/** FTO-2.5 — testIamPermissions on the entries bucket, as the caller's own account. Read-only. */
+export async function testBucketPermissions(token, permissions) {
+  const q = permissions.map((p) => `permissions=${enc(p)}`).join('&');
+  const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/iam/testPermissions?${q}`, {
+    headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`permissions_${res.status}`);
+  return res.json();
+}

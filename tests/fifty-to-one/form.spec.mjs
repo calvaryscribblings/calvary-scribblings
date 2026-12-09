@@ -17,11 +17,15 @@ import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
 import { handleList } from '../../functions/api/fifty-to-one/list.js';
 import { handleEligibility } from '../../functions/api/fifty-to-one/eligibility.js';
 import { handleDownload } from '../../functions/api/fifty-to-one/download.js';
+import { handleTick } from '../../functions/api/fifty-to-one/tick.js';
+import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
+import { openGuard } from '../../scripts/safety/guard.mjs';
+import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
 import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
-import { ENV, PROJECT, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
-import { docx, REFUSED, DOCX } from './fixtures.mjs';
+import { ENV, PROJECT, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
+import { docx, REFUSED, DOCX, goodFields } from './fixtures.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE = OPENS_MS - 5 * 86_400_000;
@@ -308,6 +312,96 @@ test('a reader who opens the admin page sees only that it is for the competition
   await wire(page, { now: BEFORE });
   await page.goto('/admin/fifty-to-one'); await signIn(page, u.uid);
   await expect(page.locator('[data-role="none"]')).toHaveText('This page is for the competition team.');
+});
+
+// ── FTO-2.5: the winner, the 8 May deletion, the bucket check, clearing the tests ───────────
+const asFounder = async (f, body, now) => handleAdmin({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/admin', { method: 'POST', headers: { authorization: `Bearer ${f.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }, { now });
+async function enterDirect(w, now, rulesVersion = '2026-12-20') {
+  const form = new FormData();
+  form.set('entry', JSON.stringify(goodFields()));
+  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion });
+  return (await res.json()).entryNo;
+}
+async function houseTick(now) {
+  const guard = await openGuard(HOUSE_NAME, { apply: true, env: { ...process.env, GUARD_DB_NAMESPACE: NS }, log: () => {} });
+  return runHousekeeping({ guard, now, log: () => {}, list: (p) => listBucket(STORAGE, 'owner', p), permissions: async () => ({ permissions: BUCKET_PERMISSIONS.filter((x) => x !== 'storage.objects.create') }) });
+}
+const acceptDialogs = (page) => page.on('dialog', (d) => d.accept());
+
+test('the admin: a founder records the winner, holds the deletion, and sees the bucket check — all logged', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  for (let i = 0; i < 2; i++) await enterDirect(await tokenFor(), IN_WINDOW);
+  await handleTick({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/tick', { method: 'POST' }) }, { now: IN_WINDOW, authorise: async () => ({ ok: true }) });
+  const w = await wire(page, { now: IN_WINDOW });
+  acceptDialogs(page);
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-winner="none"]')).toContainText('No winner is recorded yet.');
+  await expect(page.locator('[data-bucket="functions"]')).toContainText('Missing: nothing');
+  await expect(page.locator('[data-bucket="workflow"]')).toContainText('Not checked yet');
+  await page.getByLabel('The winning entry’s number').fill('f2o-002');
+  await page.getByRole('button', { name: 'Record the winner' }).click();
+  await expect(page.locator('[data-winner="F2O-002"]')).toContainText('The winner is F2O-002');
+  await expect(page.locator('[data-deletion-state="none"]')).toContainText('No plan yet.');
+  await page.getByRole('button', { name: 'Hold the deletion' }).click();
+  await expect(page.locator('[data-hold="on"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Release the hold' })).toBeVisible();
+  await page.getByRole('button', { name: /access log/ }).click();
+  await expect(page.locator('[data-access-log]')).toContainText('recorded the winner: F2O-002');
+  await expect(page.locator('[data-access-log]')).toContainText('held the 8 May deletion');
+  expect((await get(HOUSE_PATHS.hold)).by).toBe(f.uid);
+  expectLocalOnly(w.finished);
+});
+
+test('the admin after the dry run: the plan shown, the winner fixed, and a refusal said in words', async ({ browser }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  for (let i = 0; i < 3; i++) await enterDirect(await tokenFor(), IN_WINDOW);
+  await asFounder(f, { action: 'setWinner', entryNo: 'F2O-003' }, IN_WINDOW);
+  await houseTick(PLAN_AT_MS);
+  let ctx = await browser.newContext();
+  let page = await ctx.newPage();
+  await wire(page, { now: PLAN_AT_MS + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-plan]')).toContainText('around the winner F2O-003: 4 files go');
+  await expect(page.locator('[data-plan]')).toContainText('and 2 stay');
+  await expect(page.locator('[data-winner-fixed]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record the winner' })).toHaveCount(0);
+  await expect(page.locator('[data-deletion-state="waiting"]')).toContainText('Nothing has been deleted.');
+  await expect(page.locator('[data-bucket="workflow"]')).toContainText('Missing: nothing');
+  await ctx.close();
+
+  await asFounder(f, { action: 'hold', on: true }, DELETE_AT_MS - 60_000);
+  await houseTick(DELETE_AT_MS);
+  ctx = await browser.newContext();
+  page = await ctx.newPage();
+  await wire(page, { now: DELETE_AT_MS + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-deletion-state="refused"] [data-deletion-words]')).toHaveText('It won’t run: A founder has held the deletion.');
+  expect((await listObjects('entries/')).length).toBe(6);
+  await ctx.close();
+});
+
+test('the admin: ‘Clear test entries’ empties the test section; from 00:00 on 5 January test mode shows as closed', async ({ page, browser }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  await asFounder(f, { action: 'testMode', on: true }, BEFORE);
+  expect(await enterDirect(f, BEFORE, null)).toBe('T-001');
+  const w = await wire(page, { now: BEFORE });
+  acceptDialogs(page);
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-entry-row="T-001"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear test entries' }).click();
+  await expect(page.getByText('No test entries yet.')).toBeVisible();
+  expect(await listObjects('test/')).toEqual([]);
+  expect(await get(FTO_PATHS.tally)).toBe(null);
+  expectLocalOnly(w.finished);
+
+  const ctx = await browser.newContext();
+  const later = await ctx.newPage();
+  await wire(later, { now: TEST_MODE_ENDS_MS });
+  await later.goto('/admin/fifty-to-one'); await signIn(later, f.uid);
+  await expect(later.locator('[data-test-mode="closed"]')).toContainText('Closed at 00:00 on Tuesday 5 January');
+  await expect(later.getByRole('button', { name: 'Turn test mode on' })).toHaveCount(0);
+  await ctx.close();
 });
 
 // Opt-in: FTO_SHOTS=<folder> saves the form, a refused file and the sent screen, for comparing

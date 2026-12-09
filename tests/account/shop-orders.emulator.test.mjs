@@ -139,6 +139,7 @@ test('deleting the account removes its orders, its index entries and its codes a
     ...base,
     async stripeCancel() {}, async paystackDisable() {}, async stripeFindSubscriptions() { return []; }, async paystackFindSubscriptions() { return []; },
     async storageList() { return []; }, async storageDelete() {}, async authDelete() {},
+    async ftoWithdraw() { return {}; },   // FTO-2.5: run for real in tests/fifty-to-one/house.emulator.test.mjs
   };
   await runDeletion(UID, null, io, quiet);
   const after = await val('');

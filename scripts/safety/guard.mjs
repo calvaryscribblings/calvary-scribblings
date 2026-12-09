@@ -59,6 +59,14 @@ export const DB_URL = 'https://calvary-scribblings-default-rtdb.europe-west1.fir
 export const MAIN_BUCKET = 'calvary-scribblings.firebasestorage.app';
 export const BACKUP_BUCKET = 'calvary-scribblings-default-rtdb-backups';
 export const BACKUP_PREFIX = 'guard';
+// FTO-2.5 — MANIFEST MODE (Ikenna's ruling, 9 Dec 2026). The Fifty to One manuscripts bucket is the
+// one place a deletion must leave NO copy anywhere, the backup bucket included (F11). So a delete
+// there is backed up as a MANIFEST: each object's name, generation, MD5 and size, never its bytes.
+// Everything else holds: dry by default, the manifest written and read back before the delete, and
+// each delete conditional on the generation it records. Only deletes, and only when the caller asks
+// for it by name ({ manifestOnly: true }), which only a script named for it in EXEMPT
+// (scripts/safety/check.mjs, reason 'manifest-only') may write. Any other bucket is refused it.
+export const MANIFEST_ONLY_BUCKETS = Object.freeze(['calvary-scribblings-fifty-to-one-entries']);
 const GCS = 'https://storage.googleapis.com';
 const PARALLEL = 8;
 // Every env var a scheduled workflow uses to hand a script its key file (a PATH).
@@ -385,13 +393,33 @@ export async function openGuard(name, opts = {}) {
   }
 
   /** Back up every object in `ops` that exists. Returns the metadata per op (null = absent). */
-  async function backupObjects(ops, label, { meta, download }) {
+  async function backupObjects(ops, label, { meta, download, manifestOnly = false }) {
     for (const o of ops) {
       checkObjectName(o.name);
       if (o.bucket === BACKUP_BUCKET) throw new GuardRefusal('the guard writes to the backup bucket only for its own backups.');
     }
     const n = ++batch; // captured: parallel writes must not share a batch number
     const metas = await pool(ops, (o) => meta(o));
+    // FTO-2.5: a caller that names the generation it planned around is refused, whole batch, before
+    // anything is written, if the object is now another generation (it changed since the plan).
+    for (const [i, o] of ops.entries()) {
+      if (o.generation !== undefined && metas[i] && String(metas[i].generation) !== String(o.generation)) {
+        throw new GuardRefusal('a Storage object is not at the generation the caller planned around. Nothing was written.');
+      }
+    }
+    if (manifestOnly) {
+      const record = ops.map((o, i) => (metas[i]
+        ? { op: o.op, bucket: o.bucket, name: o.name, existed: true, generation: String(metas[i].generation), md5: metas[i].md5Hash || null, size: Number(metas[i].size) || 0 }
+        : { op: o.op, bucket: o.bucket, name: o.name, existed: false }));
+      const manifest = Buffer.from(JSON.stringify({
+        format: 'safety-guard/1', kind: 'storage-manifest', script: name, label, stamp, batch: n, git: gitSha(),
+        target: ep.emulator ? 'emulator' : 'production', takenAt: new Date().toISOString(),
+        note: 'manifest mode (ruling, 9 Dec 2026): names, generations and MD5s, never the bytes', objects: record,
+      }));
+      await putBackup(`${prefix}/batch-${n}.json`, manifest, 'application/json');
+      log(`guard · ${label}: MANIFEST of ${record.filter((r) => r.existed).length} existing object(s) of ${ops.length} (no bytes kept, by ruling) → ${where()}batch-${n}.json`);
+      return metas;
+    }
     let copied = 0, copiedBytes = 0;
     const record = await pool(ops, async (o, i) => {
       const m = metas[i];
@@ -420,13 +448,20 @@ export async function openGuard(name, opts = {}) {
    * deletes: [{ name, bucket? }]; uploads: [{ name, body, contentType, metadata?, cacheControl?, contentDisposition?, contentLanguage?, bucket? }];
    * metadata: [{ name, metadata, bucket? }]. The bucket defaults to the main Firebase bucket.
    */
-  async function storage({ deletes = [], uploads = [], metadata = [] } = {}, { label = 'storage' } = {}) {
+  async function storage({ deletes = [], uploads = [], metadata = [] } = {}, { label = 'storage', manifestOnly = false } = {}) {
     const ops = [
       ...deletes.map((d) => ({ bucket: MAIN_BUCKET, ...d, op: 'delete' })),
       ...uploads.map((u) => ({ bucket: MAIN_BUCKET, ...u, op: 'upload' })),
       ...metadata.map((m) => ({ bucket: MAIN_BUCKET, ...m, op: 'metadata' })),
     ];
     ops.forEach((o) => checkObjectName(o.name));
+    const inManifestBucket = ops.filter((o) => MANIFEST_ONLY_BUCKETS.includes(o.bucket));
+    if (manifestOnly) {
+      if (inManifestBucket.length !== ops.length) throw new GuardRefusal('manifest mode is for the Fifty to One manuscripts bucket only.');
+      if (uploads.length || metadata.length) throw new GuardRefusal('manifest mode deletes only.');
+    } else if (inManifestBucket.length) {
+      throw new GuardRefusal('a write to the Fifty to One manuscripts bucket goes through manifest mode ({ manifestOnly: true }).');
+    }
     if (!ops.length) return { applied: false, objects: 0 };
     if (!apply) {
       totals.dry += ops.length;
@@ -436,6 +471,7 @@ export async function openGuard(name, opts = {}) {
     const metas = await backupObjects(ops, label, {
       meta: (o) => restMeta(o.bucket, o.name),
       download: (o, m) => restDownload(o.bucket, o.name, m.generation),
+      manifestOnly,
     });
     const H = await auth();
     await pool(ops, async (o, i) => {
@@ -527,6 +563,7 @@ export async function openGuard(name, opts = {}) {
   function adminBucket(bucket) {
     if (!bucket || typeof bucket.file !== 'function') throw new GuardRefusal('adminBucket() takes a @google-cloud/storage Bucket.');
     if (bucket.name === BACKUP_BUCKET) throw new GuardRefusal('the guard writes to the backup bucket only for its own backups.');
+    if (MANIFEST_ONLY_BUCKETS.includes(bucket.name)) throw new GuardRefusal('the Fifty to One manuscripts bucket is written only through storage() in manifest mode.');
     const sdk = {
       meta: async (o) => { try { const [m] = await o.file.getMetadata(); return m; } catch (e) { if (e && e.code === 404) return null; throw e; } },
       download: async (o) => (await o.file.download())[0],

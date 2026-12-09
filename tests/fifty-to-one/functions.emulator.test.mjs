@@ -77,7 +77,9 @@ test('admin: a founder reads the count, and sets the switch', async () => {
   const r = await admin({ action: 'read' });
   assert.equal(r.res.status, 200);
   assert.equal(r.res.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(r.body, { state: 'closed', rulesPublished: false, testMode: false, mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false, keeper: null });  // 1.8e12 ms is 2027-01-15: after the window
+  const { house, ...rest } = r.body;   // FTO-2.5: `house` (the winner, the deletion, the bucket check): tests/fifty-to-one/house.emulator.test.mjs
+  assert.ok(house && house.dates);
+  assert.deepEqual(rest, { state: 'closed', rulesPublished: false, testMode: false, mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false, keeper: null });  // 1.8e12 ms is 2027-01-15: after the window
   assert.equal((await admin({ action: 'set', mode: 'closed' })).res.status, 200);
   const stored = await get(FTO_PATHS.control);
   assert.equal(stored.mode, 'closed');

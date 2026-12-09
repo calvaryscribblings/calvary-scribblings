@@ -30,6 +30,9 @@ export const REASONS = {
   'emulator-only': 'writes only to a local emulator, never production',
   'single-record': 'writes one fixed record (a heartbeat or a per-title record) and is not a bulk write',
   'bucket-config': 'changes bucket configuration, not data; refuses to drop rules it does not know',
+  // FTO-2.5 (ruling, 9 Dec 2026): the Fifty to One manuscripts must leave no copy anywhere, so the
+  // guard keeps a manifest of what it deletes there (names, generations, MD5s), never the bytes.
+  'manifest-only': 'deletes through the guard in manifest mode: a manifest is kept, never the bytes',
 };
 
 export const EXEMPT = {
@@ -41,6 +44,7 @@ export const EXEMPT = {
   'scripts/audit/states-shots.mjs': ['single-record', 'creates the live test reader account record only (tests/live/test-reader.mjs)'],
   'scripts/bookstore/author-copy.mjs': ['single-record', 'one title per run: create-only uploads (ifGenerationMatch 0), a create-if-absent transaction, and its own verified backup before a revoke'],
   'scripts/storage/lifecycle.mjs': ['bucket-config', 'sets the main bucket lifecycle rules from storage/lifecycle.json'],
+  'scripts/fifty-to-one/housekeeping.mjs': ['manifest-only', 'the 8 May deletion and the staging sweep in the Fifty to One manuscripts bucket (F11): the guard keeps names, generations and MD5s, never a manuscript'],
 };
 
 // api.cloudflare.com: Worker code uploads (scripts/workers/upload-newsletter.mjs, LIVE-PATHS-1), which
@@ -125,6 +129,12 @@ export function findRawWrites(source) {
       }
     });
   }
+
+  // FTO-2.5: manifest mode skips the guard's copy of the bytes, so only a script named for it in
+  // EXEMPT (reason 'manifest-only') may ask for it.
+  src.split('\n').forEach((l, i) => {
+    if (/manifestOnly\s*:\s*true/.test(l)) found.push({ kind: 'manifest-only', line: i + 1, detail: 'manifest mode outside a script exempt for it' });
+  });
 
   if (/from\s+['"]firebase\/(database|storage)['"]/.test(src)) {
     found.push({ kind: 'client', line: 0, detail: 'the Firebase client SDK has no place in scripts/' });

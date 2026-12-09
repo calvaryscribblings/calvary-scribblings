@@ -62,7 +62,7 @@ test('an entry is confirmed by email, once, to the account’s verified address,
 test('a founder’s test entry is confirmed too, with "[Test]" first in the subject', async () => {
   const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
   await handleAdmin({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/admin', { method: 'POST', headers: { authorization: `Bearer ${f.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'testMode', on: true }) }) });
-  const r = await enter(f.idToken, { rulesVersion: null });
+  const r = await enter(f.idToken, { now: OPENS_MS - 86_400_000, rulesVersion: null });   // FTO-2.5: before test mode ends
   assert.equal(r.body.entryNo, 'T-001');
   assert.equal(r.body.mailSent, true);
   assert.equal(sent.length, 1);

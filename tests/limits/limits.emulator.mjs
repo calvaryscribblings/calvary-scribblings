@@ -311,7 +311,7 @@ async function assertGone(label) {
   assert.deepEqual([...store].sort(), ['avatars/limFriend', 'open_pages/limFriend/keep.webp'], `${label}: only other readers' objects remain`);
   assert.deepEqual(authDeleted, [LEAVER], `${label}: the Auth account deleted once, last`);
   const rec = await get(`deletions/${LEAVER}`);
-  assert.deepEqual(Object.keys(rec.steps).sort(), ['auth', 'membership', 'owned', 'storage']);
+  assert.deepEqual(Object.keys(rec.steps).sort(), ['auth', 'fiftyToOne', 'membership', 'owned', 'storage']);
   assert.ok([...deletes.values()].every((n) => n === 1), `${label}: an object was deleted twice`);
 }
 
@@ -330,7 +330,9 @@ for (const [label, size] of [['today\'s size', TODAY], ['ten times today\'s size
       assert.equal(m.status, 'cancelled', 'the billing record is kept, and says cancelled');
       within(label);
       console.log(`# account deletion, ${label}: ${f.calls} calls, worst ${Math.max(...L.calls)} subrequests`);
-      if (size === TODAY) assert.equal(f.calls, 1, 'today\'s worst reader is still one call');
+      // FTO-2.5: today's worst reader used 44 of 45 in one call; the Fifty to One step (its claim read
+      // and its mark) adds 2, so it now takes two calls, which the page makes by itself. Two is the cap.
+      if (size === TODAY) assert.ok(f.calls <= 2, 'today\'s worst reader takes at most two calls');
     });
 
     test('a request killed mid-Storage: the flow resumes, nothing deleted twice, no failure shown', async () => {

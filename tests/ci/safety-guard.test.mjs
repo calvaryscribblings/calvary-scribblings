@@ -70,7 +70,14 @@ describe('SAFETY-1 · every production write under scripts/ goes through the gua
       assert.ok(why && why.length > 20, `${file}: say why`);
       assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} is exempt but does not exist`);
     }
-    assert.ok(Object.keys(EXEMPT).length <= 8, 'the exemption list is growing: is this still the exception?');
+    // 9 since FTO-2.5: the Fifty to One deletion's manifest mode (Ikenna's ruling, 9 Dec 2026).
+    assert.ok(Object.keys(EXEMPT).length <= 9, 'the exemption list is growing: is this still the exception?');
+  });
+
+  test('FTO-2.5: manifest mode is asked for only by a script exempt for it', () => {
+    assert.ok(findRawWrites("await guard.storage({ deletes }, { label: 'x', manifestOnly: true });").some((h) => h.kind === 'manifest-only'));
+    const named = Object.entries(EXEMPT).filter(([, [reason]]) => reason === 'manifest-only').map(([f]) => f);
+    assert.deepEqual(named, ['scripts/fifty-to-one/housekeeping.mjs']);
   });
 
   test('a retired script stays retired: scripts/RETIRED-SCRIPTS.md names none that still exists', () => {

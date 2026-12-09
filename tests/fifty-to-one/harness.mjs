@@ -21,6 +21,8 @@ const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:909
 export const STORAGE = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST || '127.0.0.1:9199'}`;
 
 /** Switches a test can flip to make the next calls fail, as an outage would. */
+/** FTO-2.5: what the permission check answers. */
+export const iam = { granted: null, calls: 0 };
 export const faults = { copy: false, upload: false, resend: null };   // resend: an HTTP status to answer with, or 'timeout'
 
 /** Google's storage addresses, on the storage emulator (its copyTo lives at /b/…, not /storage/v1/b/…). */
@@ -60,6 +62,14 @@ export function install() {
     if (url.startsWith(FAKE)) {
       const u = new URL(url);
       return realFetch(`${DB}${u.pathname}?ns=${NS}${u.search ? `&${u.search.slice(1)}` : ''}`, { ...rest, headers: { ...(init.headers || {}), Authorization: 'Bearer owner' } });
+    }
+    // FTO-2.5: the Storage emulator has no IAM. testIamPermissions answers from `iam.granted`
+    // (null: every permission asked for), the shape Google's own answer takes.
+    if (url.startsWith('https://storage.googleapis.com/storage/v1/b/') && url.includes('/iam/testPermissions')) {
+      const asked = new URL(url).searchParams.getAll('permissions');
+      iam.calls++;
+      const permissions = iam.granted === null ? asked : asked.filter((p) => iam.granted.includes(p));
+      return new Response(JSON.stringify({ kind: 'storage#testIamPermissionsResponse', ...(permissions.length ? { permissions } : {}) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }
     const st = storageTarget(url);
     if (st) {

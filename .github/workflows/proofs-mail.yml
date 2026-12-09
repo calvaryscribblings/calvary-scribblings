@@ -67,3 +67,16 @@ jobs:
         shell: bash
         run: |
           node scripts/fifty-to-one/mail-tick.mjs 2>&1 | node scripts/ops/log-guard.mjs
+
+      # FTO-2.5 — the Fifty to One's housekeeping (scripts/fifty-to-one/housekeeping.mjs): test mode's
+      # end and the tests cleared from 5 Jan 2027 (by the Functions), the bucket check as both
+      # accounts (testIamPermissions, read-only: permission names only), the 24-hour staging sweep,
+      # the 3 May dry run and the 8 May deletion, through the guard's manifest mode. Nothing here needs
+      # dispatching: each step waits for its own date. Counts and permission names only in the log.
+      - name: Fifty to One housekeeping
+        if: ${{ !cancelled() }}
+        env:
+          GUARD_SERVICE_ACCOUNT: ${{ runner.temp }}/serviceAccountKey.json
+        shell: bash
+        run: |
+          node scripts/fifty-to-one/housekeeping.mjs --apply 2>&1 | node scripts/ops/log-guard.mjs

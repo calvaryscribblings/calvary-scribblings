@@ -310,6 +310,7 @@ function memIo(db, { failOnce = null, providerSubs = { stripe: [], paystack: [] 
     async paystackFindSubscriptions() { return providerSubs.paystack; },
     async storageList(prefix) { trip('storage'); calls.push(`list ${prefix}`); return prefix.startsWith('avatars/') ? [prefix, `${prefix}EXTRA`] : []; },
     async storageDelete(name) { calls.push(`rm ${name}`); },
+    async ftoWithdraw(uid) { trip('fiftyToOne'); calls.push(`fto ${uid}`); },
     async authDelete(uid) { trip('auth'); calls.push(`auth ${uid}`); },
   };
 }

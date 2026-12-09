@@ -46,6 +46,7 @@ import { json, dbBase, lookupUser, mintAccessToken, PROVIDER_TIMEOUT_MS, FIREBAS
 import { assertId, isId } from '../../../app/lib/ids.js';
 import { Budget } from '../_budget.js';
 import { QUIZ_EDITIONS } from '../../../app/lib/quizEditions.js';
+import { withdrawForDeletion, WITHDRAW_BASE } from '../fifty-to-one/_house.js';
 
 export const DELETION_PATH = (uid) => `deletions/${uid}`;
 
@@ -62,7 +63,8 @@ export const RECENT_LOGIN_S = 300;
 // Slack for clock skew between Google's token minting and this Worker.
 export const CLOCK_SKEW_S = 30;
 
-export const STEPS = ['membership', 'owned', 'storage', 'auth'];
+// FTO-2.5 (F5): 'fiftyToOne' withdraws and deletes the writer's Fifty to One entry, before Auth.
+export const STEPS = ['membership', 'owned', 'storage', 'fiftyToOne', 'auth'];
 
 // Every top-level node keyed directly by the reader's uid that the ENDPOINT deletes whole.
 // memberships, bookstore_purchases, purchases are KEPT (accounting); rate_limits is keyed by
@@ -260,8 +262,11 @@ export class StepError extends Error {
 //               the one update, the mark.
 //   storage     1 per list page and 1 per object, each checked with the mark's 1 kept back. Deletes
 //               are idempotent (404 is done), so a paused step resumes by listing again.
+//   fiftyToOne  2 to start: the claim read (WITHDRAW_BASE) and the mark. A claim adds its removal and
+//               an entry ENTRY_COST, each checked when found and before anything is written
+//               (functions/api/fifty-to-one/_house.js), so an account that never entered pays 2.
 //   auth        2: the delete and the mark.
-export const STEP_COST = { membership: 6, owned: 16, auth: 2 };
+export const STEP_COST = { membership: 6, owned: 16, fiftyToOne: WITHDRAW_BASE + 1, auth: 2 };
 export const CANCEL_COST = 2;
 
 /** Thrown when the next piece of work would not fit the budget. Not a failure: call again. */
@@ -370,6 +375,13 @@ export async function runDeletion(uid, email, io, log = console, { budget = new 
         const names = await io.storageList(prefix, { beforePage: () => need(2, 'storage'), onPage: remove });
         await remove(names);                      // anything an io without onPage returned
       }
+    },
+    // FTO-2.5 (F5): the writer's Fifty to One entry is withdrawn and deleted AT ONCE: its files, its
+    // identity, its claim and its mail ledger, leaving a void marker under its number. A standing
+    // entry gives its place back. From 8 April 2027 the winner's two files are kept (_house.js).
+    async fiftyToOne() {
+      need(STEP_COST.fiftyToOne, 'fiftyToOne');
+      await io.ftoWithdraw(uid, { charge: (n) => need(n + 1, 'fiftyToOne') });   // more, with the mark kept back
     },
     // 3. LAST: after this the reader cannot authenticate, so nothing after it may need them.
     async auth() { need(STEP_COST.auth, 'auth'); await io.authDelete(uid); },
@@ -514,6 +526,13 @@ export function realIo(env, token, budget = new Budget(Infinity)) {
       });
       if (res.ok || res.status === 404) return;
       await ok(res, `delete ${name}`);
+    },
+    // FTO-2.5: _house.js makes its calls with the same token (ADMIN_SCOPES reaches the database
+    // and the entries bucket), charged here: WITHDRAW_BASE up front, the rest as it goes. `charge`
+    // checks first (the step's need(), which pauses with MoreToDo), then takes.
+    async ftoWithdraw(uid, { charge } = {}) {
+      budget.take(WITHDRAW_BASE);
+      return withdrawForDeletion(env, token, uid, { now: Date.now(), charge: (n) => { charge?.(n); budget.take(n); } });
     },
     async authDelete(uid) {
       const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}/accounts:delete`, {

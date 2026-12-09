@@ -34,6 +34,7 @@ export function planRestore(batchDoc) {
     const remove = batchDoc.objects.filter((o) => !o.existed && o.op === 'upload'); // created by the write
     return { kind: 'storage', restore, remove };
   }
+  if (batchDoc.kind === 'storage-manifest') throw new Error('this batch is a manifest (FTO-2.5, ruling of 9 Dec 2026): it records what was deleted and holds no bytes, so there is nothing to restore.');
   throw new Error(`unknown backup kind ${batchDoc.kind}`);
 }
 

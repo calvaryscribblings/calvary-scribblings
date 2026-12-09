@@ -18,6 +18,7 @@ import AdminLoad from '../../components/AdminLoad';
 import { isFounder } from '../../lib/founders';
 import { HERO_BUTTON } from '../../lib/fiftyToOne';
 import EntriesList from './EntriesList';
+import HouseCards from './HouseCards';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -48,7 +49,12 @@ const LOG_WORDS = {
   grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
   view_names: 'viewed the list with names', 'eligibility:eligible': 'marked eligible', 'eligibility:ineligible': 'marked ineligible',
   'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',
+  // FTO-2.5
+  winner: 'recorded the winner:', 'winner:changed': 'changed the winner to', 'winner:cleared': 'cleared the winner, because its writer deleted their account:',
+  hold: 'held the 8 May deletion', 'hold:released': 'released the hold on the 8 May deletion', clear_tests: 'cleared the test entries',
+  withdrawn: 'withdrew, on an account deletion,',
 };
+const BY_WORDS = (l) => (l.by === 'founder' ? 'A founder' : l.by === 'system' ? 'The site' : `The names keeper (…${l.byTail})`);
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 async function post(user, path, body) {
@@ -158,8 +164,11 @@ function FounderView({ user }) {
                     <p style={S.quiet}>The full rules aren’t published, so the page never shows “Enter your novel”, whatever the switch says, and no real entry can be made. They open once the rules are published and their date is set as the rules version. Your test mode works now.</p>
                   </section>
                 )}
-                <section style={S.card} data-test-mode={d.testMode ? 'on' : 'off'}>
+                <section style={S.card} data-test-mode={d.testMode ? 'on' : d.house && d.house.now >= d.house.dates.testModeEnds ? 'closed' : 'off'}>
                   <div style={S.kind}>Test mode, for your account</div>
+                  {d.house && d.house.now >= d.house.dates.testModeEnds ? (
+                    <p style={S.quiet}>Closed at 00:00 on Tuesday 5 January, when entries opened. Any test entries left were cleared.</p>
+                  ) : (<>
                   <p style={S.quiet}>{d.testMode
                     ? 'On. The form shows for you on the live page, whatever the clock says. Your entries are numbered T-001 upward, kept apart from the real ones, and never count towards the 50.'
                     : 'Off. Turn it on to try the form on the live page with your own files.'}</p>
@@ -167,7 +176,8 @@ function FounderView({ user }) {
                     <button type="button" disabled={busy} aria-pressed={d.testMode} style={{ ...S.ghost, ...(d.testMode ? S.on : {}) }} onClick={() => act({ action: 'testMode', on: !d.testMode })}>{d.testMode ? 'Turn test mode off' : 'Turn test mode on'}</button>
                     {d.testMode && <button type="button" disabled={busy} style={S.ghost} onClick={() => act({ action: 'clearMyTest' })}>Let me enter again</button>}
                   </div>
-                  {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until they are cleared before 5 January.</p>}
+                  {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until you clear them (below the list), or until 00:00 on 5 January, when test mode closes and they are cleared.</p>}
+                  </>)}
                 </section>
                 {d.latched && (
                   <section style={S.card}>
@@ -198,10 +208,11 @@ function FounderView({ user }) {
                   <div style={S.row}><button type="button" style={S.ghost} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</button></div>
                   {log && (log.length
                     ? <ul style={S.log} data-access-log>{log.map((l, i) => (
-                      <li key={`${l.at}-${i}`}>{when(l.at)} · {l.by === 'founder' ? 'A founder' : `The names keeper (…${l.byTail})`} {LOG_WORDS[l.action] || l.action}{l.target ? ` ${l.target}` : ''}</li>
+                      <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {LOG_WORDS[l.action] || l.action}{l.target ? ` ${l.target}` : ''}</li>
                     ))}</ul>
                     : <p style={S.quiet}>Nothing logged yet.</p>)}
                 </section>
+                <HouseCards d={d} busy={busy} act={act} S={S} />
                 {err && <p role="alert" style={S.err}>{err}</p>}
               </>
             );
@@ -216,6 +227,12 @@ function FounderView({ user }) {
               <h2 style={S.h2}>Test entries</h2>
               <p style={S.quiet}>Your trial entries, marked as tests. They never count towards the 50.</p>
               <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." />
+              {l.tests.length > 0 && (
+                <div style={S.row}>
+                  <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Clear every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act({ action: 'clearTests' }); }}>Clear test entries</button>
+                </div>
+              )}
+              {err && <p role="alert" style={S.err}>{err}</p>}
             </>
           )}
         </AdminLoad>

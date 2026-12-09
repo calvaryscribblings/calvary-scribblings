@@ -520,7 +520,7 @@ describe('MON-05 · deleting an account cancels what the PROVIDER holds', () => 
       calls, now: () => NOW,
       async get(p) { return p.split('/').reduce((o, k) => (o == null ? null : o[k] ?? null), db); },
       patches: [],
-      async patch(u) { this.patches.push(u); }, async storageList() { return []; }, async storageDelete() {}, async authDelete() {},
+      async patch(u) { this.patches.push(u); }, async storageList() { return []; }, async storageDelete() {}, async authDelete() {}, async ftoWithdraw() { return {}; },
       async stripeCancel(id) { calls.push(`stripe ${id}`); },
       async paystackDisable(code) { calls.push(`paystack ${code}`); },
       async stripeFindSubscriptions() { return found.stripe; },

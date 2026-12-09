@@ -244,10 +244,11 @@ test('a founder with test mode on enters a TEST entry: T- numbers, own paths, ne
   assert.deepEqual(await listObjects(''), ['test/T-001/manuscript.docx', 'test/T-001/synopsis.txt']);
   assert.deepEqual((await me(f.idToken)).entered, { entryNo: 'T-001', title: 'The Long Road', receivedAt: OPENS_MS - 86_400_000 });
 
-  assert.equal((await enter(f.idToken, {}, { rulesVersion: null })).body.code, 'already_entered');
+  // FTO-2.5: test mode ends when entries open, so the trial happens before 5 January
+  assert.equal((await enter(f.idToken, {}, { now: OPENS_MS - 86_400_000, rulesVersion: null })).body.code, 'already_entered');
   await admin(f.idToken, { action: 'clearMyTest' });
   assert.equal((await me(f.idToken)).entered, null);
-  assert.equal((await enter(f.idToken, {}, { rulesVersion: null })).body.entryNo, 'T-002');
+  assert.equal((await enter(f.idToken, {}, { now: OPENS_MS - 86_400_000, rulesVersion: null })).body.entryNo, 'T-002');
 
   // the flag off: back to an ordinary account, and the test entries stay where they are
   await admin(f.idToken, { action: 'testMode', on: false });

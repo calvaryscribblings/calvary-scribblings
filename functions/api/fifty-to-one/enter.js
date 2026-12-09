@@ -39,6 +39,7 @@ import { isId } from '../../../app/lib/ids.js';
 import { CAP, entryState } from '../../../app/lib/fiftyToOne.js';
 import { FTO_PATHS, LIMITS, OBJECTS, RULES_VERSION, checkManuscript, validateEntryFields } from '../../../app/lib/fiftyToOneEntry.js';
 import { claimAndSend } from './_mail.js';
+import { testModeOpen } from '../../../app/lib/fiftyToOneHousekeeping.js';
 import {
   json, readPath, putIfUnchanged, putIfAbsent, removePath, patchRoot, controlOf, tallyOf, incrementPath,
   serviceTokenWithStorage, putObject, copyObject, deleteObject,
@@ -116,7 +117,8 @@ export async function handleEnter({ request, env }, { now = Date.now(), rulesVer
   let token, testMode = false;
   try {
     token = await serviceTokenWithStorage(env);
-    if (isFounder(uid)) testMode = (await readPath(env, token, FTO_PATHS.testFounder(uid))).value === true;
+    // F10 / FTO-2.5: test mode ends at 00:00 London on 5 January 2027, whatever a flag still says.
+    if (isFounder(uid) && testModeOpen(now)) testMode = (await readPath(env, token, FTO_PATHS.testFounder(uid))).value === true;
     if (!testMode) {
       if (!rulesVersion) return fail(409, 'closed');
       const [t, c] = await Promise.all([readPath(env, token, FTO_PATHS.tally), readPath(env, token, FTO_PATHS.control)]);
