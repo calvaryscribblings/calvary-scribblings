@@ -4,6 +4,90 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.4b — the admin list (9 Dec 2026)
+
+Live as `990bfd48` (18:23 London), built to Ikenna's rulings of 9 December. Contract:
+`docs/FIFTY-TO-ONE.md` (the rulings table, and "The admin list"). No rules deploy: the new nodes
+live under `fifty_to_one`, which is already closed to every client.
+
+### What shipped
+
+- **Two views of `/admin/fifty-to-one`,** decided on the server:
+  - **A founder** sees every entry **without names**: number, title, word count, time received, country, the confirmation email's state, and eligibility. Downloads are on each entry, next to the switch, test mode, the names keeper and the access log.
+  - **The names keeper** sees the same list **with names** (full name, pen name, email) and the eligibility controls. There's no switch and no download, and each time her list opens it's logged.
+  - **Anyone else** sees "This page is for the competition team."
+  - A founder's answer is built without reading the identities at all, and the tests check it holds no name, pen name, email or file name.
+- **The names keeper:**
+  - **Granting:** a founder enters her account's email. The server looks the account up, keeps only its uid (`fifty_to_one/keepers/{uid}`) and drops the email; it's never stored, shown back or logged.
+  - **Who can be granted:** one keeper at most, never a founder, never an unknown address.
+  - **Who can change it:** only founders grant or remove.
+  - **The admin page** shows her as "the account ending …" followed by the last six characters of the uid.
+- **The access log** (`fifty_to_one/access_log`, uid and time) records:
+  - every grant and removal;
+  - every view of names;
+  - every eligibility change and download.
+
+  Founders can read it on the admin page.
+- **Eligibility:** pending, eligible or ineligible, with the 12 reasons in the approved order; "Other" needs a note.
+  - Ineligible gives the place back (F2).
+  - Undoing it takes the place again, and is refused if 50 stand.
+  - The latch is untouched, so reopening stays by hand.
+  - Two people saving at once can't free one place twice (compare-and-swap).
+  - Founders and the keeper can both set it. The ruling gives founders "the same list", and their downloads are what eligibility questions like "not complete" need.
+- **Downloads** (founders): the object's generation is checked against the one recorded on arrival. The link is a 60-second signed URL, and the file saves as `F2O-nnn-manuscript.docx` or `F2O-nnn-synopsis.txt`, never under the writer's own file name.
+- **Test entries** appear in their own section, marked "Test entry", so Ikenna's trial exercises the list, eligibility and downloads too.
+- **Ruled and recorded for FTO-2.5:** the 8 May deletion keeps a manifest, not the bytes, for the manuscripts bucket. **Recorded:** the full rules go up by Friday 18 December.
+
+### Tests
+
+- **`test:fto:emulator`, 64 in all** (15 new). They cover:
+  - the grant by email, stored and logged by uid alone (her email appears nowhere in the database);
+  - founders only; never a founder; one keeper; an unknown address;
+  - removal;
+  - founders' list without names;
+  - the keeper's list with names, and its views logged;
+  - readers refused;
+  - the keeper can't work the switch or download;
+  - test entries apart;
+  - the 12 reasons and the note;
+  - a place freed and retaken, refused at 50, the latch kept;
+  - test eligibility off the tally;
+  - the signed download's shape and file name;
+  - a replaced manuscript refused;
+  - the access log for founders, with no email and tails only.
+- **`test:fto:form`, 13** (2 new):
+  - a founder's admin page: a test entry made through the real form, no name, downloads;
+  - granting the keeper;
+  - the keeper's page: names, no downloads, no switch, marking ineligible with "Other";
+  - the access log without her email;
+  - a reader's page.
+- **Local, Node 22:** `test:ci` 2015/2015, emulators 64/64, form 13/13, page 18/18, `test:program` passed, lint held at 218.
+
+### Live checks and runs
+
+- **Live:** `build.json` `990bfd4899f5` at 18:23 London.
+- **GET and HEAD only:**
+  - the twelve usual answers matched what every round has recorded (the scratch folder was cleared again, so there's no fresh before-snapshot);
+  - `/admin/fifty-to-one` answers 200;
+  - `list`, `eligibility` and `download` answer 404 to a GET (they take POST only);
+  - `status` is unchanged.
+- **Runs on `990bfd48`:** all 25 passed.
+  - `rules and hygiene` passed all five jobs, with the emulator suites and the form and admin browser suite at 13/13.
+  - `reader tests` passed all four jobs, with the page suite at 18/18.
+  - The 23 scheduled and clock-dispatched runs all passed.
+
+### Ikenna: giving the names keeper access
+
+1. She makes a Calvary account, or uses the one she has, and confirms its email address. Signing in once at calvaryscribblings.co.uk is enough.
+2. You sign in to calvaryscribblings.co.uk and open **calvaryscribblings.co.uk/admin/fifty-to-one**.
+3. In **The names keeper**, type the email address of her account and press **Grant access**. The card then says "Access granted on …, to the account ending …". That's her account's code, not her name.
+4. She opens the same address, **calvaryscribblings.co.uk/admin/fifty-to-one**, signed in to that account. She sees the entries with names and the eligibility controls, and nothing else. Your own test entries show there too, under "Test entries".
+5. **To remove her access:** press **Remove access** on the same card. **To see who looked and when:** press **Show the access log**.
+
+Only you and the other founder can grant or remove. If the email isn't on a Calvary account, the page says so, and nothing is stored.
+
+---
+
 ## FTO-2.4a — the confirmation email (9 Dec 2026)
 
 Live as `475cf027` (01:42 London). The full admin list waits for Ikenna's ruling on who sees
