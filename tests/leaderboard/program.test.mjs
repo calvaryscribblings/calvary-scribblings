@@ -309,7 +309,9 @@ describe('the phase word comes from one place', () => {
   test('no phase copy is spelled outside the one place that may', () => {
     // The backstop for a banner that prints a phase word WITHOUT reading the
     // phase hook — which the sweep above would never see. Whole tree, every file.
-    const PHASE_COPY = /\b(now on|opening soon|see the prizes|view standings|see the results|starts \d{1,2} [a-z]+)\b/i;
+    // "now on" is the banner word NOW ON; "from now on" is ordinary English (the Fifty to One
+    // entry form's "how we'll refer to your novel from now on", FTO-2.3) and is not a phase.
+    const PHASE_COPY = /\b((?<!from )now on|opening soon|see the prizes|view standings|see the results|starts \d{1,2} [a-z]+)\b/i;
     const offenders = [];
     for (const path of appFiles()) {
       if (path === WORD_SOURCE) continue;
