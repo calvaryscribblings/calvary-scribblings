@@ -17,20 +17,23 @@ export function panelOf(judges) {
 }
 
 /**
- * Everything a judging decision needs: { round, judges, panel, entries, activeNos, copies, checks }.
+ * Everything a judging decision needs: { round, roundTwo, judges, panel, entries, activeNos, activeTwo,
+ * copies, checks } (`round` is round one; FTO-4.1 added round two).
  * `activeNos`: the entries still in the running (an entry ruled ineligible or withdrawn after the round
  * opens leaves every pile, and its scores don't count).
  */
 export async function roundContext(env, token, test) {
   const read = async (p) => (await readPath(env, token, p)).value;
-  const [round, judges, entries, copies, checks] = await Promise.all([
+  const [round, judges, entries, copies, checks, roundTwo] = await Promise.all([
     read(ROUND_PATHS.round(test)), read(ROUND_PATHS.judges(test)),
     read(test ? 'fifty_to_one/test/entries' : 'fifty_to_one/entries'),
-    read(COPY_PATHS.copiesRoot(test)), read(COPY_PATHS.checksRoot(test)),
+    read(COPY_PATHS.copiesRoot(test)), read(COPY_PATHS.checksRoot(test)), read(ROUND_PATHS.roundIn('two', test)),
   ]);
   const isNo = (no) => (test ? /^T-\d{3}$/ : /^F2O-\d{3}$/).test(no);
   const activeNos = new Set(Object.entries(entries || {}).filter(([no, e]) => isNo(no) && inRunning(e)).map(([no]) => no));
-  return { round: round || null, judges: judges || {}, panel: panelOf(judges), entries: entries || {}, activeNos, copies: copies || {}, checks: checks || {} };
+  // FTO-4.1: round two, and its entries still in the running
+  const activeTwo = new Set(Object.keys(roundTwo?.entries || {}).filter((no) => activeNos.has(no)));
+  return { round: round || null, roundTwo: roundTwo || null, judges: judges || {}, panel: panelOf(judges), entries: entries || {}, activeNos, activeTwo, copies: copies || {}, checks: checks || {} };
 }
 
 /** Is an entry's judges' copy ready: cleared, and written for the decisions it was cleared with? */

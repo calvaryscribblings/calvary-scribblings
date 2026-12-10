@@ -8,6 +8,9 @@
 // FTO-3.5 (the judges' emails): "Send the welcome" beside a judge given access before the emails were
 // built, until it has gone; when each judge was last reminded; and "Remind those still reading", with
 // who it would reach now (each judge at most once every 12 hours).
+// FTO-4.1: round two, as round one's (its progress while sealed, "Remind those still reading", "Close
+// round two" with the three-score rule, and the result around the cut, places 8 to 12), and the panel's
+// ties: a tie across the cut left for the panel's vote, recorded here, with who recorded it and when.
 
 import { useEffect, useState, useCallback } from 'react';
 
@@ -52,7 +55,15 @@ const BLOCKERS = {
   not_all_eligible: 'Every standing entry must be ruled eligible first.',
   not_all_cleared: 'Every standing entry’s reading copy must be cleared by the names keeper first.',
 };
-const RESULT = { longlist: 'Longlist', tie_reading: 'Tie: third reading', panel: 'Tie: panel votes', out: 'Not longlisted' };
+const BLOCKERS_TWO = {
+  not_yet: 'It opens from 00:00 on Friday 29 January.',
+  round_one_not_final: 'Round one’s result must be final first: closed, and any tie settled by the panel.',
+  too_few_judges: 'It needs three judges at least.',
+  no_entries: 'No longlisted entry is still in the running.',
+  not_all_cleared: 'Every longlisted entry’s reading copy must still be cleared, and current, first.',
+};
+const RESULT = { longlist: 'Longlist', shortlist: 'Shortlist', tie_reading: 'Tie: third reading', panel: 'Tie: panel votes', out: 'Not longlisted' };
+const RESULT_TWO = { ...RESULT, out: 'Not shortlisted' };
 const ago = (ms, now) => {
   if (!ms) return '—';
   const d = new Date(ms), n = new Date(now);
@@ -72,6 +83,7 @@ export default function JudgingAdmin({ user }) {
   const [test, setTest] = useState(false);
   const [d, setD] = useState(null);
   const [round, setRound] = useState(0);
+  const [tab, setTab] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [email, setEmail] = useState('');
@@ -79,7 +91,9 @@ export default function JudgingAdmin({ user }) {
   const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let off = false;
-    call(user, { action: 'state', test }).then((x) => { if (!off) setD(x); }).catch((x) => { if (!off) setErr(x.message); });
+    // FTO-4.1: the round shown is chosen once, when the page first loads: round two's once round one's
+    // result is final; closing a round never moves the view away from its result
+    call(user, { action: 'state', test }).then((x) => { if (!off) { setD(x); setTab((t) => t ?? (x.roundTwo || x.round?.result?.final ? 'two' : 'one')); } }).catch((x) => { if (!off) setErr(x.message); });
     return () => { off = true; };
   }, [user, test, round]);
   const act = async (body, confirmText) => {
@@ -87,13 +101,14 @@ export default function JudgingAdmin({ user }) {
     setBusy(true); setErr('');
     let ok = false;
     try { setD(await call(user, { ...body, test })); ok = true; }
-    catch (x) { setErr(x.blockers?.length ? x.blockers.map((b) => BLOCKERS[b] || b).join(' ') : x.message); }
+    catch (x) { setErr(x.blockers?.length ? x.blockers.map((b) => (body.round === 'two' ? BLOCKERS_TWO : BLOCKERS)[b] || b).join(' ') : x.message); }
     setBusy(false);
     return ok;
   };
   if (!d) return <section style={S.panel} data-judging-admin>{err && <p style={S.err} role="alert">{err}</p>}</section>;
   const r = d.round;
   const names = Object.fromEntries(d.judges.map((j) => [j.uid, j.name]));
+  const shown = tab || 'one';
   const reminded = Object.fromEntries((r?.reminders || []).map((x) => [x.uid, x]));
   const reach = (r?.reminders || []).filter((x) => x.wouldReach).map((x) => names[x.uid] || '—');
   const rested = (r?.reminders || []).filter((x) => x.left && !x.wouldReach).map((x) => `${names[x.uid] || '—'} (again from ${whenShort(x.nextFrom)})`);
@@ -107,8 +122,10 @@ export default function JudgingAdmin({ user }) {
       </div>
       {test && <p style={S.quiet}>The test round uses test entries and test judges, kept wholly apart from the real one, and opens at any time. “Clear test entries” removes it.</p>}
       <nav aria-label="Rounds" style={S.nav}>
-        <span aria-current="page" style={S.tabOn}>Round one</span>
-        {['Round two', 'Round three', 'The final'].map((t) => <span key={t} style={{ ...S.tab, opacity: 0.55, cursor: 'default' }}>{t}</span>)}
+        {[['one', 'Round one'], ['two', 'Round two']].map(([id, t]) => (
+          <button key={id} type="button" aria-current={shown === id ? 'page' : undefined} style={shown === id ? S.tabOn : S.tab} onClick={() => setTab(id)} data-round-tab={id}>{t}</button>
+        ))}
+        {['Round three', 'The final'].map((t) => <span key={t} style={{ ...S.tab, opacity: 0.55, cursor: 'default' }}>{t}</span>)}
       </nav>
 
       <section style={{ marginTop: 28 }} data-panel>
@@ -124,7 +141,7 @@ export default function JudgingAdmin({ user }) {
                     ? <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'sendWelcome', uid: j.uid }, `Send ${j.name} the judges’ welcome email?`)}>Send the welcome</button>
                     : <span style={{ fontStyle: 'italic', color: '#5E5470' }}>{WELCOME[j.welcome?.state] || ''}{j.welcome?.state === 'sent' && j.welcome.at ? `, ${whenShort(j.welcome.at)}` : ''}</span>}
                 </td>
-                <td style={S.td}>{!r && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</button>}</td>
+                <td style={S.td}>{!r && !d.roundTwo && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</button>}</td>
               </tr>
             ))}
             {!d.judges.length && <tr><td style={S.td}>No judges yet.</td></tr>}
@@ -140,7 +157,8 @@ export default function JudgingAdmin({ user }) {
         <p style={S.quiet}>The account must exist with a confirmed email; only its user ID is kept, with the name you type, which goes across every page they read. The names keeper can’t be a judge (rule 8.2). Every grant and removal is logged. A new judge gets the welcome email at once.</p>
       </section>
 
-      <section style={{ marginTop: 32 }} data-round-one={r ? r.state : 'not_open'}>
+      {shown === 'two' && <RoundTwo d={d} names={names} busy={busy} act={act} test={test} />}
+      {shown === 'one' && <section style={{ marginTop: 32 }} data-round-one={r ? r.state : 'not_open'}>
         <h3 style={S.h2}>ROUND ONE · DUE SUNDAY 24 JANUARY</h3>
         {!r && (
           <div style={{ marginTop: 12 }}>
@@ -180,41 +198,101 @@ export default function JudgingAdmin({ user }) {
             </div>
           </>
         )}
-        {r && r.state === 'closed' && r.result && <Result result={r.result} names={names} />}
-      </section>
+        {r && r.state === 'closed' && r.result && <Result id="one" result={r.result} names={names} busy={busy} act={act} judges={d.judges} me={d.me} />}
+      </section>}
       {err && <p style={S.err} role="alert">{err}</p>}
     </section>
   );
 }
 
-function Result({ result, names }) {
-  const [copied, setCopied] = useState(false);
-  const rows = result.rows;
-  const longlistTitles = rows.filter((x) => x.result === 'longlist').map((x) => x.title).join('\n');
+/** FTO-4.1: round two, for the founders. */
+function RoundTwo({ d, names, busy, act, test }) {
+  const t = d.roundTwo;
+  const reminded = Object.fromEntries((t?.reminders || []).map((x) => [x.uid, x]));
+  const reach = (t?.reminders || []).filter((x) => x.wouldReach).map((x) => names[x.uid] || '—');
+  const rested = (t?.reminders || []).filter((x) => x.left && !x.wouldReach).map((x) => `${names[x.uid] || '—'} (again from ${whenShort(x.nextFrom)})`);
+  const closeText = t && !t.allIn
+    ? 'Close round two with the scores that are in? Not every judge has finished, but every entry has three scores at least. The marks are worked out and the shortlist made.'
+    : 'Close round two? The marks are worked out and the shortlist made.';
+  return (
+    <section style={{ marginTop: 32 }} data-round-two={t ? t.state : 'not_open'}>
+      <h3 style={S.h2}>ROUND TWO · DUE THURSDAY 18 FEBRUARY</h3>
+      {!t && (
+        <div style={{ marginTop: 12 }}>
+          <button type="button" disabled={busy || d.openTwoBlockers.length > 0} style={d.openTwoBlockers.length ? S.off : S.primary} onClick={() => act({ action: 'open', round: 'two' }, 'Open round two? Every judge gets every longlisted entry, bar any they stepped aside on in round one, and their piles open.')}>Open round two</button>
+          {d.openTwoBlockers.map((b) => <p key={b} style={S.quiet} data-blocker={b}>{BLOCKERS_TWO[b] || b}</p>)}
+        </div>
+      )}
+      {t && t.state !== 'closed' && (
+        <>
+          <div style={S.seal} data-sealed><Lock /><p style={{ margin: 0, fontSize: 19, fontWeight: 600, lineHeight: 1.4, color: '#2D2140' }}>Scores are sealed. Nobody sees them, you included, until you close the round.</p></div>
+          <table style={S.table} data-progress>
+            <thead><tr><th scope="col" style={{ ...S.th, width: '34%' }}>JUDGE</th><th scope="col" style={S.th}>SCORED</th><th scope="col" style={S.th}>LAST IN</th><th scope="col" style={S.th}>LAST REMINDED</th></tr></thead>
+            <tbody>
+              {t.progress.map((p) => (
+                <tr key={p.uid} data-progress-row={p.uid}>
+                  <th scope="row" style={{ ...S.td, fontWeight: 700 }}>{names[p.uid] || '—'}{d.judges.find((j) => j.uid === p.uid)?.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
+                  <td style={S.td}>{p.scored} of {p.of}</td>
+                  <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
+                  <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 16px' }}>
+            <div data-remind>
+              <button type="button" disabled={busy || !reach.length} style={reach.length ? S.ghost : S.off} onClick={() => act({ action: 'remind', round: 'two' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</button>
+              <p style={{ ...S.quiet, maxWidth: 360 }}>{reach.length ? `It would reach ${andList(reach)}.` : 'Nobody to remind just now.'} Each judge at most once every 12 hours.{rested.length ? ` Reminded lately: ${andList(rested)}.` : ''}</p>
+            </div>
+            <div>
+              <button type="button" disabled={busy || !t.canClose} style={t.canClose ? S.primary : S.off} onClick={() => act({ action: 'close', round: 'two' }, closeText)}>Close round two</button>
+              <p style={S.quiet} data-close-rule>{test ? 'Opens once every judge has scored every entry they haven’t stepped aside on' : 'Opens at 00:00 on Friday 19 February, once every judge has scored every entry they haven’t stepped aside on'}; or, if a judge hasn’t finished, with the scores that are in, once every entry has three at least.</p>
+            </div>
+          </div>
+        </>
+      )}
+      {t && t.state === 'closed' && t.result && <Result id="two" result={t.result} names={names} busy={busy} act={act} judges={d.judges} me={d.me} />}
+    </section>
+  );
+}
+
+/** FTO-4.1: the panel's tie, recorded by a founder once the panel has voted off the site. */
+function PanelRecord({ id, result, busy, act, judges, me }) {
+  const [picked, setPicked] = useState([]);
+  const places = result.size - (result[result.list] || []).length;
+  const word = id === 'two' ? 'shortlist' : 'longlist';
+  if (result.panelChoice) {
+    const by = judges.find((j) => j.uid === result.panelChoice.by);
+    const who = result.panelChoice.by === me ? 'you' : by ? by.name : `the founder on the account ending ${String(result.panelChoice.by).slice(-6)}`;
+    return <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-choice>The panel’s choice: {andList(result.panelChoice.nos)}, recorded by {who} on {whenShort(result.panelChoice.at)}.</p>;
+  }
+  if (!result.pending.length) return null;
+  const toggle = (no) => setPicked((xs) => (xs.includes(no) ? xs.filter((x) => x !== no) : [...xs, no]));
+  return (
+    <div style={{ marginTop: 14, background: '#FFF6DB', border: '1px solid #C9A84C', borderRadius: 14, padding: '16px 18px' }} data-panel-record>
+      <p style={{ margin: 0, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }}>{andList(result.pending)} tie for the last {places === 1 ? 'place' : `${count(places)} places`} on the {word}, so the panel votes. Once it has, record its choice here.</p>
+      <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: '6px 18px' }}>
+        {result.pending.map((no) => (
+          <label key={no} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, fontFamily: CZ, fontSize: 15, fontWeight: 700, color: '#4A1A85' }}>
+            <input type="checkbox" checked={picked.includes(no)} onChange={() => toggle(no)} style={{ width: 20, height: 20 }} data-panel-pick={no} />{no}
+          </label>
+        ))}
+      </div>
+      <button type="button" disabled={busy || picked.length !== places} style={picked.length === places ? S.primary : S.off} onClick={() => act({ action: 'recordPanel', round: id, nos: picked }, `Record the panel’s choice: ${andList([...picked].sort())}? The result then settles.`)}>Record the panel’s choice</button>
+      <p style={S.quiet}>Choose {places === 1 ? 'the one entry' : `the ${count(places)} entries`} the panel chose. It is saved as the panel’s choice, with who recorded it and when.</p>
+    </div>
+  );
+}
+
+function Result({ id = 'one', result, names, busy, act, judges = [], me }) {
+  if (id === 'two') return <ResultTwo result={result} names={names} busy={busy} act={act} judges={judges} me={me} />;
+  return <ResultOne result={result} names={names} busy={busy} act={act} judges={judges} me={me} />;
+}
+
+function ByJudge({ result, names, rows }) {
   const judges = Object.keys(result.names || names);
   return (
-    <div data-result style={{ marginTop: 12 }}>
-      <p style={{ ...S.quiet, fontSize: 17 }}>Closed. The longlist ends at 25; {result.longlist.length} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${25 - result.longlist.length === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
-      <table style={S.table}>
-        <thead><tr><th scope="col" style={S.th}>PLACE</th><th scope="col" style={S.th}>ENTRY</th><th scope="col" style={S.th}>TITLE</th><th scope="col" style={S.th}>SCORES</th><th scope="col" style={S.th}>AVERAGE</th><th scope="col" style={S.th}>RESULT</th></tr></thead>
-        <tbody>
-          {rows.map((x) => {
-            const tie = x.result === 'panel' || x.result === 'tie_reading';
-            const c = tie ? S.tie : null;
-            return (
-              <tr key={x.no} data-result-row={x.no} data-result-kind={x.result}>
-                <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 16, fontWeight: 700 }}>{x.place}</td>
-                <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 14, fontWeight: 700, color: '#4A1A85' }}>{x.no}</td>
-                <th scope="row" style={{ ...S.td, ...c, fontWeight: 700, fontStyle: 'italic' }}>{x.title}</th>
-                <td style={{ ...S.td, ...c }}>{Object.values(x.scores).join(', ')}</td>
-                <td style={{ ...S.td, ...c, fontWeight: 700 }}>{x.mark}</td>
-                <td style={{ ...S.td, ...c, fontSize: 18, fontWeight: 700, color: tie ? '#5C4A12' : x.result === 'out' ? '#5E5470' : '#2A0B4F', fontStyle: x.result === 'out' ? 'italic' : undefined }}>{RESULT[x.result]}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {result.panel.length > 0 && <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-tie>{result.panel.join(' and ')} still tie for the last {25 - result.longlist.length === 1 ? 'place' : 'places'} after their third readings, so the panel votes (rule 8.3).</p>}
+    <>
       <h4 style={{ ...S.h2, marginTop: 28 }}>EVERY JUDGE’S OWN SCORES</h4>
       <p style={S.quiet}>For the founders only. The judges never see these.</p>
       <table style={S.table} data-by-judge>
@@ -230,9 +308,74 @@ function Result({ result, names }) {
           })}
         </tbody>
       </table>
+    </>
+  );
+}
+
+function Rows({ rows, labels }) {
+  return (
+    <table style={S.table}>
+      <thead><tr><th scope="col" style={S.th}>PLACE</th><th scope="col" style={S.th}>ENTRY</th><th scope="col" style={S.th}>TITLE</th><th scope="col" style={S.th}>SCORES</th><th scope="col" style={S.th}>AVERAGE</th><th scope="col" style={S.th}>RESULT</th></tr></thead>
+      <tbody>
+        {rows.map((x) => {
+          const tie = x.result === 'panel' || x.result === 'tie_reading';
+          const c = tie ? S.tie : null;
+          return (
+            <tr key={x.no} data-result-row={x.no} data-result-kind={x.result}>
+              <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 16, fontWeight: 700 }}>{x.place}</td>
+              <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 14, fontWeight: 700, color: '#4A1A85' }}>{x.no}</td>
+              <th scope="row" style={{ ...S.td, ...c, fontWeight: 700, fontStyle: 'italic' }}>{x.title}</th>
+              <td style={{ ...S.td, ...c }}>{Object.values(x.scores).join(', ') || '—'}</td>
+              <td style={{ ...S.td, ...c, fontWeight: 700 }}>{x.mark}</td>
+              <td style={{ ...S.td, ...c, fontSize: 18, fontWeight: 700, color: tie ? '#5C4A12' : x.result === 'out' ? '#5E5470' : '#2A0B4F', fontStyle: x.result === 'out' ? 'italic' : undefined }}>{labels[x.result]}{x.byPanel ? ' (the panel)' : ''}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Rows i to j (0-based), and any entry in a tie across the cut, wherever it falls. */
+function around(rows, from, to) {
+  return rows.filter((x, i) => (i >= from && i <= to) || x.result === 'panel' || x.byPanel);
+}
+const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const count = (n) => COUNT[n] || String(n);
+
+function ResultTwo({ result, names, busy, act, judges, me }) {
+  const [all, setAll] = useState(false);
+  const rows = result.rows;
+  const shown = all ? rows : around(rows, 7, 11);
+  const before = result.shortlist.length - (result.panelChoice ? result.panelChoice.nos.length : 0);
+  return (
+    <div data-result style={{ marginTop: 12 }}>
+      <p style={{ ...S.quiet, fontSize: 17 }}>Closed{result.withScoresIn ? ', with the scores that were in' : ''}. The shortlist ends at ten; {before} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${10 - before === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
+      <h4 style={{ ...S.h2, marginTop: 18 }} data-around-cut>{all ? 'EVERY ENTRY' : 'AROUND THE CUT · PLACES 8 TO 12'}</h4>
+      <Rows rows={shown} labels={RESULT_TWO} />
+      <button type="button" style={{ ...S.ghost, marginTop: 12, minHeight: 44, fontSize: 17 }} onClick={() => setAll((x) => !x)}>{all ? 'Show places 8 to 12' : `Show all ${rows.length}`}</button>
+      <PanelRecord id="two" result={result} busy={busy} act={act} judges={judges} me={me} />
+      <ByJudge result={result} names={names} rows={rows} />
+    </div>
+  );
+}
+
+function ResultOne({ result, names, busy, act, judges, me }) {
+  const [copied, setCopied] = useState(false);
+  const rows = result.rows;
+  const longlistTitles = rows.filter((x) => x.result === 'longlist').map((x) => x.title).join('\n');
+  const before = result.longlist.length - (result.panelChoice ? result.panelChoice.nos.length : 0);
+  const places = 25 - before;
+  return (
+    <div data-result style={{ marginTop: 12 }}>
+      <p style={{ ...S.quiet, fontSize: 17 }}>Closed. The longlist ends at 25; {before} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${places === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
+      <Rows rows={rows} labels={RESULT} />
+      {result.pending.length > 0 && <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-tie>{result.panel.join(' and ')} still tie for the last {places === 1 ? 'place' : 'places'} after their third readings, so the panel votes (rule 8.3).</p>}
+      <PanelRecord id="one" result={result} busy={busy} act={act} judges={judges} me={me} />
+      <ByJudge result={result} names={names} rows={rows} />
       <div style={{ marginTop: 18 }}>
-        <button type="button" disabled={result.panel.length > 0} style={result.panel.length ? S.off : S.ghost} onClick={async () => { await navigator.clipboard?.writeText(longlistTitles); setCopied(true); }}>Copy the longlist, titles only</button>
-        <p style={S.quiet}>{result.panel.length ? 'Ready once the panel has settled the tie.' : copied ? 'Copied.' : 'The 25 titles, one to a line, for the announcement.'}</p>
+        <button type="button" disabled={!result.final} style={result.final ? S.ghost : S.off} onClick={async () => { await navigator.clipboard?.writeText(longlistTitles); setCopied(true); }}>Copy the longlist, titles only</button>
+        <p style={S.quiet}>{!result.final ? 'Ready once the panel has settled the tie.' : copied ? 'Copied.' : 'The 25 titles, one to a line, for the announcement.'}</p>
       </div>
     </div>
   );

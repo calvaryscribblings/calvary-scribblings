@@ -143,3 +143,82 @@ test('scores, names', () => {
   for (const n of ['', ' ', 'x'.repeat(81), '<b>', 'a\u0007b']) assert.equal(cleanJudgeName(n), null);
   assert.equal(cleanJudgeName('Ever\nObi'), 'Ever Obi', 'whitespace, a line break included, is one space');
 });
+
+// ── FTO-4.1: round two (rules 8.4 and 8.7) and the panel's ties ──────────────────────────────
+import {
+  ROUND_TWO_OPENS_MS, ROUND_TWO_DEADLINE_MS, ROUND_TWO_CLOSE_FROM_MS, ROUND_TWO, CUTS, roundTwoPiles, steppedAsideIn,
+  everyEntryHas, checkPanelChoice, resultFinal, panelPending, listOfResult, scoresOn,
+} from '../../app/lib/fiftyToOneRounds.js';
+
+test('FTO-4.1 the dates: round two opens 00:00 Fri 29 Jan, due 23:59 Thu 18 Feb, closes from 00:00 Fri 19 Feb (London)', () => {
+  assert.equal(london(ROUND_TWO_OPENS_MS), 'Friday 29 January 2027 at 00:00');
+  assert.equal(london(ROUND_TWO_DEADLINE_MS), 'Friday 19 February 2027 at 00:00');
+  assert.equal(ROUND_TWO_CLOSE_FROM_MS, ROUND_TWO_DEADLINE_MS);
+  assert.deepEqual([ROUND_TWO.cut, ROUND_TWO.shortlist, ROUND_TWO.minScores, ROUND_TWO.due, ROUND_TWO.dueLong], [15000, 10, 3, 'Thursday 18 February', '23:59 London time on Thursday 18 February']);
+  assert.deepEqual([CUTS.one.size, CUTS.two.size, CUTS.two.list, CUTS.two.tieReadings], [25, 10, 'shortlist', false]);
+});
+
+test('FTO-4.1 the piles: every judge, every longlisted entry, bar any they stepped aside on in round one', () => {
+  const one = roundWith({ ja: [{ no: 'F2O-003', steppedAside: 5 }, 'F2O-004'], jb: ['F2O-003', { no: 'F2O-009', handedTo: 'jc' }] });
+  assert.deepEqual([...steppedAsideIn(one, 'ja')], ['F2O-003']);
+  const piles = roundTwoPiles(['F2O-009', 'F2O-003', 'F2O-004'], ['ja', 'jb', 'jc'], one);
+  assert.deepEqual(piles, { ja: ['F2O-004', 'F2O-009'], jb: ['F2O-003', 'F2O-004', 'F2O-009'], jc: ['F2O-003', 'F2O-004', 'F2O-009'] }, 'a hand-over is not a step-aside');
+  // a judge who stepped aside on every one gets no pile
+  assert.deepEqual(roundTwoPiles(['F2O-003'], ['ja', 'jb'], one), { jb: ['F2O-003'] });
+});
+
+test('FTO-4.1 marks: the average of the judges who scored it, compared exactly; a step-aside counts for nothing; the ten, and a tie at 10th straight to the panel', () => {
+  const active = new Set(nos(13));
+  const piles = Object.fromEntries(J.map((u) => [u, nos(13)]));
+  piles.je = nos(13).map((n) => (n === 'F2O-011' ? { no: n, steppedAside: 3 } : n));
+  const scores = {};
+  for (const n of nos(13)) scores[n] = Object.fromEntries(J.map((u) => [u, Number(n.slice(4)) <= 9 ? 9 : 3]));
+  scores['F2O-010'] = { ja: 7, jb: 7, jc: 7, jd: 7, je: 6 };        // 34 / 5 = 6.8
+  scores['F2O-011'] = { ja: 7, jb: 7, jc: 7, jd: 6, je: 10 };       // je stepped aside: 27 / 4 = 6.75
+  const r = roundWith(piles, scores);
+  assert.deepEqual(scoresOn(r, 'F2O-011', active).map((x) => x.uid).sort(), ['ja', 'jb', 'jc', 'jd']);
+  const c = cut(r, active, 10, { tieReadings: false, label: 'shortlist' });
+  assert.deepEqual(c.longlist, nos(10));
+  const row = (n) => c.rows.find((x) => x.no === n);
+  assert.deepEqual([row('F2O-010').mark, row('F2O-010').place, row('F2O-011').mark, row('F2O-011').place, row('F2O-011').result], ['6.8', '10', '6.8', '11', 'out'], 'the same to one place, apart exactly');
+  // a tie across 10th: no tie readings, the panel at once
+  scores['F2O-011'] = { ja: 7, jb: 7, jc: 7, jd: 7 };
+  scores['F2O-010'] = { ja: 7, jb: 7, jc: 7, jd: 7, je: 7 };
+  const t = cut(roundWith(piles, scores), active, 10, { tieReadings: false, label: 'shortlist' });
+  assert.deepEqual([t.longlist.length, t.panel, t.tieReads], [9, ['F2O-010', 'F2O-011'], []]);
+  assert.ok(t.rows.filter((x) => t.panel.includes(x.no)).every((x) => x.result === 'panel' && x.place === '10='));
+});
+
+test('FTO-4.1 the three-score rule: a round can close on the scores that are in only once every entry has three', () => {
+  const active = new Set(['F2O-001', 'F2O-002']);
+  const piles = Object.fromEntries(J.map((u) => [u, ['F2O-001', 'F2O-002']]));
+  const r = roundWith(piles, { 'F2O-001': { ja: 5, jb: 5, jc: 5 }, 'F2O-002': { ja: 5, jb: 5 } });
+  assert.equal(everyEntryHas(r, active), false);
+  r.scores['F2O-002'].jd = { score: 4, submittedAt: 11 };
+  assert.equal(everyEntryHas(r, active), true);
+  assert.equal(allIn(r, active), false, 'not every score in');
+  // a draft (not submitted) doesn't count
+  r.scores['F2O-001'].jc = { score: 5 };
+  assert.equal(everyEntryHas(r, active), false);
+  assert.equal(everyEntryHas(r, new Set()), false, 'an empty round never closes this way');
+});
+
+test('FTO-4.1 the panel’s ties: final only once recorded; the choice must fill exactly the places left, from the tie', () => {
+  const closed = (id, result) => ({ state: 'closed', result });
+  const one = closed('one', { longlist: nos(24), panel: ['F2O-025', 'F2O-026', 'F2O-027'] });
+  assert.deepEqual([panelPending(one), resultFinal(one)], [['F2O-025', 'F2O-026', 'F2O-027'], false]);
+  assert.deepEqual(checkPanelChoice('one', one, ['F2O-025', 'F2O-026']), { error: 'places', places: 1 });
+  assert.deepEqual(checkPanelChoice('one', one, ['F2O-001']), { error: 'not_in_tie' });
+  assert.deepEqual(checkPanelChoice('one', one, 'F2O-025'), { error: 'not_in_tie' });
+  assert.deepEqual(checkPanelChoice('one', one, ['F2O-027']), { places: 1, chosen: ['F2O-027'], out: ['F2O-025', 'F2O-026'] });
+  const recorded = closed('one', { ...one.result, longlist: [...nos(24), 'F2O-027'], panelChoice: { nos: ['F2O-027'], by: 'f', at: 1 } });
+  assert.deepEqual([panelPending(recorded), resultFinal(recorded), listOfResult('one', recorded.result).length], [[], true, 25]);
+  assert.equal(checkPanelChoice('one', recorded, ['F2O-025']).error, 'no_tie');
+  // round two: the shortlist at ten
+  const two = closed('two', { shortlist: nos(8), panel: ['F2O-009', 'F2O-010', 'F2O-011'] });
+  assert.deepEqual(checkPanelChoice('two', two, ['F2O-011', 'F2O-009']), { places: 2, chosen: ['F2O-009', 'F2O-011'], out: ['F2O-010'] });
+  // no tie, or not closed: final as it stands, or not at all
+  assert.equal(resultFinal(closed('one', { longlist: nos(25) })), true);
+  assert.equal(resultFinal({ state: 'settling', result: null }), false);
+  assert.equal(resultFinal(null), false);
+});

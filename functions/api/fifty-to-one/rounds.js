@@ -20,6 +20,17 @@
 //                                                    once one has gone or is on its way
 //   { action: 'remind', test }                       "Remind those still reading": each judge with entries
 //                                                    still to score, at most once every 12 hours
+//   FTO-4.1, round two (rules 8.4 and 8.7) and the panel's ties. `round: 'two'` on open, remind and close:
+//   { action: 'open', round: 'two', test }           from 00:00 on Friday 29 January, once round one's result
+//                                                    is final and every longlisted entry's judges' copy is
+//                                                    still cleared and current: every judge, every entry, bar
+//                                                    their round-one step-asides
+//   { action: 'close', round: 'two', test }          from 00:00 on Friday 19 February, once every judge has
+//                                                    scored every entry they haven't stepped aside on; or with
+//                                                    the scores that are in, if every entry has three at least
+//   { action: 'recordPanel', round, nos, test }      a tie across the cut, settled by the panel's vote (held
+//                                                    off the site): the entries it chose, recorded with who
+//                                                    recorded it and when; the result then settles
 //
 // Rulings of 10 Dec 2026: founders can be judges; the names keeper can't be one, and a judge can't be the
 // names keeper (rule 8.2). Every score stays sealed until the round closes, from founders too; once it
@@ -33,12 +44,14 @@ import { KEEPER_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
 import {
   ROUND_PATHS, ROUND_ONE, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_ONE_CLOSE_FROM_MS,
   cleanJudgeName, shareOut, leastBusy, holdersOf, liveAssignments, progressOf, allIn, cut, tieReadsToGive,
+  ROUND_TWO, ROUND_TWO_OPENS_MS, ROUND_TWO_DEADLINE_MS, ROUND_TWO_CLOSE_FROM_MS, CUTS, ROUND_IDS,
+  resultFinal, panelPending, checkPanelChoice, listOfResult, roundTwoPiles, everyEntryHas, markText,
 } from '../../../app/lib/fiftyToOneRounds.js';
 import { json, readPath, patchRoot, putIfAbsent, putIfUnchanged, serviceToken } from './_fto.js';
 import { serviceTokenWithAuth, accountForEmail, logAccess } from './_team.js';
 import { roundContext, judgesCopyReady, entryPath } from './_rounds.js';
 import { reminderFor, lastRemindedAt, HAND_REMIND_GAP_MS, WINDOW_MS } from '../../../app/lib/fiftyToOneJudgeMail.js';
-import { sendSoon } from './_judgeMail.js';
+import { sendSoon, handRemindedAt } from './_judgeMail.js';
 
 /** The welcome's state for one judge: { state, at } (state 'queued' before the first try), or null. */
 export function welcomeOf(judge, ledger, now) {
@@ -64,10 +77,49 @@ export function openBlockers(ctx, now, test) {
   return out;
 }
 
+/** FTO-4.1: why round two can't open now (an empty list: it can). */
+export function openTwoBlockers(ctx, now, test) {
+  const out = [];
+  if (!test && now < ROUND_TWO_OPENS_MS) out.push('not_yet');
+  if (ctx.roundTwo) out.push('already_open');
+  if (!resultFinal(ctx.round)) out.push('round_one_not_final');
+  if (ctx.panel.order.length < 3) out.push('too_few_judges');
+  const nos = longlisted(ctx);
+  if (resultFinal(ctx.round) && !nos.length) out.push('no_entries');
+  if (nos.some((no) => !judgesCopyReady(ctx.copies[no], ctx.checks[no]))) out.push('not_all_cleared');
+  return out;
+}
+/** Round one's longlist, still in the running. */
+const longlisted = (ctx) => (resultFinal(ctx.round) ? listOfResult('one', ctx.round.result).filter((no) => ctx.activeNos.has(no)).sort() : []);
+
+/** Who "Remind those still reading" would reach now in a round, and when each was last reminded. */
+function remindersOf(ctx, id, round, active, now) {
+  if (!round || round.state === 'closed') return [];
+  return ctx.panel.order.map((uid) => {
+    const r = reminderFor(round, uid, active, id);
+    const lastAt = lastRemindedAt(ctx.ledger, uid, handRemindedAt(ctx, uid));
+    const rested = !lastAt || now - lastAt >= HAND_REMIND_GAP_MS;
+    return { uid, left: r ? r.items.length : 0, lastAt, wouldReach: !!r && rested, nextFrom: rested ? null : lastAt + HAND_REMIND_GAP_MS };
+  });
+}
+
+/** A closed round's result, for the founders: every judge's own scores, and the panel's record. */
+function resultView(ctx, id, round) {
+  if (round?.state !== 'closed' || !round.result) return null;
+  const list = CUTS[id].list;
+  // the database stores no empty list: an empty list or panel comes back absent
+  return {
+    ...round.result, [list]: listOfResult(id, round.result), panel: round.result.panel || [],
+    size: CUTS[id].size, list, pending: panelPending(round), final: resultFinal(round),
+    panelChoice: round.result.panelChoice ? { ...round.result.panelChoice, nos: round.result.panelChoice.nos || [] } : null,
+    rows: (round.result.rows || []).map((r) => ({ ...r, scores: r.scores || {}, kinds: r.kinds || {}, title: ctx.entries[r.no]?.title ?? null })),
+  };
+}
+
 function view(ctx, now, test, me) {
   const { round, panel, activeNos } = ctx;
   const base = {
-    test, now,
+    test, now, me,
     judges: panel.order.map((uid) => {
       const w = welcomeOf({ ...ctx.judges[uid], uid }, ctx.ledger, now);
       return { uid, name: panel.names[uid], grantedAt: ctx.judges[uid]?.grantedAt || null, you: uid === me, welcome: { state: w.state, at: w.at }, canSendWelcome: w.canSend };
@@ -75,7 +127,26 @@ function view(ctx, now, test, me) {
     round: null,
     openBlockers: round ? [] : openBlockers(ctx, now, test),
     dates: { opens: ROUND_ONE_OPENS_MS, deadline: ROUND_ONE_DEADLINE_MS, closeFrom: ROUND_ONE_CLOSE_FROM_MS },
+    // FTO-4.1: round two
+    roundTwo: null,
+    openTwoBlockers: ctx.roundTwo ? [] : openTwoBlockers(ctx, now, test),
+    datesTwo: { opens: ROUND_TWO_OPENS_MS, deadline: ROUND_TWO_DEADLINE_MS, closeFrom: ROUND_TWO_CLOSE_FROM_MS },
   };
+  const two = ctx.roundTwo;
+  if (two) {
+    const all = allIn(two, ctx.activeTwo);
+    const three = everyEntryHas(two, ctx.activeTwo);
+    base.roundTwo = {
+      state: two.state, openedAt: two.openedAt || null, closedAt: two.closedAt || null,
+      entries: ctx.activeTwo.size,
+      // SEALED while the round is open: progress only
+      progress: progressOf(two, panel.order, ctx.activeTwo),
+      allIn: all, threeEach: three,
+      canClose: (test || now >= ROUND_TWO_CLOSE_FROM_MS) && (all || three) && two.state !== 'closed',
+      reminders: remindersOf(ctx, 'two', two, ctx.activeTwo, now),
+      result: resultView(ctx, 'two', two),
+    };
+  }
   if (!round) return base;
   const titles = Object.fromEntries([...activeNos].map((no) => [no, ctx.entries[no]?.title || null]));
   base.round = {
@@ -89,20 +160,10 @@ function view(ctx, now, test, me) {
     tieReading: round.state === 'settling' ? Object.keys(round.ties || {}).map((no) => ({ no, title: titles[no] ?? null })) : [],
     unassigned: Object.keys(round.unassigned || {}),
     // FTO-3.5: who "Remind those still reading" would reach now, and when each was last reminded
-    reminders: round.state === 'closed' ? [] : panel.order.map((uid) => {
-      const r = reminderFor(round, uid, activeNos);
-      const lastAt = lastRemindedAt(ctx.ledger, uid, round.reminders?.[uid]);
-      const rested = !lastAt || now - lastAt >= HAND_REMIND_GAP_MS;
-      return { uid, left: r ? r.items.length : 0, lastAt, wouldReach: !!r && rested, nextFrom: rested ? null : lastAt + HAND_REMIND_GAP_MS };
-    }),
+    reminders: remindersOf(ctx, 'one', round, activeNos, now),
   };
-  if (round.state === 'closed' && round.result) {
-    // the database stores no empty list: an empty longlist or panel comes back absent
-    base.round.result = {
-      ...round.result, longlist: round.result.longlist || [], panel: round.result.panel || [],
-      rows: (round.result.rows || []).map((r) => ({ ...r, scores: r.scores || {}, kinds: r.kinds || {}, title: ctx.entries[r.no]?.title ?? null })),
-    };
-  }
+  const rv = resultView(ctx, 'one', round);
+  if (rv) base.round.result = rv;
   return base;
 }
 
@@ -118,7 +179,10 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
   try { body = await request.json(); } catch { return json({ error: 'Invalid request.' }, 400); }
   const action = body?.action;
   const test = body?.test === true;
-  if (!['state', 'grantJudge', 'removeJudge', 'open', 'handover', 'close', 'sendWelcome', 'remind'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  if (!['state', 'grantJudge', 'removeJudge', 'open', 'handover', 'close', 'sendWelcome', 'remind', 'recordPanel'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  // FTO-4.1: which round an action is for ('one' unless it says)
+  const rid = body?.round === undefined ? 'one' : body.round;
+  if (!ROUND_IDS.includes(rid)) return json({ error: 'Invalid round.' }, 400);
 
   try {
     const token = await serviceToken(env);
@@ -169,10 +233,20 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
       if (ctx.round && liveAssignments(ctx.round, ctx.activeNos).some((a) => a.uid === uid && !ctx.round.scores?.[a.no]?.[uid]?.submittedAt)) {
         return json({ error: 'They still have entries to score. Hand them over first.', code: 'holding' }, 409);
       }
+      // FTO-4.1: round two has no hand-overs; a judge still holding entries stays until it closes
+      if (ctx.roundTwo && ctx.roundTwo.state !== 'closed' && liveAssignments(ctx.roundTwo, ctx.activeTwo).some((a) => a.uid === uid && !ctx.roundTwo.scores?.[a.no]?.[uid]?.submittedAt)) {
+        return json({ error: 'They still have round-two entries to score.', code: 'holding' }, 409);
+      }
       await patchRoot(env, token, { [ROUND_PATHS.judge(uid, test)]: null });
       await logAccess(env, token, { by: me.localId, action: A(test, 'judge:remove'), target: uid, at: now });
       return reply();
     }
+    if (action === 'open' && rid === 'two') return await openTwo();
+    if (action === 'close' && rid === 'two') return await closeTwo();
+    if (action === 'remind' && rid === 'two') return await remind('two', ctx.roundTwo, ctx.activeTwo);
+    if (action === 'handover' && rid === 'two') return json({ error: 'Round two has no hand-overs.', code: 'no_handover' }, 409);
+    if (action === 'recordPanel') return await recordPanel();
+
     if (action === 'open') {
       const blockers = openBlockers(ctx, now, test);
       if (blockers.length) return json({ error: 'Round one can’t open yet.', code: 'blocked', blockers }, 409);
@@ -192,22 +266,7 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
     }
     if (!ctx.round) return json({ error: 'Round one isn’t open.', code: 'not_open' }, 409);
 
-    if (action === 'remind') {
-      if (ctx.round.state === 'closed') return json({ error: 'Round one is closed.', code: 'closed' }, 409);
-      let reminded = 0, rested = 0;
-      for (const uid of ctx.panel.order) {
-        if (!reminderFor(ctx.round, uid, ctx.activeNos)) continue;
-        const path = ROUND_PATHS.reminded(uid, test);
-        const { value, etag } = await readPath(env, token, path, { etag: true });
-        const last = lastRemindedAt(ctx.ledger, uid, value);
-        if (last && now - last < HAND_REMIND_GAP_MS) { rested++; continue; }
-        if (await putIfUnchanged(env, token, path, now, etag)) reminded++;
-        else rested++;
-      }
-      await logAccess(env, token, { by: me.localId, action: A(test, 'round:remind'), at: now });
-      if (reminded) mailSoon();
-      return reply({ reminded, rested });
-    }
+    if (action === 'remind') return await remind('one', ctx.round, ctx.activeNos);
 
     if (action === 'handover') {
       if (!test && now < ROUND_ONE_DEADLINE_MS) return json({ error: `Entries can be handed over after the deadline (${ROUND_ONE.dueLong}).`, code: 'not_yet' }, 409);
@@ -243,7 +302,103 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
       return reply({ moved });
     }
 
-    // close
+    return await closeOne();
+
+    // ── the helpers, each one action ──────────────────────────────────────────────────────
+    async function remind(id, round, active) {
+      const label = id === 'two' ? 'Round two' : 'Round one';
+      if (!round) return json({ error: `${label} isn’t open.`, code: 'not_open' }, 409);
+      if (round.state === 'closed') return json({ error: `${label} is closed.`, code: 'closed' }, 409);
+      let reminded = 0, rested = 0;
+      for (const uid of ctx.panel.order) {
+        if (!reminderFor(round, uid, active, id)) continue;
+        const path = ROUND_PATHS.remindedIn(id, uid, test);
+        const { value, etag } = await readPath(env, token, path, { etag: true });
+        // no judge gets two reminders within 12 hours, whichever round sent the last (FTO-3.5b)
+        const last = lastRemindedAt(ctx.ledger, uid, Math.max(Number(value) || 0, handRemindedAt(ctx, uid) || 0));
+        if (last && now - last < HAND_REMIND_GAP_MS) { rested++; continue; }
+        if (await putIfUnchanged(env, token, path, now, etag)) reminded++;
+        else rested++;
+      }
+      await logAccess(env, token, { by: me.localId, action: A(test, id === 'two' ? 'round_two:remind' : 'round:remind'), at: now });
+      if (reminded) mailSoon();
+      return reply({ reminded, rested });
+    }
+
+    async function openTwo() {
+      const blockers = openTwoBlockers(ctx, now, test);
+      if (blockers.length) return json({ error: 'Round two can’t open yet.', code: 'blocked', blockers }, 409);
+      const nos = longlisted(ctx);
+      const share = roundTwoPiles(nos, ctx.panel.order, ctx.round);
+      const piles = {};
+      for (const [uid, list] of Object.entries(share)) piles[uid] = Object.fromEntries(list.map((no) => [no, { kind: 'first', at: now }]));
+      const record = {
+        state: 'open', openedAt: now, openedBy: me.localId, mail: true,
+        entries: Object.fromEntries(nos.map((no) => [no, true])),
+        judges: ctx.panel.order, piles,
+      };
+      if (!(await putIfAbsent(env, token, ROUND_PATHS.roundIn('two', test), record))) return json({ error: 'Round two is already open.', code: 'already_open' }, 409);
+      await logAccess(env, token, { by: me.localId, action: A(test, 'round_two:open'), at: now });
+      mailSoon();
+      return reply();
+    }
+
+    async function closeTwo() {
+      const two = ctx.roundTwo;
+      if (!two) return json({ error: 'Round two isn’t open.', code: 'not_open' }, 409);
+      if (two.state === 'closed') return json({ error: 'Round two is closed.', code: 'closed' }, 409);
+      if (!test && now < ROUND_TWO_CLOSE_FROM_MS) return json({ error: `Round two can close from ${ROUND_TWO.closeFrom}.`, code: 'not_yet' }, 409);
+      const all = allIn(two, ctx.activeTwo);
+      // a judge who hasn't finished: close with the scores that are in, if every entry has three at least
+      if (!all && !everyEntryHas(two, ctx.activeTwo)) return json({ error: 'Not every entry has three scores yet.', code: 'too_few_scores' }, 409);
+      const c = cut(two, ctx.activeTwo, CUTS.two.size, { tieReadings: false, label: 'shortlist' });
+      const rows = c.rows.map((r) => ({ no: r.no, scores: Object.fromEntries(r.scores.map((x) => [x.uid, x.score])), kinds: Object.fromEntries(r.scores.map((x) => [x.uid, x.kind])), sum: r.sum, count: r.count, mark: r.mark, place: r.place, result: r.result }));
+      // an entry every judge stepped aside on has no mark: out, last
+      for (const no of [...ctx.activeTwo].sort()) if (!rows.some((r) => r.no === no)) rows.push({ no, scores: {}, kinds: {}, sum: 0, count: 0, mark: markText({ count: 0 }), place: '—', result: 'out' });
+      const result = { at: now, shortlist: c.longlist, panel: c.panel, rows, names: ctx.panel.names, withScoresIn: !all };
+      const updates = { [`${ROUND_PATHS.roundIn('two', test)}/state`]: 'closed', [`${ROUND_PATHS.roundIn('two', test)}/closedAt`]: now, [`${ROUND_PATHS.roundIn('two', test)}/result`]: result };
+      for (const no of c.longlist) updates[`${entryPath(no, test)}/result`] = { stage: 'shortlist', published: false };
+      await patchRoot(env, token, updates);
+      await logAccess(env, token, { by: me.localId, action: A(test, 'round_two:close'), at: now });
+      mailSoon();
+      return reply();
+    }
+
+    async function recordPanel() {
+      const round = rid === 'two' ? ctx.roundTwo : ctx.round;
+      const nos = body.nos;
+      const prior = round?.result?.panelChoice;
+      const path = `${ROUND_PATHS.roundIn(rid, test)}/result`;
+      let choice;
+      if (prior) {
+        // already recorded: the same choice again finishes settling (a retry); any other is refused
+        const same = Array.isArray(nos) && [...nos].sort().join() === [...(prior.nos || [])].sort().join();
+        const unsettled = (round.result.rows || []).some((r) => r.result === 'panel');
+        if (!same || !unsettled) return json({ error: 'The panel’s choice is already recorded.', code: 'recorded' }, 409);
+        choice = { chosen: [...prior.nos].sort(), out: (round.result.panel || []).filter((n) => !prior.nos.includes(n)) };
+      } else {
+        const chk = checkPanelChoice(rid, round, nos);
+        if (chk.error === 'no_tie') return json({ error: 'There is no tie for the panel to settle.', code: 'no_tie' }, 409);
+        if (chk.error === 'places') return json({ error: `Choose ${chk.places} of the tied entries.`, code: 'places', places: chk.places }, 400);
+        if (chk.error) return json({ error: 'Choose from the tied entries.', code: 'not_in_tie' }, 400);
+        if (!(await putIfAbsent(env, token, `${path}/panelChoice`, { nos: chk.chosen, by: me.localId, at: now }))) return json({ error: 'The panel’s choice is already recorded.', code: 'recorded' }, 409);
+        choice = chk;
+      }
+      const list = CUTS[rid].list;
+      const stage = rid === 'two' ? 'shortlist' : 'longlist';
+      const updates = { [`${path}/${list}`]: [...listOfResult(rid, round.result), ...choice.chosen.filter((n) => !listOfResult(rid, round.result).includes(n))] };
+      (round.result.rows || []).forEach((r, i) => {
+        if (choice.chosen.includes(r.no)) updates[`${path}/rows/${i}/result`] = stage;
+        else if (choice.out.includes(r.no)) updates[`${path}/rows/${i}/result`] = 'out';
+        if (choice.chosen.includes(r.no) || choice.out.includes(r.no)) updates[`${path}/rows/${i}/byPanel`] = true;
+      });
+      for (const no of choice.chosen) updates[`${entryPath(no, test)}/result`] = { stage, published: false };
+      await patchRoot(env, token, updates);
+      await logAccess(env, token, { by: me.localId, action: A(test, rid === 'two' ? 'round_two:panel' : 'round:panel'), at: now });
+      return reply();
+    }
+
+    async function closeOne() {
     if (ctx.round.state === 'closed') return json({ error: 'Round one is closed.', code: 'closed' }, 409);
     if (!test && now < ROUND_ONE_CLOSE_FROM_MS) return json({ error: `Round one can close from ${ROUND_ONE.closeFrom}.`, code: 'not_yet' }, 409);
     if (!allIn(ctx.round, ctx.activeNos)) return json({ error: 'Not every score is in yet.', code: 'not_all_in' }, 409);
@@ -277,6 +432,7 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
     await logAccess(env, token, { by: me.localId, action: A(test, 'round:close'), at: now });
     mailSoon();
     return reply();
+    }
   } catch (e) {
     console.error('[fifty-to-one/rounds] failed:', String(e?.message || e).slice(0, 40));
     return json({ error: 'Couldn’t do that just now.' }, 502);

@@ -21,7 +21,7 @@
 
 import { mintAccessToken, SCOPES } from '../bookstore/_lib.js';
 import { ROUND_PATHS } from '../../../app/lib/fiftyToOneRounds.js';
-import { planJudgeMail, composeJudgeMail, REMIND_HOUR, HAND_REMIND_GAP_MS } from '../../../app/lib/fiftyToOneJudgeMail.js';
+import { planJudgeMail, composeJudgeMail, isRemindKey, REMIND_HOUR, HAND_REMIND_GAP_MS } from '../../../app/lib/fiftyToOneJudgeMail.js';
 import { MAIL_SENDER_NAME, MAIL_REPLY_TO } from '../../../app/lib/fiftyToOneMail.js';
 import { londonWallToUtcMs, utcToLondonWall } from '../../../app/lib/londonTime.js';
 import { readPath, putIfAbsent, putIfUnchanged, patchRoot } from './_fto.js';
@@ -70,7 +70,9 @@ async function send(env, to, mail, key) {
 
 /** 09:00 London today, as an instant. */
 const nineToday = (now) => londonWallToUtcMs(`${utcToLondonWall(now).slice(0, 10)}T${String(REMIND_HOUR).padStart(2, '0')}:00`);
-const isAutoRemind = (key) => /^remind_[^_]+_\d{4}-\d{2}-\d{2}$/.test(key);
+const isAutoRemind = (key) => /^(two_)?remind_[^_]+_\d{4}-\d{2}-\d{2}$/.test(key);
+/** A founder's last "Remind those still reading" to a judge, in either round (FTO-4.1). */
+export const handRemindedAt = (ctx, uid) => Math.max(Number(ctx.round?.reminders?.[uid]) || 0, Number(ctx.roundTwo?.reminders?.[uid]) || 0) || null;
 
 /**
  * One run for one round (test or real): plan, then claim and send what's new, retry what failed, and
@@ -80,7 +82,7 @@ export async function runJudgeMail(env, token, { now = Date.now(), test = false,
   const counts = { planned: 0, due: 0, sent: 0, failed: 0, gaveUp: 0, void: 0, raced: 0, more: false };
   const ctx = await roundContext(env, token, test);
   const ledger = (await readPath(env, token, ROUND_PATHS.judgeMail(test))).value || {};
-  const plan = planJudgeMail({ round: ctx.round, judges: ctx.judges, activeNos: ctx.activeNos, now, test });
+  const plan = planJudgeMail({ round: ctx.round, roundTwo: ctx.roundTwo, judges: ctx.judges, activeNos: ctx.activeNos, activeTwo: ctx.activeTwo, now, test });
   counts.planned = plan.size;
 
   // claimed and failed, but no longer planned (a judge removed, entries gone, the moment passed): closed
@@ -99,7 +101,7 @@ export async function runJudgeMail(env, token, { now = Date.now(), test = false,
       // FTO-3.5b: no judge gets two reminders within 12 hours, whichever came first. The 09:00 reminder
       // skips a judge reminded in the 12 hours before 09:00, or since (by hand); the button counts every
       // reminder (rounds.js)
-      if (isAutoRemind(p.key) && reminded(ledger, p.uid, nineToday(now) - HAND_REMIND_GAP_MS, ctx.round?.reminders?.[p.uid])) continue;
+      if (isAutoRemind(p.key) && reminded(ledger, p.uid, nineToday(now) - HAND_REMIND_GAP_MS, handRemindedAt(ctx, p.uid))) continue;
       work.push({ p, fresh: true });
     } else if (dueForRetry(rec, now)) work.push({ p });
   }
@@ -143,7 +145,7 @@ export async function runJudgeMail(env, token, { now = Date.now(), test = false,
 /** Has this judge had a reminder (on its way, or sent) since `since`? */
 function reminded(ledger, uid, since, handAt) {
   if (Number(handAt) >= since) return true;
-  return Object.entries(ledger).some(([key, rec]) => key.startsWith(`remind_${uid}_`) && rec && typeof rec === 'object'
+  return Object.entries(ledger).some(([key, rec]) => isRemindKey(key, uid) && rec && typeof rec === 'object'
     && rec.state !== 'void' && rec.state !== 'gave_up' && (Number(rec.sentAt) || Number(rec.firstAt) || 0) >= since);
 }
 

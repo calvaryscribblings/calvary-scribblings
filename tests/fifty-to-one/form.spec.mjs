@@ -23,7 +23,7 @@ import { handleIneligibleMail } from '../../functions/api/fifty-to-one/ineligibl
 import { handleNamesCheck } from '../../functions/api/fifty-to-one/names-check.js';
 import { handleJudging } from '../../functions/api/fifty-to-one/judging.js';
 import { handleRounds } from '../../functions/api/fifty-to-one/rounds.js';
-import { ROUND_PATHS, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS } from '../../app/lib/fiftyToOneRounds.js';
+import { ROUND_PATHS, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_TWO_OPENS_MS, ROUND_TWO_CLOSE_FROM_MS } from '../../app/lib/fiftyToOneRounds.js';
 import { COPY_PATHS } from '../../app/lib/fiftyToOneJudging.js';
 import { cutsFor } from '../../scripts/fifty-to-one/names-check.mjs';
 import { runReadingCopies, downloadObject } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -699,10 +699,10 @@ test('FTO-3.1, ruling 5: a scanned PDF is turned away at the form with Ikenna’
 
 // ── FTO-3.2: the judging room and round one (parts 1, 2 and 4) ──────────────────────────────
 const R1 = ROUND_ONE_OPENS_MS + 3_600_000;
-async function seedJudging(n) {
+async function seedJudging(n, paras = 70) {
   for (let i = 1; i <= n; i++) {
     const id = `F2O-${String(i).padStart(3, '0')}`;
-    const paragraphs = [{ k: 'h', runs: [{ t: 'One' }] }, ...Array.from({ length: 70 }, (_, k) => ({ k: 'p', runs: [{ t: `Line ${k} of ${id}, ` }, { t: 'in italics', i: true }, { t: ` ${'word '.repeat(95).trim()}.` }] }))];
+    const paragraphs = [{ k: 'h', runs: [{ t: 'One' }] }, ...Array.from({ length: paras }, (_, k) => ({ k: 'p', runs: [{ t: `Line ${k} of ${id}, ` }, { t: 'in italics', i: true }, { t: ` ${'word '.repeat(95).trim()}.` }] }))];
     const object = `copies/${id}/judges-v1.json`;
     await fetch(`${STORAGE}/upload/storage/v1/b/calvary-scribblings-fifty-to-one-entries/o?uploadType=media&name=${encodeURIComponent(object)}`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1, words: 7002, synopsis: `A synopsis of ${id}.`, paragraphs, cuts: cutsFor(paragraphs) }) });
     await put(FTO_PATHS.entry(id), { state: 'standing', title: `An Invented Title ${i}`, wordCount: 72000, eligibility: { status: 'eligible', at: 1 } });
@@ -841,6 +841,81 @@ test('FTO-3.2: the founders’ view as part 4: sealed progress while open, then 
   await expect(result.locator('[data-by-judge]')).toContainText('Ezioma Kalu');
   await expect(result.locator('[data-by-judge]')).toContainText(`${firstNo} 9`);
   await expect(result.getByRole('button', { name: 'Copy the longlist, titles only' })).toBeEnabled();
+});
+
+// ── FTO-4.1: round two's room and admin ────────────────────────────────────────────────────
+test('FTO-4.1: round two’s room — its words, the first 15,000 words, due Thursday 18 February, its step-aside line; the admin’s progress, close, the result around the cut and the panel’s record', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  await seedJudging(12, 160);
+  const js = await openRound(f);
+  const judgeCall = async (j, body, now) => (await handleJudging({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/judging', { method: 'POST', headers: { authorization: `Bearer ${j.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }, { now })).json();
+  const scoreRound = async (id, scoreOf, now) => {
+    const r = await get(ROUND_PATHS.roundIn(id));
+    for (const j of js) for (const no of Object.keys(r.piles[j.uid] || {})) if (!r.piles[j.uid][no].steppedAside) await judgeCall(j, { action: 'submit', entryNo: no, score: scoreOf(no) }, now);
+  };
+  await scoreRound('one', () => 6, R1 + 1000);
+  expect((await roundsCall(f, { action: 'close' }, ROUND_ONE_DEADLINE_MS + 60_000)).round.result.longlist).toHaveLength(12);
+  const R2 = ROUND_TWO_OPENS_MS + 3_600_000;
+  expect((await roundsCall(f, { action: 'open', round: 'two' }, R2)).roundTwo.state).toBe('open');
+  // the room
+  const judge = js[1];
+  await wire(page, { now: R2 + 60_000 });
+  await page.goto('/fifty-to-one/judging'); await signIn(page, judge.uid);
+  const band = page.locator('[data-pile]');
+  await expect(band.locator('h1')).toHaveText('Round two');
+  await expect(band.locator('.ftj-lede')).toHaveText('Your 12 entries: the synopsis and the first 15,000 words of each. Scores are due by 23:59 London time on Thursday 18 February.');
+  await expect(band.locator('[data-pile-progress]')).toContainText(/^0 of 12 scored12 to go$/);
+  const first = page.locator('[data-pile-item]').first();
+  const no = await first.getAttribute('data-pile-item');
+  await first.getByRole('button', { name: 'Read' }).click();
+  await expect(page.locator('.ftj-due')).toHaveText('ROUND TWO · DUE THURSDAY 18 FEBRUARY');
+  const art = page.locator(`[data-reading="${no}"]`);
+  await expect(art.locator('.ftj-eyebrow')).toHaveText(`${no} · ROUND TWO`);
+  await expect(art.locator('[data-cut]')).toHaveText('The first 15,000 words end here.');
+  await expect(art).toContainText(`Line 140 of ${no}`);
+  await expect(art).not.toContainText(`Line 155 of ${no}`);
+  await expect(page.locator('[data-step-aside-line]')).toHaveText('If you know who wrote it, or you’ve read it before, step aside, and its mark comes from the other judges alone.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // stepping aside: no replacement
+  page.once('dialog', (d) => { expect(d.message()).toBe('Step aside on this entry? It leaves your pile, and its mark comes from the other judges alone.'); d.accept(); });
+  await page.getByRole('button', { name: 'I recognise this entry' }).click();
+  await expect(page.locator('[data-pile-progress]')).toContainText('0 of 11 scored');
+  expect(Object.values((await get(ROUND_PATHS.roundIn('two'))).piles).filter((p) => p[no] && !p[no].steppedAside)).toHaveLength(4);
+  // the admin, sealed while open
+  await scoreRound('two', (n) => (Number(n.slice(4)) <= 8 ? 9 : Number(n.slice(4)) <= 11 ? 6 : 3), R2 + 2000);
+  const fp = await page.context().newPage();
+  await wire(fp, { now: R2 + 120_000 });
+  await fp.goto('/admin/fifty-to-one'); await signIn(fp, f.uid);
+  const admin = fp.locator('[data-judging-admin]');
+  await expect(admin.locator('[data-round-two="open"] h3')).toHaveText('ROUND TWO · DUE THURSDAY 18 FEBRUARY');
+  await expect(admin.locator('[data-round-tab="two"]')).toHaveAttribute('aria-current', 'page');
+  await expect(admin.locator('[data-round-two] [data-sealed]')).toHaveText('Scores are sealed. Nobody sees them, you included, until you close the round.');
+  await expect(admin.locator(`[data-progress-row="${judge.uid}"]`)).toContainText('11 of 11');
+  await expect(admin).not.toContainText(/AVERAGE|Shortlist/);
+  await expect(admin.getByRole('button', { name: 'Close round two' })).toBeDisabled();
+  await expect(admin.locator('[data-close-rule]')).toHaveText('Opens at 00:00 on Friday 19 February, once every judge has scored every entry they haven’t stepped aside on; or, if a judge hasn’t finished, with the scores that are in, once every entry has three at least.');
+  // closed after the deadline: the result around the cut, places 8 to 12, and the tie at 10th for the panel
+  await wire(fp, { now: ROUND_TWO_CLOSE_FROM_MS + 60_000 });
+  fp.on('dialog', (d) => d.accept());
+  await fp.reload(); await signIn(fp, f.uid);
+  await admin.getByRole('button', { name: 'Close round two' }).click();
+  const result = admin.locator('[data-result]');
+  await expect(result.locator('[data-around-cut]')).toHaveText('AROUND THE CUT · PLACES 8 TO 12');
+  await expect(result.locator('[data-result-row]')).toHaveCount(5);
+  await expect(result.locator('[data-result-row="F2O-009"]')).toContainText('Tie: panel votes');
+  await expect(result.locator('[data-result-row="F2O-008"]')).toContainText('Shortlist');
+  await expect(result.locator('[data-by-judge]')).toContainText('Ever Obi');
+  const rec = result.locator('[data-panel-record]');
+  await expect(rec).toContainText('F2O-009, F2O-010 and F2O-011 tie for the last two places on the shortlist, so the panel votes.');
+  await expect(rec.getByRole('button', { name: 'Record the panel’s choice' })).toBeDisabled();
+  await rec.locator('[data-panel-pick="F2O-011"]').check();
+  await rec.locator('[data-panel-pick="F2O-009"]').check();
+  await rec.getByRole('button', { name: 'Record the panel’s choice' }).click();
+  await expect(result.locator('[data-panel-choice]')).toContainText('The panel’s choice: F2O-009 and F2O-011, recorded by you on');
+  await expect(result.locator('[data-result-row="F2O-010"]')).toContainText('Not shortlisted (the panel)');
+  await expect(result.locator('[data-result-row="F2O-011"]')).toContainText('Shortlist (the panel)');
+  expect(await get(`${FTO_PATHS.entry('F2O-011')}/result`)).toEqual({ stage: 'shortlist', published: false });
+  expect(await fp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('screenshots for the eye (FTO_SHOTS only)', async ({ page }) => {

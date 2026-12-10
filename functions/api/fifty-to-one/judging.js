@@ -13,6 +13,10 @@
 // An entry outside the judge's own pile is refused (403). Rule 8.3: when an entry's two scores are in
 // and five or more apart, the least busy judge who hasn't read it gets it as a third read, at the top
 // of their pile; a lock (rounds/one/thirds/{no}, create-only) makes sure only one is ever given.
+// FTO-4.1: once round two is open the room is round two's (the first 15,000 words, due Thursday 18
+// February). Its step-aside brings no replacement: the entry leaves the judge's pile and its mark comes
+// from the other judges (rule 8.7). No third readings. Nothing can be saved or submitted once a round
+// has closed.
 // The room never shows a writer's name (the judges' copy has none), and nothing is logged with an
 // entry's text or title: entry numbers and uids only.
 
@@ -20,7 +24,7 @@ import { lookupUser } from '../bookstore/_lib.js';
 import { isId } from '../../../app/lib/ids.js';
 import { ENTRIES_BUCKET } from '../../../app/lib/fiftyToOneEntry.js';
 import {
-  ROUND_PATHS, ROUND_ONE, NOTE_MAX, isScore, pileFor, needsThird, leastBusy, holdersOf, dueOf,
+  ROUND_PATHS, ROUND_ONE, ROUND_TWO, NOTE_MAX, isScore, pileFor, needsThird, leastBusy, holdersOf, dueOf,
 } from '../../../app/lib/fiftyToOneRounds.js';
 import { json, patchRoot, putIfAbsent, serviceTokenWithStorage } from './_fto.js';
 import { logAccess } from './_team.js';
@@ -61,13 +65,17 @@ export async function handleJudging(context, { now = Date.now() } = {}) {
   }
   if (!ctx.judges[uid]) return json({ error: 'This page is for the judges.', code: 'not_a_judge' }, 403);
   const name = ctx.judges[uid].name;
-  const { round, activeNos } = ctx;
-  const roundInfo = round ? { name: ROUND_ONE.name, state: round.state, due: ROUND_ONE.due, dueLong: ROUND_ONE.dueLong, thirdDue: ROUND_ONE.thirdDue, cut: ROUND_ONE.cut } : null;
+  // FTO-4.1: the room shows round two once it is open, round one until then
+  const id = ctx.roundTwo ? 'two' : 'one';
+  const round = id === 'two' ? ctx.roundTwo : ctx.round;
+  const activeNos = id === 'two' ? ctx.activeTwo : ctx.activeNos;
+  const R = id === 'two' ? ROUND_TWO : ROUND_ONE;
+  const roundInfo = round ? { id, name: R.name, state: round.state, due: R.due, dueLong: R.dueLong, thirdDue: ROUND_ONE.thirdDue, cut: R.cut } : null;
 
   try {
     if (action === 'pile') {
       if (!round) return json({ judge: { name }, round: null, test });
-      const pile = pileFor(round, uid, activeNos);
+      const pile = pileFor(round, uid, activeNos, id);
       const title = (no) => ctx.entries[no]?.title ?? null;
       const dress = (list) => list.map((i) => ({ ...i, title: title(i.no) }));
       return json({ judge: { name }, round: roundInfo, test, pile: { ...pile, thirds: dress(pile.thirds), toScore: dress(pile.toScore), scored: dress(pile.scored) } });
@@ -79,7 +87,7 @@ export async function handleJudging(context, { now = Date.now() } = {}) {
     const mine = round.piles?.[uid]?.[no];
     const live = mine && !mine.steppedAside && !mine.handedTo && activeNos.has(no);
     if (!live) return json({ error: 'That entry isn’t in your pile.', code: 'not_yours' }, 403);
-    const scorePath = ROUND_PATHS.score(no, uid, test);
+    const scorePath = ROUND_PATHS.scoreIn(id, no, uid, test);
     const mineScore = round.scores?.[no]?.[uid] || {};
     const locked = !!mineScore.submittedAt;
 
@@ -87,17 +95,20 @@ export async function handleJudging(context, { now = Date.now() } = {}) {
       const copy = ctx.copies[no], check = ctx.checks[no];
       if (!judgesCopyReady(copy, check)) return json({ error: 'This entry’s copy isn’t ready for the judges.', code: 'not_cleared' }, 409);
       const j = await readJson(token, copy.judges.object);
-      const upTo = Number(j.cuts?.[ROUND_ONE.cut]) || 0;
+      const upTo = Number(j.cuts?.[R.cut]) || 0;
       if (!mineScore.openedAt) await patchRoot(env, token, { [`${scorePath}/openedAt`]: now });
       await logAccess(env, token, { by: uid, action: A(test, 'judge:read'), target: no, at: now });
       return json({
-        entryNo: no, title: ctx.entries[no]?.title ?? null, judge: { name }, round: roundInfo, kind: mine.kind, due: dueOf(mine).label,
+        entryNo: no, title: ctx.entries[no]?.title ?? null, judge: { name }, round: roundInfo, kind: mine.kind, due: dueOf(mine, id).label,
         words: Number(j.words) || null, synopsis: j.synopsis || '', paragraphs: (j.paragraphs || []).slice(0, upTo),
-        endsAt: upTo < (j.paragraphs || []).length ? ROUND_ONE.cut : null,
+        endsAt: upTo < (j.paragraphs || []).length ? R.cut : null,
         score: isScore(mineScore.score) ? mineScore.score : null, note: mineScore.note || '', savedAt: mineScore.savedAt || null,
         submittedAt: mineScore.submittedAt || null,
       });
     }
+
+    // FTO-4.1: a closed round takes nothing more (round two can close with scores still out)
+    if (round.state === 'closed' && action !== 'read') return json({ error: 'This round is closed.', code: 'closed' }, 409);
 
     if (action === 'save') {
       if (locked) return json({ error: 'Your score is submitted and locked.', code: 'locked' }, 409);
@@ -123,7 +134,7 @@ export async function handleJudging(context, { now = Date.now() } = {}) {
       // rule 8.3: a gap of five or more between the two first scores → a third read, given once
       round.scores = { ...(round.scores || {}), [no]: { ...(round.scores?.[no] || {}), [uid]: { ...mineScore, score: body.score, submittedAt: now } } };
       let third = null;
-      if (needsThird(round, no, activeNos)) {
+      if (id === 'one' && needsThird(round, no, activeNos)) {
         const to = leastBusy(round, ctx.panel.order, activeNos, holdersOf(round, no));
         if (to && await putIfAbsent(env, token, ROUND_PATHS.third(no, test), { uid: to, at: now })) {
           await patchRoot(env, token, { [ROUND_PATHS.assignment(to, no, test)]: { kind: 'third', at: now } });
@@ -139,6 +150,12 @@ export async function handleJudging(context, { now = Date.now() } = {}) {
 
     // stepAside (rule 8.7)
     if (locked) return json({ error: 'Your score is submitted, so you can’t step aside on it now.', code: 'locked' }, 409);
+    if (id === 'two') {
+      // FTO-4.1: no replacement in round two; the mark comes from the other judges alone
+      await patchRoot(env, token, { [`${ROUND_PATHS.assignmentIn('two', uid, no, test)}/steppedAside`]: now });
+      await logAccess(env, token, { by: uid, action: A(test, 'judge:step_aside'), target: no, at: now });
+      return json({ entryNo: no, steppedAside: true });
+    }
     const to = leastBusy(round, ctx.panel.order, activeNos, new Set([...holdersOf(round, no), uid]));
     const updates = { [`${ROUND_PATHS.assignment(uid, no, test)}/steppedAside`]: now };
     if (to) updates[ROUND_PATHS.assignment(to, no, test)] = { kind: mine.kind === 'first' ? 'stepped' : mine.kind, at: now };

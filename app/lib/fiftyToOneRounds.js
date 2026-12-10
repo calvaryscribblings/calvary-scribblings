@@ -39,6 +39,30 @@ export const ROUND_ONE = Object.freeze({
 });
 export const NOTE_MAX = 4_000;
 
+// FTO-4.1 — round two, 25 to ten (rules 8.4 and 8.7; Ikenna's approval of 10 Dec 2026). Every judge
+// gets every longlisted entry, bar any they stepped aside on in round one: the synopsis and the first
+// 15,000 words, scored 1 to 10. No third readings, no hand-overs: a step-aside brings no replacement, and
+// the mark comes from the other judges. The ten highest marks make the shortlist; a tie across the cut
+// goes straight to the panel.
+//   rounds/two   { state: 'open'|'closed', openedAt, openedBy, mail, entries: { no: true }, piles,
+//                  scores, reminders, closedAt, result }   (the same shapes as round one's)
+/** "Open round two" works from 00:00 on Friday 29 January 2027, once round one's result is final. */
+export const ROUND_TWO_OPENS_MS = londonWallToUtcMs('2027-01-29T00:00');
+/** Scores are due by 23:59 on Thursday 18 February: from 00:00 Friday the round can close. */
+export const ROUND_TWO_DEADLINE_MS = londonWallToUtcMs('2027-02-19T00:00');
+export const ROUND_TWO_CLOSE_FROM_MS = ROUND_TWO_DEADLINE_MS;
+export const ROUND_TWO = Object.freeze({
+  name: 'Round two', cut: 15_000, shortlist: 10, minScores: 3,
+  due: 'Thursday 18 February', dueLong: '23:59 London time on Thursday 18 February',
+  closeFrom: '00:00 on Friday 19 February',
+});
+export const ROUND_IDS = Object.freeze(['one', 'two']);
+/** Each round's cut, by id: how many go through, and what the result calls them. */
+export const CUTS = Object.freeze({
+  one: Object.freeze({ size: 25, list: 'longlist', tieReadings: true }),
+  two: Object.freeze({ size: 10, list: 'shortlist', tieReadings: false }),
+});
+
 // FTO-3.5 (Ikenna's rulings 2 and 3, 10 Dec 2026): when each reading is due, always 23:59 London time
 // on the day. Round one's own pile: Sunday 24 January. A third reading, or an entry handed over after the
 // deadline: Tuesday 26 January. A tie reading: Wednesday 27 January. An entry a judge stepped aside on
@@ -47,9 +71,12 @@ export const DUE = Object.freeze({
   round: Object.freeze({ key: 'round', day: '2027-01-24', label: 'Sunday 24 January' }),
   later: Object.freeze({ key: 'later', day: '2027-01-26', label: 'Tuesday 26 January' }),
   tie: Object.freeze({ key: 'tie', day: '2027-01-27', label: 'Wednesday 27 January' }),
+  // FTO-4.1: round two's one date
+  two: Object.freeze({ key: 'two', day: '2027-02-18', label: 'Thursday 18 February' }),
 });
-/** When an assignment ({ kind, at }) is due: one of DUE. */
-export function dueOf(a) {
+/** When an assignment ({ kind, at }) is due: one of DUE. `round`: 'one' (the default) or 'two'. */
+export function dueOf(a, round = 'one') {
+  if (round === 'two') return DUE.two;
   if (a?.kind === 'tie') return DUE.tie;
   if (a?.kind === 'third' || a?.kind === 'handover') return DUE.later;
   if (a?.kind === 'stepped' && Number(a.at) >= ROUND_ONE_DEADLINE_MS) return DUE.later;
@@ -67,6 +94,11 @@ export const ROUND_PATHS = Object.freeze({
   // FTO-3.5: the judges' emails' ledger, and a founder's last 'Remind those still reading', by judge
   judgeMail: (test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}judge_mail`,
   reminded: (uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/one/reminders/${uid}`,
+  // FTO-4.1: any round by its id ('one', 'two')
+  roundIn: (id, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/${id}`,
+  assignmentIn: (id, uid, no, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/${id}/piles/${uid}/${no}`,
+  scoreIn: (id, no, uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/${id}/scores/${no}/${uid}`,
+  remindedIn: (id, uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/${id}/reminders/${uid}`,
 });
 
 export const isScore = (n) => Number.isInteger(n) && n >= 1 && n <= 10;
@@ -151,13 +183,13 @@ export function needsThird(round, no, activeNos, gap = ROUND_ONE.gap) {
 }
 
 /** A judge's own pile, in the order the room shows it. */
-export function pileFor(round, uid, activeNos) {
+export function pileFor(round, uid, activeNos, roundId = 'one') {
   const items = [];
   for (const [no, a] of Object.entries(round?.piles?.[uid] || {})) {
     if (!live(a) || !activeNos.has(no)) continue;
     const s = round?.scores?.[no]?.[uid] || {};
     items.push({
-      no, kind: a.kind, at: a.at, due: dueOf(a).label,
+      no, kind: a.kind, at: a.at, due: dueOf(a, roundId).label,
       state: s.submittedAt ? 'scored' : (isScore(s.score) || s.openedAt) ? 'in_progress' : 'to_read',
       score: isScore(s.score) ? s.score : null, submittedAt: s.submittedAt || null,
     });
@@ -200,7 +232,7 @@ export const markText = (m) => (m.count ? (Math.round((m.sum / m.count) * 10) / 
  * result }], longlist, tieReads, panel }. `result`: 'longlist' | 'tie_reading' (rule 8.3: give it a third
  * reading) | 'panel' (the tie that's left: the panel votes) | 'out'.
  */
-export function cut(round, activeNos, size = ROUND_ONE.longlist) {
+export function cut(round, activeNos, size = ROUND_ONE.longlist, { tieReadings = true, label = 'longlist' } = {}) {
   const rows = [...activeNos].map((no) => {
     const scores = scoresOn(round, no, activeNos);
     return { no, scores, sum: scores.reduce((s, x) => s + x.score, 0), count: scores.length };
@@ -214,17 +246,20 @@ export function cut(round, activeNos, size = ROUND_ONE.longlist) {
   }
   const longlist = [], tieReads = [], panel = [];
   if (rows.length <= size) {
-    for (const r of rows) { r.result = 'longlist'; longlist.push(r.no); }
+    for (const r of rows) { r.result = label; longlist.push(r.no); }
     return { rows, longlist, tieReads, panel };
   }
   const edge = rows[size - 1];
   const tieGroup = rows.filter((r) => cmp(r, edge) === 0);
   const straddles = cmp(rows[size], edge) === 0;
   for (const r of rows) {
-    if (cmp(r, edge) > 0 || (!straddles && cmp(r, edge) === 0)) { r.result = 'longlist'; longlist.push(r.no); }
+    if (cmp(r, edge) > 0 || (!straddles && cmp(r, edge) === 0)) { r.result = label; longlist.push(r.no); }
     else if (!straddles || cmp(r, edge) < 0) r.result = 'out';
   }
-  if (straddles) {
+  if (straddles && !tieReadings) {
+    // FTO-4.1: round two (and three) have no tie readings: a tie across the cut goes to the panel at once
+    for (const r of tieGroup) { r.result = 'panel'; panel.push(r.no); }
+  } else if (straddles) {
     // rule 8.3: a tie at 25th goes to a third reading, for every tied entry that has only two scores.
     // While any is still to read, the whole tie waits; once they are in, the marks are worked out again,
     // and a tie still across the cut goes to the panel. Each entry has one such reading at most.
@@ -244,3 +279,51 @@ export function cut(round, activeNos, size = ROUND_ONE.longlist) {
 
 /** The tied entries that still need their third reading given out (not yet assigned). */
 export const tieReadsToGive = (round, c) => c.tieReads.filter((no) => !round?.ties?.[no]);
+
+// ── FTO-4.1: the panel's ties, round two ────────────────────────────────────────────────────
+/** The list a round's result makes ('longlist' for round one, 'shortlist' for round two). */
+export const listOfResult = (id, result) => (Array.isArray(result?.[CUTS[id].list]) ? result[CUTS[id].list] : []);
+
+/** A closed round whose result is waiting on the panel's vote: the tied entries, else []. */
+export function panelPending(round) {
+  const r = round?.result;
+  if (round?.state !== 'closed' || !r || r.panelChoice) return [];
+  return Array.isArray(r.panel) ? r.panel : [];
+}
+/** Is a round's result final: closed, and any tie across the cut settled by the panel? */
+export const resultFinal = (round) => round?.state === 'closed' && !!round.result && panelPending(round).length === 0;
+
+/**
+ * The panel's choice for a round's tie, checked: `nos` must be exactly the places left, all from the
+ * tie, none twice. → { places, chosen, out } or { error }.
+ */
+export function checkPanelChoice(id, round, nos) {
+  const tie = panelPending(round);
+  if (!tie.length) return { error: 'no_tie' };
+  const places = CUTS[id].size - listOfResult(id, round.result).length;
+  if (!Array.isArray(nos) || new Set(nos).size !== nos.length || nos.some((n) => !tie.includes(n))) return { error: 'not_in_tie' };
+  if (nos.length !== places) return { error: 'places', places };
+  return { places, chosen: [...nos].sort(), out: tie.filter((n) => !nos.includes(n)) };
+}
+
+/** A judge's round-one step-asides: never in their pile in rounds two and three (rule 8.7). */
+export function steppedAsideIn(round, uid) {
+  return new Set(Object.entries(round?.piles?.[uid] || {}).filter(([, a]) => a?.steppedAside).map(([no]) => no));
+}
+
+/** Round two's piles: every judge, every entry, bar their round-one step-asides. → { uid: [nos] }. */
+export function roundTwoPiles(entryNos, judges, roundOne) {
+  const out = {};
+  for (const uid of judges) {
+    const skip = steppedAsideIn(roundOne, uid);
+    const list = [...entryNos].sort().filter((no) => !skip.has(no));
+    if (list.length) out[uid] = list;
+  }
+  return out;
+}
+
+/** Every entry in round two with at least `min` scores in? (a founder can close with what's in) */
+export function everyEntryHas(round, entryNos, min = ROUND_TWO.minScores) {
+  const nos = [...entryNos];
+  return nos.length > 0 && nos.every((no) => scoresOn(round, no, entryNos).length >= min);
+}

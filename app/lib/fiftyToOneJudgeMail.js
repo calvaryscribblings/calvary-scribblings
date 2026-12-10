@@ -73,11 +73,14 @@ export const JUDGE_LINES = Object.freeze({
   dueLabel: 'DUE',
   // 4. the reminder
   remindTitle: (n) => `${n} entries still to score.`,
-  remindLine: (scored, of, left) => `A reminder that round one’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and ${left} are still to go.`,
+  // FTO-4.1: `r` is the round's word ('one', the default, or 'two'): round two's are round one's, word for word
+  remindLine: (scored, of, left, r = 'one') => `A reminder that round ${r}’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and ${left} are still to go.`,
   oneLeftTitle: 'One entry still to score.',
   // FTO-3.5b (rulings a and b): every reminder about round-one entries opens with the same sentence
-  oneLeftLine: (scored, of) => `A reminder that round one’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and one is still to go.`,
-  noneScoredLine: (of) => `A reminder that round one’s scores are due soon. All ${of} of your entries are still to go.`,
+  oneLeftLine: (scored, of, r = 'one') => `A reminder that round ${r}’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and one is still to go.`,
+  noneScoredLine: (of, r = 'one') => `A reminder that round ${r}’s scores are due soon. All ${of} of your entries are still to go.`,
+  // FTO-4.1 (Ikenna's ruling, 10 Dec 2026): a judge whose whole pile is one entry, unscored
+  oneEntryLine: (r = 'one') => `A reminder that round ${r}’s scores are due soon. Your one entry is still to go.`,
   thirdDueTitle: 'Your third reading is due.',
   thirdDueLine: (no) => `A reminder that your third reading of ${no} is still to score.`,
   stillLabel: 'STILL TO SCORE',
@@ -92,6 +95,21 @@ export const JUDGE_LINES = Object.freeze({
     ['Thursday 18 February', 'Round-two scores are due'],
   ]),
   roundTwo: 'In round two, all five judges read the synopsis and the first 15,000 words of every longlisted novel. We’ll email you when your round-two pile is ready.',
+  // FTO-4.1 — round two (approved by Ikenna, 10 Dec 2026): round one's emails, word for word, with
+  // round two's numbers and dates, and these
+  kickerRoundTwo: 'FIFTY TO ONE · ROUND TWO',
+  openSubjectTwo: 'Fifty to One: your round-two entries are ready',
+  openLineTwo: 'Round two of Fifty to One is open. For each entry in your pile, read the synopsis and the first 15,000 words, then score it out of ten against one question: how much do I want to read the rest of this book?',
+  recogniseTwo: 'Every entry reaches you without its writer’s name. If you recognise one — a writer you know, or a book you’ve edited or seen before — press ‘I recognise this entry’ before you score it, and its mark will come from the other judges alone.',
+  closedSubjectTwo: 'Fifty to One: round two is closed — thank you',
+  closedTitleTwo: 'Round two is closed.',
+  closedLineTwo: 'Thank you.',
+  closedNextTwo: Object.freeze([
+    ['Friday 19 February', 'Round three opens'],
+    ['Thursday 25 February', 'The shortlist of ten is announced'],
+    ['Thursday 18 March', 'Round-three rankings are due'],
+  ]),
+  roundThree: 'In round three, all five judges read the ten shortlisted novels in full and rank them from one to ten. We’ll email you when your round-three novels are ready.',
 });
 
 // What the mock does not draw, made from its nearest case and listed in FTO-3.5's report: the box's
@@ -110,6 +128,8 @@ export const JUDGE_SUBJECTS = Object.freeze({
   oneLeft: 'Fifty to One: one entry still to score',
   thirdDue: 'Fifty to One: your third reading is due',
   closed: JUDGE_LINES.closedSubject,
+  openTwo: JUDGE_LINES.openSubjectTwo,
+  closedTwo: JUDGE_LINES.closedSubjectTwo,
 });
 
 // ── numbers ────────────────────────────────────────────────────────────────────────────────
@@ -251,6 +271,7 @@ const sentence = (fill, nos) => ({ html: withNos(fill, nos, true), text: withNos
  *   welcome  { opened }                       open     { count }
  *   added    { kind: 'third'|'tie'|'moved', nos, due }
  *   remind   { items: [{ no, kind, due }], of }   closed   {}
+ * FTO-4.1: `round: 'two'` in `data` (open, remind, closed) gives round two's words, numbers and dates.
  * `test`: the test round ("[Test] " before the subject; the room's link opens the test round).
  * Returns { subject, html, text }. Throws on anything that isn't one of these.
  */
@@ -258,6 +279,11 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
   const L = JUDGE_LINES;
   const roomHref = test ? `${ROOM_URL}?test=1` : ROOM_URL;
   const base = { test, roomHref };
+  // FTO-4.1: round two's emails are round one's, with round two's words, numbers and dates
+  const two = data.round === 'two';
+  if (data.round !== undefined && data.round !== 'one' && !two) throw new Error('round');
+  const kicker = two ? L.kickerRoundTwo : L.kickerRound;
+  const rw = two ? 'two' : 'one';
   if (kind === 'welcome') {
     const rows = [
       { label: L.roomLabel, value: L.roomText, href: roomHref, kind: 'link' },
@@ -273,12 +299,13 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
     const n = data.count;
     if (!Number.isInteger(n) || n < 1) throw new Error('count');
     return frame({
-      ...base, subject: JUDGE_SUBJECTS.open, kicker: L.kickerRound, title: L.openTitle, lead: plain(L.openLine),
-      rows: [{ label: L.pileLabel, value: `${n} ${n === 1 ? 'entry' : 'entries'}`, kind: 'plain' }, dueRow(L.scoresDueLabel, DUE.round)],
-      after: [plain(L.recognise)],
+      ...base, subject: two ? JUDGE_SUBJECTS.openTwo : JUDGE_SUBJECTS.open, kicker, title: L.openTitle, lead: plain(two ? L.openLineTwo : L.openLine),
+      rows: [{ label: L.pileLabel, value: `${n} ${n === 1 ? 'entry' : 'entries'}`, kind: 'plain' }, dueRow(L.scoresDueLabel, two ? DUE.two : DUE.round)],
+      after: [plain(two ? L.recogniseTwo : L.recognise)],
     });
   }
   if (kind === 'added') {
+    if (two) throw new Error('added');   // round two has no third readings and no hand-overs
     // { kind: 'reading'|'moved', items: [{ no, kind, due }] } (FTO-3.5's { kind, nos, due } still read)
     const items = (data.items || (data.nos || []).map((no) => ({ no, kind: data.kind === 'moved' ? 'handover' : data.kind, due: data.due })))
       .map((i) => ({ no: entryNo(i.no), kind: i.kind, due: i.due }));
@@ -313,11 +340,12 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
     const items = (data.items || []).map((i) => ({ no: entryNo(i.no), kind: i.kind, due: i.due }));
     const of = data.of;
     if (!items.length || !Number.isInteger(of) || of < items.length || items.some((i) => !Object.values(DUE).includes(i.due))) throw new Error('remind');
+    if (two && items.some((i) => i.due !== DUE.two)) throw new Error('remind');
     const left = items.length, scored = of - left;
     const after = [plain(L.cantFinish)];
     if (left === 1 && (items[0].kind === 'third' || items[0].kind === 'tie')) {
       return frame({
-        ...base, subject: JUDGE_SUBJECTS.thirdDue, kicker: L.kickerRound, title: L.thirdDueTitle, lead: sentence(L.thirdDueLine, [items[0].no]),
+        ...base, subject: JUDGE_SUBJECTS.thirdDue, kicker, title: L.thirdDueTitle, lead: sentence(L.thirdDueLine, [items[0].no]),
         rows: [noRow([items[0].no]), dueRow(L.dueLabel, items[0].due)], after,
       });
     }
@@ -326,12 +354,18 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
     const rows = [{ label: L.stillLabel, value: `${left} of ${of}`, kind: 'plain' }];
     if (byDue.length === 1) rows.push(dueRow(L.scoresDueLabel, byDue[0].due));
     else for (const g of byDue) rows.push(noRow(g.nos), dueRow(L.dueLabel, g.due));
-    // ruling a: none scored yet; b: one left (a pile of one, unscored, reads as none scored)
-    const lead = scored === 0 ? L.noneScoredLine(inWords(of)) : left === 1 ? L.oneLeftLine(inWords(scored), inWords(of)) : L.remindLine(inWords(scored), inWords(of), inWords(left));
-    if (left === 1) return frame({ ...base, subject: JUDGE_SUBJECTS.oneLeft, kicker: L.kickerRound, title: L.oneLeftTitle, lead: plain(lead), rows, after });
-    return frame({ ...base, subject: JUDGE_SUBJECTS.remind(inWords(left)), kicker: L.kickerRound, title: L.remindTitle(headCount(left)), lead: plain(lead), rows, after });
+    // ruling a: none scored yet; b: one left; FTO-4.1: a whole pile of one, unscored
+    const lead = of === 1 ? L.oneEntryLine(rw) : scored === 0 ? L.noneScoredLine(inWords(of), rw) : left === 1 ? L.oneLeftLine(inWords(scored), inWords(of), rw) : L.remindLine(inWords(scored), inWords(of), inWords(left), rw);
+    if (left === 1) return frame({ ...base, subject: JUDGE_SUBJECTS.oneLeft, kicker, title: L.oneLeftTitle, lead: plain(lead), rows, after });
+    return frame({ ...base, subject: JUDGE_SUBJECTS.remind(inWords(left)), kicker, title: L.remindTitle(headCount(left)), lead: plain(lead), rows, after });
   }
   if (kind === 'closed') {
+    if (two) {
+      return frame({
+        ...base, subject: JUDGE_SUBJECTS.closedTwo, kicker, title: L.closedTitleTwo, lead: plain(L.closedLineTwo),
+        list: L.closedNextTwo, after: [plain(L.roundThree)], button: false,
+      });
+    }
     return frame({
       ...base, subject: JUDGE_SUBJECTS.closed, kicker: L.kickerRound, title: L.closedTitle, lead: plain(L.closedLine),
       list: L.closedNext, after: [plain(L.roundTwo)], button: false,
@@ -356,12 +390,17 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
 //                                             reading is due, to the judge who still has it (real round)
 //             remind_{uid}_h{at}             "Remind those still reading" (rounds/one/reminders/{uid})
 //   closed    closed_{uid}_{closedAt}         once the result is final, to every judge on the panel
+//   FTO-4.1: round two's are the same, keyed two_open_…, two_remind_…, two_closed_… (no "added": round
+//   two has no third readings and no hand-overs); its automatic reminders are 09:00 London on Monday
+//   15 and Thursday 18 February. No judge gets two reminders within 12 hours, whichever round.
 //
 // Nothing goes to a judge who isn't on the panel now, or about an entry that has left the round, or
 // that the judge has already scored; anything not sent within WINDOW_MS of its moment is dropped.
 export const WINDOW_MS = 23 * 3_600_000;   // inside Resend's 24-hour idempotency
 export const REMIND_HOUR = 9;
 export const REMIND_EVERYONE = Object.freeze(['2027-01-21', '2027-01-24']);
+// FTO-4.1: round two's automatic reminders, 09:00 London on Monday 15 and Thursday 18 February
+export const REMIND_EVERYONE_TWO = Object.freeze(['2027-02-15', '2027-02-18']);
 export const HAND_REMIND_GAP_MS = 12 * 3_600_000;
 
 const live = (a) => a && typeof a === 'object' && !a.steppedAside && !a.handedTo;
@@ -369,16 +408,16 @@ const submitted = (round, no, uid) => !!round?.scores?.[no]?.[uid]?.submittedAt;
 const fresh = (at, now) => Number.isFinite(Number(at)) && now >= Number(at) && now - Number(at) < WINDOW_MS;
 
 /** A judge's live assignments on entries still in the round: [{ no, kind, at, due, scored }]. */
-export function pileItems(round, uid, activeNos) {
+export function pileItems(round, uid, activeNos, roundId = 'one') {
   return Object.entries(round?.piles?.[uid] || {})
     .filter(([no, a]) => live(a) && activeNos.has(no))
-    .map(([no, a]) => ({ no, kind: a.kind, at: Number(a.at) || 0, due: dueOf(a), scored: submitted(round, no, uid) }))
+    .map(([no, a]) => ({ no, kind: a.kind, at: Number(a.at) || 0, due: dueOf(a, roundId), scored: submitted(round, no, uid) }))
     .sort((x, y) => x.no.localeCompare(y.no));
 }
 
 /** What a reminder to this judge would say now: { items, of }, or null when nothing is left to score. */
-export function reminderFor(round, uid, activeNos) {
-  const all = pileItems(round, uid, activeNos);
+export function reminderFor(round, uid, activeNos, roundId = 'one') {
+  const all = pileItems(round, uid, activeNos, roundId);
   const items = all.filter((i) => !i.scored).map(({ no, kind, due }) => ({ no, kind, due }));
   return items.length ? { items, of: all.length } : null;
 }
@@ -389,9 +428,9 @@ const category = (kind) => (kind === 'third' || kind === 'tie' ? 'reading' : 'mo
 
 /**
  * Every judge's email that is due now. → Map key → { key, kind, uid, data }.
- * `judges`: the panel's records ({ uid: { name, grantedAt, welcomeAt? } }); `round`: rounds/one or null.
+ * `judges`: the panel's records ({ uid: { name, grantedAt, welcomeAt? } }); `round`: rounds/one or null; `roundTwo`: rounds/two or null (FTO-4.1).
  */
-export function planJudgeMail({ round, judges, activeNos, now, test = false }) {
+export function planJudgeMail({ round, roundTwo = null, judges, activeNos, activeTwo = null, now, test = false }) {
   const out = new Map();
   const add = (key, kind, uid, data) => out.set(key, { key, kind, uid, data });
   const panel = Object.keys(judges || {}).filter((uid) => judges[uid] && typeof judges[uid] === 'object');
@@ -399,20 +438,29 @@ export function planJudgeMail({ round, judges, activeNos, now, test = false }) {
     const at = Number(judges[uid].welcomeAt);
     if (fresh(at, now)) add(`welcome_${uid}_${at}`, 'welcome', uid, { opened: !!round });
   }
-  if (!round || round.mail !== true) return out;
-  const closed = round.state === 'closed';
-  if (closed) {
-    if (fresh(round.closedAt, now)) for (const uid of panel) add(`closed_${uid}_${Number(round.closedAt)}`, 'closed', uid, {});
-    return out;
+  planRound('one', round, { add, panel, activeNos, now, test });
+  // FTO-4.1: round two, keys under "two_"; only entries in round two and still in the running
+  if (roundTwo) planRound('two', roundTwo, { add, panel, activeNos: activeTwo || new Set(Object.keys(roundTwo.entries || {}).filter((no) => activeNos.has(no))), now, test });
+  return out;
+}
+
+function planRound(id, round, { add, panel, activeNos, now, test }) {
+  if (!round || round.mail !== true) return;
+  const p = id === 'two' ? 'two_' : '';
+  const tag = id === 'two' ? { round: 'two' } : {};
+  if (round.state === 'closed') {
+    if (fresh(round.closedAt, now)) for (const uid of panel) add(`${p}closed_${uid}_${Number(round.closedAt)}`, 'closed', uid, { ...tag });
+    return;
   }
   for (const uid of panel) {
-    const items = pileItems(round, uid, activeNos);
-    // round one is open: each judge with a pile, their own count
-    if (fresh(round.openedAt, now) && items.some((i) => i.kind === 'first')) add(`open_${uid}_${Number(round.openedAt)}`, 'open', uid, { count: items.length });
-    // an entry added: grouped by the moment it arrived, so entries that came together go in one email
+    const items = pileItems(round, uid, activeNos, id);
+    // the round is open: each judge with a pile, their own count
+    if (fresh(round.openedAt, now) && items.some((i) => i.kind === 'first')) add(`${p}open_${uid}_${Number(round.openedAt)}`, 'open', uid, { count: items.length, ...tag });
+    // an entry added (round one only: round two has no third readings and no hand-overs): grouped by
+    // the moment it arrived, so entries that came together go in one email
     const groups = new Map();
     for (const i of items) {
-      if (i.kind === 'first' || i.scored || !fresh(i.at, now)) continue;
+      if (id !== 'one' || i.kind === 'first' || i.scored || !fresh(i.at, now)) continue;
       if (!groups.has(i.at)) groups.set(i.at, []);
       groups.get(i.at).push(i);
     }
@@ -423,26 +471,29 @@ export function planJudgeMail({ round, judges, activeNos, now, test = false }) {
       }
     }
     // reminders
-    const r = reminderFor(round, uid, activeNos);
+    const r = reminderFor(round, uid, activeNos, id);
     if (!r) continue;
     const hand = Number(round.reminders?.[uid]);
-    if (fresh(hand, now)) add(`remind_${uid}_h${hand}`, 'remind', uid, r);
+    if (fresh(hand, now)) add(`${p}remind_${uid}_h${hand}`, 'remind', uid, { ...r, ...tag });
     if (!test) {
       const wall = utcToLondonWall(now);
       const today = wall.slice(0, 10);
-      if (Number(wall.slice(11, 13)) >= REMIND_HOUR && (REMIND_EVERYONE.includes(today) || r.items.some((i) => i.due.day === today))) {
-        add(`remind_${uid}_${today}`, 'remind', uid, r);
+      const everyone = id === 'two' ? REMIND_EVERYONE_TWO : REMIND_EVERYONE;
+      if (Number(wall.slice(11, 13)) >= REMIND_HOUR && (everyone.includes(today) || r.items.some((i) => i.due.day === today))) {
+        add(`${p}remind_${uid}_${today}`, 'remind', uid, { ...r, ...tag });
       }
     }
   }
-  return out;
 }
+
+/** Is a ledger key a reminder to this judge, in either round? */
+export const isRemindKey = (key, uid) => key.startsWith(`remind_${uid}_`) || key.startsWith(`two_remind_${uid}_`);
 
 /** The last time a reminder reached (or was on its way to) this judge, from the ledger, or null. */
 export function lastRemindedAt(ledger, uid, handAt = null) {
   let last = Number(handAt) || 0;
   for (const [key, rec] of Object.entries(ledger || {})) {
-    if (!key.startsWith(`remind_${uid}_`) || !rec || typeof rec !== 'object') continue;
+    if (!isRemindKey(key, uid) || !rec || typeof rec !== 'object') continue;
     if (rec.state === 'void' || rec.state === 'gave_up') continue;
     last = Math.max(last, Number(rec.sentAt) || Number(rec.firstAt) || 0);
   }

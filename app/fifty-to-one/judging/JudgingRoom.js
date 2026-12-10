@@ -9,6 +9,14 @@
 //     after), and "I recognise this entry".
 // Ruling of 10 Dec 2026: the reading view blocks copying, printing (a blank page) and right-clicking.
 // ?test=1 is the test round. The server decides everything; this page only draws it.
+// FTO-4.1: round two draws the same, with its own words from the server (the name, the 15,000-word cut,
+// Thursday 18 February) and its own step-aside line: no replacement, the mark comes from the other judges.
+
+// The step-aside's words, by round (round two's approved by Ikenna, 10 Dec 2026)
+export const STEP_ASIDE = Object.freeze({
+  one: Object.freeze({ hint: 'If you know who wrote it, or you’ve read it before, step aside and it goes to another judge.', confirm: 'Step aside on this entry? It goes to another judge, and leaves your pile.' }),
+  two: Object.freeze({ hint: 'If you know who wrote it, or you’ve read it before, step aside, and its mark comes from the other judges alone.', confirm: 'Step aside on this entry? It leaves your pile, and its mark comes from the other judges alone.' }),
+});
 
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from '../../lib/AuthContext';
@@ -253,7 +261,7 @@ function Reading({ user, no, test }) {
     setBusy(false);
   };
   const stepAside = async () => {
-    if (!window.confirm('Step aside on this entry? It goes to another judge, and leaves your pile.')) return;
+    if (!window.confirm((STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm)) return;
     setBusy(true);
     try { await call(user, { action: 'stepAside', entryNo: no, test }); go(null, test); }
     catch (x) { setActErr(x.message); setBusy(false); }
@@ -308,7 +316,7 @@ function Reading({ user, no, test }) {
               <p className="ftj-hint" style={{ marginTop: 8, textAlign: 'center' }}>Once you submit, your score is locked.</p>
               <div className="ftj-rule" aria-hidden="true" style={{ margin: '22px 0 14px' }} />
               <button type="button" className="ftj-recog" disabled={busy} onClick={stepAside}>I recognise this entry</button>
-              <p className="ftj-hint" style={{ marginTop: 2 }}>If you know who wrote it, or you’ve read it before, step aside and it goes to another judge.</p>
+              <p className="ftj-hint" style={{ marginTop: 2 }} data-step-aside-line>{(STEP_ASIDE[d.round.id] || STEP_ASIDE.one).hint}</p>
             </>
           )}
           {actErr && <p className="ftj-err" role="alert">{actErr}</p>}

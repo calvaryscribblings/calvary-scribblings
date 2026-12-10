@@ -316,3 +316,114 @@ test('round one is closed: every judge on the panel, once the result is final; n
   assert.deepEqual(keys(plan(round({ state: 'closed', closedAt }), closedAt + 60_000)), [`closed_a_${closedAt}`, `closed_b_${closedAt}`, `closed_c_${closedAt}`]);
   assert.equal([...plan(round({ state: 'settling' }), closedAt).values()].filter((x) => x.kind === 'closed').length, 0);
 });
+
+// ── FTO-4.1: round two's emails (approved by Ikenna, 10 Dec 2026) ─────────────────────────────
+const two = (n, from = 1) => items(n, DUE.two, 'first', from);
+
+test('FTO-4.1: round two is open — round one’s words with round two’s numbers and dates, its kicker, subject and step-aside sentence', () => {
+  const m = composeJudgeMail('open', { count: 25, round: 'two' });
+  assert.equal(m.subject, 'Fifty to One: your round-two entries are ready');
+  for (const l of ['FIFTY TO ONE · ROUND TWO', 'Your entries are ready to read.',
+    'Round two of Fifty to One is open. For each entry in your pile, read the synopsis and the first 15,000 words, then score it out of ten against one question: how much do I want to read the rest of this book?',
+    'YOUR PILE', '25 entries', 'SCORES DUE', 'Thursday 18 February, 23:59 London time', NIGERIA,
+    'Every entry reaches you without its writer’s name. If you recognise one — a writer you know, or a book you’ve edited or seen before — press ‘I recognise this entry’ before you score it, and its mark will come from the other judges alone.',
+    'OPEN THE JUDGING ROOM', 'With thanks,', 'The Fifty to One team', 'Calvary Scribblings and Linea House Publishing', FOOTER]) says(m, l);
+  for (const gone of ['ROUND ONE', 'round one', ' 5,000 words', 'Sunday 24 January', 'another judge will read it in your place']) {
+    assert.ok(!seen(m.html).includes(gone) && !m.text.includes(gone), gone);
+  }
+  says(composeJudgeMail('open', { count: 24, round: 'two' }), '24 entries');
+  assert.equal(composeJudgeMail('open', { count: 25, round: 'two' }, { test: true }).subject, '[Test] Fifty to One: your round-two entries are ready');
+  // the lines themselves, as approved
+  assert.equal(JUDGE_LINES.kickerRoundTwo, 'FIFTY TO ONE · ROUND TWO');
+  assert.equal(JUDGE_SUBJECTS.openTwo, 'Fifty to One: your round-two entries are ready');
+  assert.ok(JUDGE_LINES.recogniseTwo.endsWith('press ‘I recognise this entry’ before you score it, and its mark will come from the other judges alone.'));
+});
+
+test('FTO-4.1: round two’s reminders — "A reminder that round two’s scores are due soon. …", headings spelled out, due Thursday 18 February', () => {
+  const m = composeJudgeMail('remind', { items: two(6), of: 25, round: 'two' });
+  assert.equal(m.subject, 'Fifty to One: six entries still to score');
+  for (const l of ['FIFTY TO ONE · ROUND TWO', 'Six entries still to score.',
+    'A reminder that round two’s scores are due soon. You’ve scored 19 of your 25 entries — thank you — and six are still to go.',
+    'STILL TO SCORE', '6 of 25', 'SCORES DUE', 'Thursday 18 February, 23:59 London time', NIGERIA,
+    'If you can’t finish in time, reply to this email and let us know.', 'OPEN THE JUDGING ROOM']) says(m, l);
+  const none = composeJudgeMail('remind', { items: two(25), of: 25, round: 'two' });
+  assert.equal(none.subject, 'Fifty to One: 25 entries still to score');
+  for (const l of ['Twenty-five entries still to score.', 'A reminder that round two’s scores are due soon. All 25 of your entries are still to go.', '25 of 25']) says(none, l);
+  const one = composeJudgeMail('remind', { items: two(1), of: 25, round: 'two' });
+  assert.equal(one.subject, 'Fifty to One: one entry still to score');
+  for (const l of ['One entry still to score.', 'A reminder that round two’s scores are due soon. You’ve scored 24 of your 25 entries — thank you — and one is still to go.', '1 of 25']) says(one, l);
+  const eleven = composeJudgeMail('remind', { items: two(11), of: 24, round: 'two' });
+  for (const l of ['Eleven entries still to score.', 'A reminder that round two’s scores are due soon. You’ve scored 13 of your 24 entries — thank you — and 11 are still to go.', '11 of 24']) says(eleven, l);
+  for (const r of [m, none, one, eleven]) {
+    assert.ok(!r.text.includes('round one') && !seen(r.html).includes('round one'), r.subject);
+    assert.ok(r.text.split('\n')[4].startsWith('A reminder that round two’s scores are due soon. '), r.subject);
+  }
+  // round two's dates only, and no "added" email: round two has no third readings and no hand-overs
+  assert.throws(() => composeJudgeMail('remind', { items: items(2), of: 25, round: 'two' }), /remind/);
+  assert.throws(() => composeJudgeMail('added', { kind: 'reading', items: [{ no: 'F2O-001', kind: 'third', due: DUE.later }], round: 'two' }), /added/);
+  assert.throws(() => composeJudgeMail('open', { count: 3, round: 'three' }), /round/);
+  assert.equal(dueOf({ kind: 'first', at: 1 }, 'two'), DUE.two);
+  assert.deepEqual([DUE.two.day, DUE.two.label], ['2027-02-18', 'Thursday 18 February']);
+});
+
+test('FTO-4.1 (Ikenna’s ruling on round one): a judge whose whole pile is one unscored entry — "Your one entry is still to go."', () => {
+  const m = composeJudgeMail('remind', { items: items(1), of: 1 });
+  assert.equal(m.subject, 'Fifty to One: one entry still to score');
+  for (const l of ['One entry still to score.', 'A reminder that round one’s scores are due soon. Your one entry is still to go.', '1 of 1']) says(m, l);
+  assert.ok(!/All one of your entries/.test(m.text + seen(m.html)));
+  says(composeJudgeMail('remind', { items: two(1), of: 1, round: 'two' }), 'A reminder that round two’s scores are due soon. Your one entry is still to go.');
+  // two in the pile, none scored: ruling a as before
+  says(composeJudgeMail('remind', { items: items(2), of: 2 }), 'A reminder that round one’s scores are due soon. All two of your entries are still to go.');
+});
+
+test('FTO-4.1: round two is closed — its subject, heading, first line, the three dates and round three, no button', () => {
+  const m = composeJudgeMail('closed', { round: 'two' });
+  assert.equal(m.subject, 'Fifty to One: round two is closed — thank you');
+  for (const l of ['FIFTY TO ONE · ROUND TWO', 'Round two is closed.', 'Thank you.',
+    'Friday 19 February · Round three opens', 'Thursday 25 February · The shortlist of ten is announced', 'Thursday 18 March · Round-three rankings are due',
+    'In round three, all five judges read the ten shortlisted novels in full and rank them from one to ten. We’ll email you when your round-three novels are ready.', FOOTER]) says(m, l);
+  assert.ok(m.text.startsWith('FIFTY TO ONE · ROUND TWO\n\nRound two is closed.\n\nThank you.\n\n'));
+  assert.ok(!/OPEN THE JUDGING ROOM|Every score is in|round one/.test(m.text + seen(m.html)));
+  assert.equal(composeJudgeMail('closed', { round: 'two' }, { test: true }).subject, '[Test] Fifty to One: round two is closed — thank you');
+});
+
+test('FTO-4.1: when round two’s emails go — open to each judge with a pile; 09:00 London on Mon 15 and Thu 18 Feb; the button; closed; keyed apart from round one', () => {
+  const OPEN2 = at('2027-01-29T10:00');
+  const NOS2 = new Set(['F2O-001', 'F2O-002', 'F2O-003']);
+  const r2 = {
+    state: 'open', openedAt: OPEN2, mail: true, entries: { 'F2O-001': true, 'F2O-002': true, 'F2O-003': true },
+    piles: {
+      a: { 'F2O-001': { kind: 'first', at: OPEN2 }, 'F2O-002': { kind: 'first', at: OPEN2 }, 'F2O-003': { kind: 'first', at: OPEN2 } },
+      b: { 'F2O-001': { kind: 'first', at: OPEN2 }, 'F2O-002': { kind: 'first', at: OPEN2, steppedAside: OPEN2 + 5 }, 'F2O-003': { kind: 'first', at: OPEN2 } },
+      c: { 'F2O-002': { kind: 'first', at: OPEN2 }, 'F2O-003': { kind: 'first', at: OPEN2 } },
+    },
+    scores: { 'F2O-001': { a: { score: 6, submittedAt: OPEN2 + 1 }, b: { score: 6, submittedAt: OPEN2 + 1 } }, 'F2O-002': { a: { score: 6, submittedAt: OPEN2 + 1 } }, 'F2O-003': { a: { score: 6, submittedAt: OPEN2 + 1 } } },
+  };
+  const p2 = (r, now, extra = {}) => planJudgeMail({ round: { state: 'closed', closedAt: 1, mail: true }, roundTwo: r, judges: JUDGES, activeNos: NOS, activeTwo: NOS2, now, ...extra });
+  const opened = p2({ ...r2, scores: {} }, OPEN2 + 60_000);
+  assert.deepEqual(keys(opened), [`two_open_a_${OPEN2}`, `two_open_b_${OPEN2}`, `two_open_c_${OPEN2}`]);
+  assert.deepEqual([opened.get(`two_open_a_${OPEN2}`).data, opened.get(`two_open_b_${OPEN2}`).data, opened.get(`two_open_c_${OPEN2}`).data], [{ count: 3, round: 'two' }, { count: 2, round: 'two' }, { count: 2, round: 'two' }]);
+  const reminds = (now, extra) => [...p2(r2, now, extra).values()].filter((x) => x.kind === 'remind');
+  assert.deepEqual(reminds(at('2027-02-15T08:59')), [], '08:59: not yet');
+  assert.deepEqual(reminds(at('2027-02-15T09:00')).map((x) => x.key).sort(), ['two_remind_b_2027-02-15', 'two_remind_c_2027-02-15'], 'a has scored everything; b stepped aside on one');
+  assert.deepEqual(reminds(at('2027-02-15T09:00')).find((x) => x.uid === 'b').data, { items: [{ no: 'F2O-003', kind: 'first', due: DUE.two }], of: 2, round: 'two' });
+  assert.deepEqual(reminds(at('2027-02-18T09:30')).map((x) => x.key).sort(), ['two_remind_b_2027-02-18', 'two_remind_c_2027-02-18']);
+  for (const day of ['2027-02-14', '2027-02-16', '2027-02-17', '2027-01-21', '2027-01-24']) assert.deepEqual(reminds(at(`${day}T09:30`)), [], day);
+  assert.deepEqual(reminds(at('2027-02-15T09:00'), { test: true }), [], 'never in the test round');
+  // the button, and the 12 hours read across both rounds
+  const t = at('2027-02-10T12:00');
+  assert.deepEqual(reminds(t + 60_000, { roundTwo: undefined }).length, 0);
+  assert.deepEqual([...p2({ ...r2, reminders: { c: t } }, t + 60_000).values()].filter((x) => x.kind === 'remind').map((x) => x.key), [`two_remind_c_h${t}`]);
+  assert.equal(lastRemindedAt({ [`two_remind_c_h${t}`]: { state: 'sent', sentAt: t + 3 } }, 'c'), t + 3);
+  // an entry gone from the running: out of every reminder
+  assert.deepEqual(reminds(at('2027-02-15T09:00'), { activeTwo: new Set(['F2O-001', 'F2O-002']) }).map((x) => x.uid), ['c']);
+  // a judge no longer on the panel: nothing
+  assert.deepEqual(reminds(at('2027-02-15T09:00'), { judges: { a: JUDGES.a, b: JUDGES.b } }).map((x) => x.uid), ['b']);
+  // closed: every judge on the panel
+  const closedAt = at('2027-02-19T10:00');
+  const c = p2({ ...r2, state: 'closed', closedAt }, closedAt + 60_000);
+  assert.deepEqual(keys(c), [`two_closed_a_${closedAt}`, `two_closed_b_${closedAt}`, `two_closed_c_${closedAt}`]);
+  assert.deepEqual(c.get(`two_closed_a_${closedAt}`).data, { round: 'two' });
+  // a round two not yet marked for mail sends nothing
+  assert.equal(p2({ ...r2, mail: undefined }, OPEN2 + 60_000).size, 0);
+});

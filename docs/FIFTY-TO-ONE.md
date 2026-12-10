@@ -620,8 +620,60 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
   and the announcements. Founders see it all, with every judge's own scores; judges see none of it.
 - **The test round:** the same, under `fifty_to_one/test/` with test entries and test judges, no dates,
   kept wholly apart. "Clear test entries" removes the test round (the test panel stays).
-- **Not built:** rounds two and three, the final. The note stays sealed: no one but its judge sees it
-  yet. ("Remind those still reading" was built in FTO-3.5, below.)
+- **Not built:** round three, the announcements, the final. The note stays sealed: no one but its judge
+  sees it yet. ("Remind those still reading" was built in FTO-3.5, below; round two in FTO-4.1.)
+
+### Round two, 25 to ten (FTO-4.1; rules 8.4 and 8.7; approved by Ikenna, 10 Dec 2026)
+
+Round two reuses round one's room, admin and emails, with its own numbers, dates and the few lines
+Ikenna approved. Rules: `app/lib/fiftyToOneRounds.js` (`ROUND_TWO`, `roundTwoPiles`, `everyEntryHas`,
+the panel helpers); the same two Functions (`round: 'two'` on the founders' actions); the record
+`rounds/two` = `{ state, openedAt, openedBy, mail, entries: { no: true }, judges, piles, scores,
+reminders, closedAt, result }`, the shapes as round one's. Tests: `tests/fifty-to-one/round-two.emulator.test.mjs`,
+`tests/ci/fifty-to-one-rounds.test.mjs`, `tests/ci/fifty-to-one-judge-mail.test.mjs`, and the browser
+test in `form.spec.mjs`.
+
+- **Opening** ("Open round two", founders): from 00:00 Fri 29 Jan (the test round: any time), once
+  **round one's result is final** (closed, and any tie at 25th settled by the panel, below), three
+  judges at least, and every longlisted entry still in the running has its judges' copy **cleared and
+  current**. Every judge on the panel gets every longlisted entry: the synopsis and the first 15,000
+  words (the existing cut), scored 1 to 10, due 23:59 London time on Thursday 18 February. **A judge who
+  stepped aside on an entry in round one never gets it** (here or in round three: `steppedAsideIn`). A
+  hand-over in round one is not a step-aside. A longlisted entry withdrawn or ruled ineligible before
+  round two opens is left out (no blocker); one that leaves during it leaves every pile.
+- **The room** shows round two once it is open: "Round two"; "Your 25 entries: the synopsis and the
+  first 15,000 words of each. Scores are due by 23:59 London time on Thursday 18 February." (their own
+  count); "ROUND TWO · DUE THURSDAY 18 FEBRUARY"; "F2O-017 · ROUND TWO"; "The first 15,000 words end
+  here."; and the step-aside line "If you know who wrote it, or you’ve read it before, step aside, and
+  its mark comes from the other judges alone." A closed round takes no more saves or scores.
+- **Stepping aside** (rule 8.7) brings **no replacement**: the assignment is marked `steppedAside`, the
+  entry leaves the judge's pile, and its mark comes from the other judges. No third readings, no
+  hand-overs.
+- **Marks:** the average of the scores from the judges who scored it, compared exactly (fractions), as
+  round one's. The ten highest make the shortlist; **a tie across 10th goes straight to the panel**.
+- **Closing** ("Close round two"): from 00:00 Fri 19 Feb, once every judge has scored every entry they
+  haven't stepped aside on. If a judge hasn't finished, a founder can still close **with the scores that
+  are in**, as long as **every entry has at least three**; otherwise it waits (`too_few_scores`). The
+  result (`rounds/two/result`): every entry's scores by judge, its mark, place and result,
+  `shortlist`, `panel`, `withScoresIn`. The ten get `entries/{no}/result = { stage: 'shortlist',
+  published: false }`. An entry every judge stepped aside on has no mark and is out. Founders see every
+  judge's own scores; judges see none of it.
+- **The admin**, as round one's: each judge's progress while sealed, last reminded, "Remind those still
+  reading", "Close round two" with the three-score rule, and the result **around the cut (places 8 to
+  12)**, with any tie across it, "Show all", the panel's record and every judge's own scores.
+- **A judge holding round-two entries still to score can't be removed** until round two closes.
+
+### The panel's ties (FTO-4.1)
+
+A tie still across a cut (round one's at 25th after its third readings, round two's at 10th, and round
+three's at 5th when it is built) is marked **"Tie: panel votes"**. The panel votes off the site; a
+founder records its choice under the result in the admin ("Record the panel’s choice": tick exactly as
+many of the tied entries as there are places left). `rounds/{id}/result/panelChoice` = `{ nos, by, at }`,
+created once; the result then settles: the chosen join the list (`longlist` / `shortlist`), each tied
+row becomes `longlist`/`shortlist` or `out` with `byPanel: true`, and the chosen get their
+`entries/{no}/result`. A result is **final** once closed with no tie, or once the panel's choice is
+recorded (`resultFinal`); round two opens only on a final round one. A retry of the same choice finishes
+settling; any other choice is refused (`recorded`). Logged (`round:panel`, `round_two:panel`).
 
 ### The judges' emails (FTO-3.5; the mock approved 10 Dec 2026)
 
@@ -686,6 +738,20 @@ Tuesday 26 January.
 real round's dates and the room's link opening the test round. No automatic reminders (it has no
 dates); the button works.
 
+**Round two's emails (FTO-4.1, approved 10 Dec 2026)** are round one's, word for word, with round two's
+numbers and dates and the kicker "FIFTY TO ONE · ROUND TWO": **open** ("Fifty to One: your round-two
+entries are ready"; the first 15,000 words; YOUR PILE their own count; due Thursday 18 February, 23:59
+London time, with the Nigeria line; the step-aside sentence ends "…and its mark will come from the other
+judges alone."); **reminders** ("A reminder that round two’s scores are due soon. …"), automatic on the
+first tick from 09:00 London on **Monday 15 and Thursday 18 February**, by hand with the same 12 hours
+(counted across both rounds); **closed** ("Fifty to One: round two is closed — thank you"; "Round two is
+closed."; "Thank you."; Friday 19 February · Round three opens, Thursday 25 February · The shortlist of
+ten is announced, Thursday 18 March · Round-three rankings are due; then the round-three line). Round
+two has no "entry added" email. Ledger keys: `two_open_…`, `two_remind_…`, `two_closed_…`. The closed
+email goes when the round closes, as round one's does, a panel tie or not.
+**Ikenna's ruling on round one (10 Dec):** a judge whose whole pile is one unscored entry gets "A
+reminder that round one’s scores are due soon. Your one entry is still to go."
+
 #### Seeing every email in the test round (Ikenna, on the live site)
 
 No commands. Use a second Calvary account of your own (with a confirmed email) as a test judge, so the
@@ -716,13 +782,39 @@ emails arrive where you can read them, and have three test judges in all (the te
 11. Press **Clear test entries** when you're done. The test panel stays; its welcomes are not sent
     again.
 
+#### Rehearsing round two in the test round (FTO-4.1)
+
+The same test panel and test entries, after round one's steps above (skip step 11 until the end).
+
+1. **Round one's result must be final.** After **Close round one**, if the result says the panel votes
+   on a tie, tick the entries it chose under **Record the panel’s choice** and press it. The line "The
+   panel’s choice: …, recorded by you on …" shows.
+2. Press **Round two**, then **Open round two**. Each test judge gets **[Test] Fifty to One: your
+   round-two entries are ready**, with their own count (every longlisted test entry, bar any they
+   stepped aside on in round one).
+3. As a test judge, open the room from that email: it reads **Round two**, the first 15,000 words, due
+   Thursday 18 February. Press **I recognise this entry** on one: it leaves your pile, and nobody else
+   gets it.
+4. **The reminder.** Back on the admin, press **Remind those still reading**: each judge with entries
+   still to score gets **[Test] … still to score**, opening "A reminder that round two’s scores are due
+   soon." Again within 12 hours reaches nobody. There are no automatic reminders in the test round.
+5. **Closing with a judge unfinished.** Leave one test judge's pile unscored and have the others score
+   everything. With five test judges every entry then has three scores or more, and **Close round two**
+   opens; with fewer, it waits until every judge has finished.
+6. **Round two is closed.** Press **Close round two**. Every test judge gets **[Test] Fifty to One: round
+   two is closed — thank you**. The result shows places 8 to 12 (**Show all** for every entry), with
+   every judge's own scores. A tie at 10th needs more than ten test entries: if one shows, record the
+   panel's choice as in step 1.
+7. Press **Clear test entries** when you're done: it removes both test rounds.
+
 ## For the judging build (contract)
 
 - **`fifty_to_one/entries/{entryNo}/result`** = `{ stage: 'longlist'|'shortlist'|'final'|'winner', published: boolean }`.
   The judging build fills it. `published` is true once the results naming that stage are public.
   Until the field exists, the 8 May run treats every title as unpublished and keeps none.
 - **Ties** (rule 8.3): a tie at 25th goes to a **third reading**; the panel **votes** on any tie that
-  leaves, and on ties at 10th and 5th.
+  leaves, and on ties at 10th and 5th. FTO-4.1 records the vote (`result.panelChoice`) and sets
+  `stage: 'longlist'` or `'shortlist'` for the entries it chose.
 - Judges never see a name: names come out before any judge sees an entry (rule 8.2), and real
   entries' files download for the names keeper only.
 
