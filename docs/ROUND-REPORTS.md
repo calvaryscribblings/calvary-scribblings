@@ -4,6 +4,176 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.4: entry day under load — one copy of each upload, a ceiling on unpacking, and every entry finished or undone (10 Dec 2026)
+
+Cloudflare's 128 MB is per isolate, shared by every request the isolate is handling, and on 5 January
+many writers will send at once. This round makes an entry hold its file about once, keeps the PDF
+check's memory flat whatever a file unpacks to, and makes every entry either finish or be fully
+undone, with a backstop in the housekeeping tick. It adds a crowd test and Ikenna's three page
+messages. Live at 09:13 (`9c2c7f29`).
+
+**Nothing in the guard or the tick's authority changed.** The backstop runs in the Functions' tick
+(`/api/fifty-to-one/tick`), which already holds the database and storage token; the guard is not
+involved. No Cloudflare setting or compatibility date changed (the Pages project's date, read and
+left as it is, is 2026-02-25), and no rules deploy was needed.
+
+### Before and after, every bar first
+
+Measured with the FTO-3.1 to FTO-3.3 tools, a fresh process per run, three runs each, before on a
+clean copy of `ba5ec52b` and after on this round's code. Memory is the peak of the heap plus
+external memory above the Function's baseline (the request already built), sampled every
+millisecond.
+
+| bar | before (`ba5ec52b`) | after | |
+|---|---|---|---|
+| one 10 MB PDF entry, peak | 70.9–71.0 MB | **34.2–42.2 MB** (body as a network delivers it: 34.7 MB) | under 45 MB: **met** |
+| one 10 MB Word entry, peak | 72.0 MB | **42.1–44.6 MB** (as a network delivers it: 35.2 MB) | under 45 MB: **met** |
+| four 10 MB entries together (2 PDF, 2 Word), one process, peak in all | 171.6–182.4 MB | **65.7–83.7 MB** (as a network delivers them: 72.1–84.4 MB) | under 100 MB: **met** |
+| the check's CPU, warm, 10 MB PDF | 14.5–17.3 ms | **14.1–16.2 ms** | no worse than FTO-3.3: **met** |
+| the check's CPU, warm, LibreOffice PDF | 11.2–13.9 ms | **11.1–14.0 ms** | **met** |
+| the check's CPU, warm, Chromium PDF, alone in its process (five runs) | 7.8–15.0 ms | **7.4–13.0 ms** | **met** |
+| the check's own memory, every file (the six producers' files and one whose single stream inflates to the full budget) | ordinary files 0.7–2.3 MB; the full-budget file: grew with what its stream unpacks to (figure kept out of the public report) | **0.7–2.3 MB; the full-budget file 3.3–3.4 MB** | under 8 MB: **met** |
+| that file's whole entry request: peak | (kept out, as above) | **16.5–16.7 MB** | under 45 MB: **met** |
+| that file's whole entry request: CPU | 701–762 ms | **650–705 ms** | under 2 s: **met** |
+
+- **The two figures for one entry.** The tools build the request first, as before, and its body is a
+  Blob. Node reads a Blob body by copying it chunk by chunk, and for the Word file that garbage is
+  sometimes still uncollected at the peak: 44.5 MB on two runs of three. The same entry with its body
+  as a network delivers it (`FTO_BODY=stream`, a byte stream read straight into the Function's buffer,
+  as Cloudflare reads one) is 34.7–35.2 MB on every run. Both are under the bar.
+- **Four together, as a network delivers them**, starts from a higher baseline (50.9 MB) because all four
+  bodies are built before the measurement starts; above it, 21.2–33.5 MB.
+- **The Chromium PDF in run order** (the third file `cpu.measure` reads, so already warm) read 3.6–5.9 ms
+  after against 3.8–4.4 before: noise at the scale of a millisecond. Alone in its process, five runs
+  each, it is no worse (above). The check's CPU on its own (`check.measure`): 10 MB PDF 19.3–23.9 ms
+  (before 19.5–19.7), LibreOffice 25.4–26.1 (26.1–26.5), Chromium 9.3–10.6 (10.5–10.6). The Word
+  check's code is unchanged (warm 3.3–4.4 ms, before 3.2–3.3).
+- **The whole entry request's CPU** fell with the copies: 10 MB PDF 102–112 → 51–54 ms; 10 MB Word
+  115–121 → 77–83 ms.
+- On Cloudflare each 256 KB piece of the upload is copied before it is sent, so nothing the runtime
+  does with a piece can reach the file; Node sends views. The bytes stored were checked identical on
+  workerd itself (Tests, below).
+
+### What shipped
+
+**1. One copy of each upload.** The entry's body is now one line of JSON (the fields, the file's name
+and type), a newline, then the file's bytes exactly as they are
+(`application/vnd.calvary.fifty-to-one-entry`; `encodeEntryBody` / `decodeEntryBody` in
+`app/lib/fiftyToOneEntry.js`). The page sends a Blob of the line and the File, so the browser sends
+the file from disk with the same progress bar. The Function reads the body once, into a buffer of the
+length it declares (straight into it where the runtime offers a BYOB reader), checks the manuscript
+as a view of that buffer, and streams it to staging 256 KB at a time (`putObject` in `_fto.js`: the
+multipart frame, the file, the frame's end, through a `FixedLengthStream` on Cloudflare). Nothing
+builds a second copy, and fetch is never handed the file whole, which would copy it again. The buffer
+is let go as soon as the file is staged. Same fields, limits, checks and messages; the form and the
+Function changed together, and a founder's test entry goes through the same path (the browser suite's
+test-mode entry passes). A body in the old multipart format is refused as `bad_request`.
+
+**2. A ceiling on unpacking.** An object stream in a PDF is now inflated a piece at a time, and each
+piece is checked and let go (`objectStream` in `app/lib/fiftyToOneEntry.js`). Between pieces the
+check keeps a few small states, the piece still needed when a name runs across a boundary, and the
+table of where the stream's objects start. The rules are FTO-3.3's, unchanged, and so is the
+inflation budget: the header's numbers read exactly as `Number()` reads them (long ones too); every
+refused name judged from the start of the object that holds it, through strings, `<hex>` strings and
+comments; `/Type /Font` anywhere. When an object is said to start inside the header, the stream is
+read a second time with the objects known.
+
+**3. Every entry finished or undone.** Once the manuscript has arrived and passed the check, the rest
+of the entry is handed to `waitUntil` before its first step, so it runs to its end, connected or not.
+Cloudflare's current docs give work passed to `waitUntil` up to 30 seconds after the response is sent
+or the client disconnects. The project's compatibility date (2026-02-25, read from the Pages project and not changed) predates the
+request-signal flag, and nothing here needs it. Every step has a deadline inside the 30 seconds
+(`ENTRY_TIMES`: staged by 12 s, reserved by 14 s, placed and recorded by 21 s, undone by 26 s, the
+confirmation by 28 s), and each call takes the time it has left. An entry is either recorded (place
+kept, confirmation sent) or undone: the number voided create-only (so a record that got there first
+stands), the place given back, the claim released, the staged and placed files deleted.
+
+The backstop (Ikenna's ruling, 10 Dec) is in the housekeeping tick (`returnStrandedPlaces` in
+`_house.js`). It gives back any place no entry holds and voids its number, as a failed entry's number
+is; it releases a claim left pending for over 15 minutes. It acts only when no claim younger than 15
+minutes is pending, only when a second look at least a tick later finds everything exactly as the
+first, and only with conditional writes. The tally is read first with its ETag and written back only
+if unchanged, and each void is create-only. The second look is my addition. A ruling on eligibility
+takes or gives a place a moment before it writes the entry, and a single look could read that moment
+as a stranded place. If the latch is set and fewer than 50 entries had arrived (rule 5.1: entries
+close once 50 have been received), it clears the latch, so entries are open again. Its count of
+arrivals errs only high (after a reopen, what held a place at the reopen plus what has arrived since),
+so a latch set by a real 50th entry is never touched. Real tally only, counts only in its logs.
+
+**4. The crowd test** (`tests/fifty-to-one/crowd.emulator.test.mjs`, in the ordinary emulator suite: it
+takes about 20 seconds). Sixty writers send at once. Fifty send small files, ten send 10 MB PDFs, and
+five lose their connection at different points: while the file is still on its way, before the claim,
+at the number, at the record, at the confirmation. It ends with exactly 50 standing entries, every
+number an entry or void, nothing for the backstop to do, one number and one confirmation for each
+writer who got in, no email for anyone else, and every connected writer who didn't get in told 'full'.
+
+**5. The page's messages**, word for word as ruled:
+- the connection drops before the page hears back: “The connection dropped before we could confirm
+  your entry. It may still have arrived — if it did, an email with your entry number is on its way, so
+  check your inbox before you send it again.”
+- an entry from the same account still being saved (409 `busy`): “Your entry from a moment ago is still
+  being saved. If no email with your entry number arrives within 15 minutes, send it again.”
+- already entered: “This account has already entered Fifty to One — your entry number is in the email
+  we sent you. It’s one entry per account.”
+- the 503 `busy` from a failed reservation, and every other failure the Function reports, keep
+  “failed” (`sendMessage` in `app/lib/fiftyToOneCopy.js`).
+
+### Readings to check
+
+- **The old form format is refused.** A page still open from before the deploy sends multipart and is
+  told its entry didn't arrive (`bad_request`, then the 'failed' message); a reload fixes it. Entries
+  open on 5 January, so only a founder's test entry could meet this.
+- **The second look delays the backstop** by one tick: a place no entry holds is given back 15 to 30
+  minutes after it is first seen (longer while a claim younger than 15 minutes is pending).
+- **The latch after a reopen.** The backstop's count of arrivals after a reopen errs high, so it may keep
+  a latch it could have cleared; it never clears one a real 50th entry set. Reopening by hand stays as it was.
+- **Cancellation without `waitUntil` couldn't be shown locally.** In workerd on this machine, work that
+  wasn't handed to `waitUntil` also finished after the client went; Cloudflare's docs say it may be
+  cancelled, and the emulator tests cut such work off to prove the entry doesn't depend on it.
+
+### Tests
+
+Everything under Node 22.
+
+| suite | result |
+|---|---|
+| `test:ci` | 2070: 2069 passed, 1 skipped (the full-size files' part of the side-by-side test, which needs `FTO_BIG_FILES`) |
+| the side-by-side PDF test with `FTO_BIG_FILES` and `FTO_BUDGET_LEGACY` | 9 passed: identical answers to the frozen FTO-3.2 check on every case, the full-size files and the five budget files included |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 147 passed (137 + the dropped-connection suite's 8, the crowd test, the new body's edge cases) |
+| `test:fto:form` (browser) | 32 passed, 1 skipped (the opt-in screenshots); 3 new: the three messages |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs:emulator` | 106 passed |
+| `test:program` (the program guard) / `test:store-webhook:emulator` | 21 / 28 passed |
+| `tests/fifty-to-one/workerd.check.mjs` (opt-in: Miniflare, workerd 1.20260722, compatibility date 2026-02-25) | all ok: both 10 MB entries stored byte-identical, emailed, nothing left staged; a client that disconnected partway still got a whole entry |
+
+New tests: `tests/fifty-to-one/dropped.emulator.test.mjs` (a writer going at every step boundary; a
+failure at every later step, the 50th included; work cut off at every later step, then the backstop;
+an undoing that can't finish; deadlines; the backstop's guards, the latch both ways, the test tallies
+untouched), `crowd.emulator.test.mjs`, the FTO-3.4 parts of `tests/ci/fifty-to-one-pdf-check.test.mjs`
+(320 split-name cases, the split strings, comments, `<<` and object starts, long and odd header
+numbers, a fuzz of header numbers against `Number()`, and the budget's three edges), and the copy test's
+three messages word for word. The measuring tools take the new body (`tests/fifty-to-one/entry-request.mjs`);
+`mem4.measure.mjs` is new.
+
+### Live checks and runs
+
+- Pushed at 09:10 London; the page served the new code at 09:13:39 (its script carries the new body's
+  type).
+- GET and HEAD only, before (`~/fto-live/before-fto34.txt`) and after: every page and endpoint
+  answers as before, the status body unchanged (`{"control":"auto","full":false,"reopened":false,"rules":true}`),
+  the sitemap still lists the rules and the privacy note.
+- The housekeeping tick on the new build: HTTP 200, `backstop=clear returned=0 voided=0 claims=0
+  latchCleared=false` (counts only).
+- Every run on the new build watched to completion: 18 of 18 succeeded (reader tests, rules and
+  hygiene, push announce ×2, edition ×3, index reconcile ×2, account scrub ×2, covers apply and
+  schedule, proofs mail ×2, square horizon, scheduled withdrawals). No rules deploy was needed.
+
+---
+
 ## FTO-3.3 — the PDF check's memory (10 Dec 2026)
 
 FTO-3.2's item 0 found that the entry Function's PDF check turned the whole file into one string, so a 10 MB PDF entry peaked at 360–384 MB (Cloudflare allows 128 MB an isolate). This round rewrites that check and changes nothing else.
