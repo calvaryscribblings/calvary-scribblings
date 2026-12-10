@@ -4,6 +4,99 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.3 — the PDF check's memory (10 Dec 2026)
+
+FTO-3.2's item 0 found that the entry Function's PDF check turned the whole file into one string, so a 10 MB PDF entry peaked at 360–384 MB (Cloudflare allows 128 MB an isolate). This round rewrites that check and changes nothing else.
+
+### Before and after
+
+These are fresh processes, three runs each. "Before" is the live code (`eb15c476`) measured from a clean worktree, and "after" is the rewrite. The tools are FTO-3.2's `mem.measure.mjs` (the whole entry request), FTO-3.1's `cpu.measure.mjs` (the CPU), and a new `check.measure.mjs` (the check on its own). Raw output is in `~/fto-live/fto33-measure.txt`.
+
+| | before | after | the bar (revised with Ikenna, 10 Dec) |
+|---|---|---|---|
+| the check's own memory, 10 MB PDF | 321.8 MB | **0.7 MB** | under 1 MB: **met** |
+| the whole entry request, 10 MB PDF | 360.5–383.6 MB | **70.8–70.9 MB** | no higher than a 10 MB Word entry: **met** |
+| the whole entry request, 10 MB Word | 72.0 MB | **72.0 MB** | no higher than before: **met** |
+| the check's CPU, 10 MB PDF (warm) | 792–946 ms (FTO-3.1) | **14.5–16.9 ms** | no worse: **met** |
+| the check's CPU, LibreOffice PDF (warm) | 37–40 ms | **10.4–11.1 ms** | met |
+| the check's CPU, Chromium PDF (warm) | 7.4–7.8 ms | **3.5–3.9 ms** | met |
+| the check's own memory, LibreOffice / Chromium PDF | 17.0–32.7 / 8.6 MB | 2.2 / 0.8 MB | |
+| the whole entry request's CPU, 10 MB PDF | 651–1,037 ms (FTO-3.1) | 102–111 ms | |
+
+- **The first bar was 64 MB for a 10 MB PDF entry, and it couldn't be met by any change to the check.** The check now uses under 1 MB. The other ~50 MB above the baseline is the entry Function's own handling of the upload: parsing the form, reading the file, and building the request that stores it. That costs the same for any 10 MB file, which is why the Word file sits at 72 MB. I stopped and said so, and Ikenna revised the bar as above.
+- **Moved to FTO-3.4:** trimming the upload's copies, and one further memory item.
+
+### What changed
+
+`checkPdf` in `app/lib/fiftyToOneEntry.js` now scans the file's bytes in place:
+- `/Encrypt` and every `stream … endstream` are found by searching the bytes where they lie;
+- no whole-file string is built, and the file is never copied;
+- the only strings are:
+  - the structure (the file with every stream's bytes cut out, as before);
+  - the 2,048 characters before each stream (its dictionary, as before);
+  - each object stream's inflated text, which is checked and dropped before the next one is opened.
+
+  Strings are made in chunks, flat and one byte a character, rather than a character at a time.
+
+It decides by exactly the same rules as before:
+- the `/Encrypt` test is the old pattern spelled out on bytes, with the same whitespace a one-byte string's `\s` matches (tab, LF, VT, FF, CR, space, NBSP);
+- the stream search resumes where the old pattern did, after an `endstream` and after a miss;
+- the old check's quirk of keeping a single character when no `<<` precedes a stream is kept.
+
+The inflation budget is unchanged. Nothing else in the entry Function changed.
+
+### Proof it decides the same
+
+The FTO-3.2 check is frozen, never to be edited, in `tests/fifty-to-one/legacy/fiftyToOneEntry.fto32.mjs`. `tests/ci/fifty-to-one-pdf-check.test.mjs`, which runs in `test:ci` and takes about 9 s, runs both checks on the same files and requires every answer to be identical:
+- **41 edge cases:**
+  - plain, and with no font (a scan);
+  - a font only in an object stream;
+  - JavaScript, `/Java#53cript`, a launch action, embedded files, an embedded file, rich media, XFA;
+  - names inside a string, a hex string and a comment;
+  - a name outside every object;
+  - a stray `(` in junk between objects;
+  - active content inside an object stream (and inside a string there);
+  - a name in an object stream's header;
+  - object streams that won't inflate, with an unknown filter, with no filter, with no length, with an indirect length, and with a header that disagrees with `/N`;
+  - a stream with no end;
+  - CR LF, CR CR LF and a lone CR after `stream`;
+  - `endstream` used as a keyword;
+  - stream bytes that spell `/JavaScript`;
+  - encryption written four ways, and two near misses;
+  - the inflation budget;
+  - the PDF header later in the first 1 KB;
+  - the hand-made PDFs.
+- **Every PDF in the test fixtures:** the LibreOffice and Chromium producers' files.
+- **The FTO-3.1 producers' full-size files** (the novel from LibreOffice and Chromium, and the 10 MB PDF), run here with `FTO_BIG_FILES`. They are kept out of the repo, so this part skips in CI.
+- **A 10 MB file of each kind:** one picture, many text streams, many object streams, a scan, active content at the end, and encrypted.
+
+Every answer was identical. Several cases are also asserted outright (accepted, `no_text`, `pdf_active_content`, `pdf_unreadable`, `encrypted`, `too_large_unpacked`), so "the same" can't mean "the same mistake twice".
+
+### Tests (all under Node 22)
+
+| suite | result |
+|---|---|
+| `test:ci` | 2064: 2063 passed, 1 skipped (the full-size files' part of the side-by-side test, which needs `FTO_BIG_FILES`; run here, identical) |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 137 passed |
+| `test:fto:form` (browser) | 29 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs:emulator` | 106 passed |
+| `test:program` / store webhook | 21 / 28 passed |
+
+### Live checks and runs
+
+- **Live:** `ba5ec52b` committed and pushed at 07:05 London on 10 Dec (the branch, then `main` by fast-forward). `build.json` showed `ba5ec52b0914` at 07:08.
+- **GET and HEAD after the deploy** (the snapshots are in `~/fto-live/`): identical to the before-snapshot, as expected for a change inside the entry Function's check.
+- **Runs on `ba5ec52b`, watched to the end:** all 20 green, both pairs of push runs and the scheduled launch check included. Nothing was re-run, cancelled or dispatched by me.
+- **The housekeeping tick** printed counts only, with nothing due or made.
+- No rules deploy was needed.
+
+---
+
 ## FTO-3.2 — the judging room and round one (10 Dec 2026)
 
 Built to the judging-room mock Ikenna approved on 10 Dec: part 1 (the pile), part 2 (reading and scoring) and part 4 (the founders' view of the round), for round one. The mock is not committed and none of its samples ship. His rulings of 10 Dec are recorded in `docs/FIFTY-TO-ONE.md`, "Judging (FTO-3.x)". No rules deploy: every new node (`judges`, `rounds`, and their `test/` twins) sits under `fifty_to_one`, closed to every client.
