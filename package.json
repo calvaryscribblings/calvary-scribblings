@@ -188,10 +188,14 @@
     "firebase-tools": "^15.24.0",
     "globals": "14.0.0",
     "opentype.js": "2.0.0",
+    "pdfjs-dist": "5.5.207",
     "tailwindcss": "^4"
   },
-  "//overrides": "NEXT-UPGRADE (29 Oct 2026): eslint-config-next 16.4.3 asks for eslint-plugin-react-hooks ^7.1.0, whose stricter rules add 64 lint errors (the ratchet went 220 -> 284). Held at 7.0.1 until a later round fixes the 64 listed in docs/OWED-REACT-HOOKS-7.1.md and lifts this override.",
+  "//overrides": "NEXT-UPGRADE (29 Oct 2026): eslint-config-next 16.4.3 asks for eslint-plugin-react-hooks ^7.1.0, whose stricter rules add 64 lint errors (the ratchet went 220 -> 284). Held at 7.0.1 until a later round fixes the 64 listed in docs/OWED-REACT-HOOKS-7.1.md and lifts this override. FTO-3.1 (10 Dec 2026): pdfjs-dist (the reading copies' PDF text, in the scheduled job only) names @napi-rs/canvas ^0.1.95 as optional; it is held to the covers' exact 1.0.6, so no second native canvas is installed (text extraction never renders).",
   "overrides": {
-    "eslint-plugin-react-hooks": "7.0.1"
+    "eslint-plugin-react-hooks": "7.0.1",
+    "pdfjs-dist": {
+      "@napi-rs/canvas": "1.0.6"
+    }
   }
 }

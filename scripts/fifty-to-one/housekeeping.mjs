@@ -37,6 +37,9 @@ import {
   planDatabase, touchesWinner, stripAccountIds, leftoverOf,
 } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
+import { COPY_PATHS, COPY_OBJECTS } from '../../app/lib/fiftyToOneJudging.js';
+import { readingCopy, CopyError } from './reading-copy.mjs';
+import { findNames, judgesCopy } from './names-check.mjs';
 
 export const NAME = 'fifty-to-one-housekeeping';
 const enc = encodeURIComponent;
@@ -53,6 +56,13 @@ export async function listBucket(gcs, token, prefix = '') {
     pageToken = body.nextPageToken || '';
   } while (pageToken);
   return out;
+}
+
+/** One object's bytes, by REST (read-only). Throws { code: 'download_failed' }. */
+export async function downloadObject(gcs, token, name) {
+  const r = await fetch(`${gcs}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o/${enc(name)}?alt=media`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  if (!r || !r.ok) { const e = new Error('download_failed'); e.code = 'download_failed'; throw e; }
+  return Buffer.from(await r.arrayBuffer());
 }
 
 /** testIamPermissions as this account. Read-only. → Google's answer, { permissions: [...] } */
@@ -115,11 +125,11 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
     if (!same(cmp(deletion), cmp(next))) await guard.update({ [HOUSE_PATHS.deletion]: { ...next, at: now } });
   };
   const readRecords = async () => {
-    const [entries, identities, claims, mail, ineligibleMail] = await Promise.all([
+    const [entries, identities, claims, mail, ineligibleMail, copies, checks] = await Promise.all([
       guard.get('fifty_to_one/entries'), guard.get('fifty_to_one_identities'), guard.get('fifty_to_one/claims'), guard.get(FTO_PATHS.mailRoot),
-      guard.get('fifty_to_one/ineligible_mail'),
+      guard.get('fifty_to_one/ineligible_mail'), guard.get(COPY_PATHS.copiesRoot(false)), guard.get(COPY_PATHS.checksRoot(false)),
     ]);
-    return { entries, identities, claims, mail, ineligibleMail };
+    return { entries, identities, claims, mail, ineligibleMail, copies, checks };
   };
 
   // 4. the dry run: the plan, once there is a winner. Nothing is deleted here.
@@ -176,7 +186,101 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
   return out;
 }
 
-const recordsLine = (r) => (r ? `entries=${r.entries} identities=${r.identities} claims=${r.claims} mail=${r.mail}` : 'none');
+const recordsLine = (r) => (r ? `entries=${r.entries} identities=${r.identities} claims=${r.claims} mail=${r.mail}${r.copies !== undefined ? ` copies=${r.copies}` : ''}` : 'none');
+
+// ── FTO-3.1: reading copies, the names check's hits and the judges' copies ─────────────────────
+// Every tick, after the housekeeping above (docs/FIFTY-TO-ONE.md, "Judging"):
+//   1. a reading copy for every entry that has none (or whose manuscript changed), at most
+//      COPIES_PER_TICK a tick, skipping a void (withdrawn) or ineligible entry: the copy and its names
+//      check hits written CREATE-ONLY through the guard's manifest mode, then the record;
+//   2. a judges' copy for every copy the names keeper has cleared and whose decisions have moved on
+//      since the last one, the older judges' copies deleted.
+// A copy that can't be made is recorded by CODE for the team to decide. Nothing here prints: the
+// caller prints the counts this returns, and only them (the logs are public).
+export const COPIES_PER_TICK = 4;
+const JSON_TYPE = 'application/json';
+const PRIVATE = 'private, no-store, max-age=0';
+
+export async function runReadingCopies({ guard, now, list, download, limit = COPIES_PER_TICK }) {
+  const out = { made: 0, failed: 0, judges: 0, withdrawnJudges: 0, waiting: 0, codes: {} };
+  for (const test of [false, true]) {
+    const [entries, copies, checks, identities] = await Promise.all([
+      guard.get(test ? 'fifty_to_one/test/entries' : 'fifty_to_one/entries'),
+      guard.get(COPY_PATHS.copiesRoot(test)), guard.get(COPY_PATHS.checksRoot(test)),
+      guard.get(test ? 'fifty_to_one/test/identities' : 'fifty_to_one_identities'),
+    ]);
+    const isNo = (no) => (test ? /^T-\d{3}$/ : /^F2O-\d{3}$/).test(no);
+    for (const [no, rec] of Object.entries(entries || {})) {
+      if (!isNo(no) || !rec || typeof rec !== 'object') continue;
+      const copy = copies?.[no];
+      // 1. the reading copy
+      const needs = rec.state !== 'void' && rec.state !== 'ineligible' && rec.eligibility?.status !== 'ineligible'
+        && rec.file?.object && (!copy || String(copy.gen) !== String(rec.file.generation ?? ''));
+      if (needs) {
+        if (limit <= 0) { out.waiting++; continue; }
+        limit--;
+        const gen = String(rec.file.generation ?? '0');
+        let made, code = null;
+        try {
+          const bytes = await download(rec.file.object);
+          const synopsis = rec.synopsis?.object ? (await download(rec.synopsis.object)).toString('utf8') : '';
+          made = await readingCopy(bytes, rec.file.type === 'application/pdf' || /\.pdf$/i.test(rec.file.object) ? 'pdf' : 'docx');
+          made.hits = findNames(made, synopsis, identities?.[no] || {});
+        } catch (e) {
+          code = e instanceof CopyError ? e.code : e?.code === 'download_failed' ? 'download_failed' : 'convert_failed';
+        }
+        if (code) {
+          await guard.update({ [COPY_PATHS.copy(no, test)]: { state: 'failed', code, at: now, gen } });
+          out.failed++; out.codes[code] = (out.codes[code] || 0) + 1;
+          continue;
+        }
+        const hits = made.hits; delete made.hits;
+        const objects = { copy: COPY_OBJECTS.copy(no, test, gen), hits: COPY_OBJECTS.hits(no, test, gen) };
+        const there = new Set((await list(COPY_OBJECTS.prefix(no, test))).map((o) => o.name));
+        const uploads = [[objects.copy, made], [objects.hits, { v: 1, hits }]]
+          .filter(([name]) => !there.has(name))
+          .map(([name, body]) => ({ bucket: ENTRIES_BUCKET, name, body: Buffer.from(JSON.stringify(body)), contentType: JSON_TYPE, cacheControl: PRIVATE, createOnly: true }));
+        if (uploads.length) await guard.storage({ uploads }, { label: 'reading copies', manifestOnly: true });
+        await guard.update({ [COPY_PATHS.copy(no, test)]: {
+          state: 'made', at: now, gen, words: made.words, footnotes: made.footnotes, from: made.from,
+          hits: hits.length, ...(hits.length ? { hitKeys: Object.fromEntries(hits.map((h) => [h.key, true])) } : {}),
+          object: objects.copy, hitsObject: objects.hits,
+        } });
+        out.made++;
+        continue;
+      }
+      // 2. the judges' copy, once cleared
+      const check = checks?.[no];
+      const version = Number(check?.version) || 0;
+      if (copy?.state === 'made' && check?.cleared?.at && Number(copy.judges?.version ?? -1) !== version) {
+        const [c, h] = await Promise.all([download(copy.object), download(copy.hitsObject)]);
+        const synopsis = rec.synopsis?.object ? (await download(rec.synopsis.object)).toString('utf8') : '';
+        const judges = judgesCopy(JSON.parse(c.toString('utf8')), synopsis, JSON.parse(h.toString('utf8')).hits, check.decisions || {}, check.passages || {});
+        const name = COPY_OBJECTS.judges(no, test, version);
+        const there = (await list(COPY_OBJECTS.prefix(no, test))).filter((o) => /\/judges-v\d+\.json$/.test(o.name));
+        if (!there.some((o) => o.name === name)) {
+          await guard.storage({ uploads: [{ bucket: ENTRIES_BUCKET, name, body: Buffer.from(JSON.stringify(judges)), contentType: JSON_TYPE, cacheControl: PRIVATE, createOnly: true }] }, { label: "judges' copy", manifestOnly: true });
+        }
+        const old = there.filter((o) => o.name !== name);
+        if (old.length) await guard.storage({ deletes: old.map((o) => ({ bucket: ENTRIES_BUCKET, name: o.name, generation: o.generation })) }, { label: "judges' copy, older", manifestOnly: true });
+        // the keeper may have reopened it meanwhile: then the file just written goes at once
+        const after = await guard.get(COPY_PATHS.check(no, test));
+        if (!after?.cleared?.at || (Number(after.version) || 0) !== version) {
+          const mine = (await list(COPY_OBJECTS.prefix(no, test))).filter((o) => o.name === name);
+          if (mine.length) await guard.storage({ deletes: mine.map((o) => ({ bucket: ENTRIES_BUCKET, name: o.name, generation: o.generation })) }, { label: "judges' copy, withdrawn", manifestOnly: true });
+          out.withdrawnJudges++;
+          continue;
+        }
+        await guard.update({ [`${COPY_PATHS.copy(no, test)}/judges`]: { version, object: name, at: now, cuts: judges.cuts } });
+        out.judges++;
+      }
+    }
+  }
+  return out;
+}
+
+export const copiesLine = (o) => [`made=${o.made}`, `failed=${o.failed}`, `judges=${o.judges}`, `withdrawn=${o.withdrawnJudges}`, `waiting=${o.waiting}`,
+  `codes=${Object.keys(o.codes).length ? Object.entries(o.codes).map(([k, v]) => `${k}:${v}`).join(',') : 'none'}`].join(' ');
 
 export const countsLine = (o) => [
   `granted=${o.granted.length ? o.granted.join(',') : 'none'}`,
@@ -219,8 +323,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       permissions: () => askPermissions(ep.gcs, token),
     });
     console.log(`[fifty-to-one-housekeeping] ${guard.apply ? 'APPLY' : 'DRY RUN'} workflow.${countsLine(o)}`);
+    // FTO-3.1: the reading copies and the judges' copies. Counts and our own codes only.
+    const c = await runReadingCopies({ guard, now: Date.now(), list: (prefix) => listBucket(ep.gcs, token, prefix), download: (name) => downloadObject(ep.gcs, token, name) });
+    console.log(`[fifty-to-one-copies] ${guard.apply ? 'APPLY' : 'DRY RUN'} ${copiesLine(c)}`);
   } catch (e) {
-    console.log(`[fifty-to-one-housekeeping] failed: ${String(e?.name || 'Error')} ${String(e?.message || '').slice(0, 120)}`);
+    // a name and a code only: a message could carry what a parser read (the logs are public)
+    console.log(`[fifty-to-one-housekeeping] failed: ${String(e?.name || 'Error').replace(/[^\w]/g, '').slice(0, 40)}${e?.code ? ` ${String(e.code).replace(/[^\w]/g, '').slice(0, 40)}` : ''}`);
     ok = false;
   }
   if (!ok) process.exit(1);

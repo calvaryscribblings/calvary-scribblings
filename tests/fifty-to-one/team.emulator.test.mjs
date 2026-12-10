@@ -89,7 +89,7 @@ test('founders see every entry without names: no name, pen name, email or file n
   assert.equal(r.status, 200);
   assert.equal(r.body.role, 'founder');
   const row = r.body.entries[0];
-  assert.deepEqual(Object.keys(row).sort(), ['country', 'eligibility', 'entryNo', 'ineligibleMail', 'mail', 'receivedAt', 'state', 'test', 'title', 'withdrawn', 'wordCount']);
+  assert.deepEqual(Object.keys(row).sort(), ['copy', 'country', 'eligibility', 'entryNo', 'ineligibleMail', 'mail', 'receivedAt', 'state', 'test', 'title', 'withdrawn', 'wordCount', 'wordFlags']);
   assert.equal(row.mail, 'sent');
   const flat = JSON.stringify(r.body);
   for (const s of ['Ada Q. Writer', 'A. Quill', reader.email, 'a-test-writer-novel']) assert.ok(!flat.includes(s), s);

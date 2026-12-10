@@ -18,6 +18,7 @@ import AdminLoad from '../../components/AdminLoad';
 import { isFounder } from '../../lib/founders';
 import { HERO_BUTTON } from '../../lib/fiftyToOne';
 import EntriesList from './EntriesList';
+import NamesCheck from './NamesCheck';
 import HouseCards from './HouseCards';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
@@ -47,6 +48,10 @@ const MODE_WORDS = {
 const LOG_WORDS = {
   'withdraw:mismatch': 'tried to withdraw, but the address didn’t match',
   ineligible_mail: 'emailed the writer the reason for ineligibility of',
+  // FTO-3.1: the names check
+  view_names_check: 'opened the names check', read_copy: 'read the reading copy of',
+  'names_check:out': 'took a name out of', 'names_check:keep': 'kept a name (not the writer’s) in', 'names_check:undo': 'undid a names-check decision on',
+  'names_check:passage': 'took a passage out of', 'names_check:passage_back': 'put a passage back in', 'names_check:clear': 'cleared for the judges', 'names_check:reopen': 'reopened',
   grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
   view_names: 'viewed the list with names', 'eligibility:eligible': 'marked eligible', 'eligibility:ineligible': 'marked ineligible',
   'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',
@@ -96,6 +101,7 @@ function KeeperView({ user }) {
               <div data-role="keeper">
                 <p style={S.sub}>The entries with their writers’ names, for checking eligibility. The judges never see these names. Each time this list opens, it is logged.</p>
                 <p style={S.quiet}>{d.standing} of {d.cap} entries stand.</p>
+                <NamesCheck user={user} />
                 <h2 style={S.h2}>Entries</h2>
                 <EntriesList user={user} role="keeper" rows={d.entries} onChanged={list.retry} emptyLine="No entries yet." withdrawOpen={d.withdrawOpen} />
                 {d.tests.length > 0 && (

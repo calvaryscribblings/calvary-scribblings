@@ -19,7 +19,7 @@ const STATE_WORDS = {
 };
 // FTO-2.6: the records the run deletes, as counts (ruled 10 Dec 2026)
 const recordsWords = (r) => (r
-  ? `${r.entries} entry record${r.entries === 1 ? '' : 's'} cut to number, outcome and any published title; ${r.identities} identity record${r.identities === 1 ? '' : 's'}, ${r.claims} claim${r.claims === 1 ? '' : 's'} and ${r.mail} mail ledger${r.mail === 1 ? '' : 's'} deleted`
+  ? `${r.entries} entry record${r.entries === 1 ? '' : 's'} cut to number, outcome and any published title; ${r.identities} identity record${r.identities === 1 ? '' : 's'}, ${r.claims} claim${r.claims === 1 ? '' : 's'} and ${r.mail} mail ledger${r.mail === 1 ? '' : 's'} deleted${r.copies ? `, with ${r.copies} reading cop${r.copies === 1 ? 'y’s' : 'ies’'} names-check record${r.copies === 1 ? '' : 's'}` : ''}`
   : '');
 
 export default function HouseCards({ d, busy, act, S }) {

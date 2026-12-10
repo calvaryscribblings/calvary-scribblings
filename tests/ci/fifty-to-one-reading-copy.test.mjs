@@ -1,0 +1,226 @@
+// FTO-3.1 — the reading copy (ruling 1) and the names check (rulings 2, 3), pure: no network, no
+// database. scripts/fifty-to-one/reading-copy.mjs and names-check.mjs.
+//
+//   · real producers: the same invented novel as Word from pandoc and LibreOffice, and as PDF from
+//     LibreOffice and Chromium (Skia, the engine Google Docs' PDFs are drawn with), made by
+//     scripts/fifty-to-one/make-test-files.mjs --small and committed (tests/fifty-to-one/files/): all
+//     four must read the same
+//   · made-up Word edge cases: tracked changes, hidden text, fields, footnotes, headers and footers,
+//     comments, text boxes, scene breaks, headings
+//   · made-up PDFs: running headers, page numbers, hyphenation, italics by the font's name, a scan
+//   · the name search; the judges' copy (names and passages out, never a name taken out left in); the cuts
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readingCopy, paragraphText, CopyError, looksLikeHeading, looksLikeBreak } from '../../scripts/fifty-to-one/reading-copy.mjs';
+import { findNames, judgesCopy, nameVariants, cutsFor, NAME_REMOVED, PASSAGE_REMOVED, allSettled } from '../../scripts/fifty-to-one/names-check.mjs';
+import { countWords } from '../../app/lib/fiftyToOneEntry.js';
+import { HIT_KEY, copyStateOf, outOfRange, settledCount } from '../../app/lib/fiftyToOneJudging.js';
+import { zip, linesPdf } from '../fifty-to-one/fixtures.mjs';
+
+const file = (n) => readFileSync(new URL(`../fifty-to-one/files/${n}`, import.meta.url));
+const texts = (c) => c.paragraphs.map((p) => (p.k === 'break' ? '* * *' : `${p.k}:${paragraphText(p)}`));
+const NAMES = { fullName: 'Ada Q. Nwosu', penName: null };
+
+// ── real producers ──────────────────────────────────────────────────────────────────────────
+test('the same novel from four producers reads the same: words, paragraphs, headings, italics', async () => {
+  const copies = {};
+  for (const [n, kind] of [['salt-road.pandoc.docx', 'docx'], ['salt-road.libreoffice.docx', 'docx'], ['salt-road.libreoffice.pdf', 'pdf'], ['salt-road.chromium.pdf', 'pdf']]) copies[n] = await readingCopy(file(n), kind);
+  const base = copies['salt-road.pandoc.docx'];
+  assert.equal(base.words, 2432);
+  assert.deepEqual(texts(base).slice(0, 3), ['h:The Salt Road', 'p:a novel by Ada Q. Nwosu', 'h:Chapter 1']);
+  for (const [n, c] of Object.entries(copies)) {
+    assert.equal(c.words, base.words, n);
+    assert.deepEqual(texts(c), texts(base), `${n}: the same paragraphs, in order, word for word`);
+    assert.equal(c.paragraphs.filter((p) => p.k === 'h').length, 4, n);
+    const italics = c.paragraphs.flatMap((p) => (p.runs || []).filter((r) => r.i).map((r) => r.t.trim()));
+    assert.deepEqual(italics, base.paragraphs.flatMap((p) => (p.runs || []).filter((r) => r.i).map((r) => r.t.trim())), `${n}: italics`);
+    assert.ok(italics.includes('twice'), n);
+  }
+  // the running header ("The Salt Road" atop every Chromium page) and its page numbers are gone
+  const chromium = copies['salt-road.chromium.pdf'];
+  assert.equal(chromium.paragraphs.filter((p) => paragraphText(p) === 'The Salt Road').length, 1, 'the title once, not on every page');
+  // and the names check finds the same hits in all four
+  const hitsOf = (c) => findNames(c, '', NAMES).map((h) => `${h.where}${h.page ? h.page : ''}:${h.match}`);
+  for (const c of Object.values(copies)) assert.deepEqual(hitsOf(c), ['title:Ada Q. Nwosu', 'page3:Ada', 'page3:Nwosu’s']);
+});
+
+// ── Word edge cases ─────────────────────────────────────────────────────────────────────────
+const MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"';
+const wordFile = (body, extra = []) => zip([
+  ['[Content_Types].xml', `<Types><Override PartName="/word/document.xml" ContentType="${MAIN}"/></Types>`],
+  ['word/document.xml', `<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`],
+  ['word/styles.xml', `<w:styles ${W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style><w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`],
+  ['word/header1.xml', `<w:hdr ${W}><w:p><w:r><w:t>Ada Nwosu — The Salt Road — header</w:t></w:r></w:p></w:hdr>`],
+  ['word/footer1.xml', `<w:ftr ${W}><w:p><w:r><w:t>Page </w:t></w:r><w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`],
+  ['word/footnotes.xml', `<w:footnotes ${W}><w:footnote w:id="1"><w:p><w:r><w:t>A footnote naming Ada Nwosu.</w:t></w:r></w:p></w:footnote></w:footnotes>`],
+  ['word/comments.xml', `<w:comments ${W}><w:comment w:id="0"><w:p><w:r><w:t>Comment by Ada Nwosu</w:t></w:r></w:p></w:comment></w:comments>`],
+  ...extra,
+]);
+const p = (inner, ppr = '') => `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${inner}</w:p>`;
+const r = (t, rpr = '') => `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ''}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+
+test('Word: tracked changes, hidden text, fields, footnotes, comments, headers and footers', async () => {
+  const body = [
+    p(r('My Story'), '<w:pStyle w:val="Heading1"/>'),
+    p(`${r('Kept ')}<w:ins w:id="1" w:author="x">${r('inserted ')}</w:ins><w:del w:id="2" w:author="x"><w:r><w:delText>deleted </w:delText></w:r></w:del>${r('and ')}<w:moveFrom w:id="3">${r('moved-from ')}</w:moveFrom><w:moveTo w:id="4">${r('moved-to.')}</w:moveTo>`),
+    p(`${r('Seen ')}${r('hidden ', '<w:vanish/>')}${r('and seen again ', '<w:vanish w:val="0"/>')}${r('end.')}`),
+    // a complex field: the code dropped, the RESULT kept (a name in a field reaches the check)
+    p(`${r('Author: ')}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> AUTHOR \\* MERGEFORMAT </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${r('Ada Nwosu')}<w:r><w:fldChar w:fldCharType="end"/></w:r>${r('.')}`),
+    p(`<w:fldSimple w:instr=" DOCPROPERTY Title ">${r('Simple Result')}</w:fldSimple>${r(' text')}`),
+    p(`${r('A note')}<w:r><w:footnoteReference w:id="1"/></w:r>${r(' here')}<w:commentRangeStart w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>${r('.')}`),
+    p(`${r('Plain, ')}${r('italic', '<w:i/>')}${r(', not italic', '<w:i w:val="0"/>')}${r(' and ')}${r('bold', '<w:b/>')}${r('.')}`),
+    p(r('* * *')),
+    p(r('#')),
+    p(`<w:r><w:pict><v:rect o:hr="t"/></w:pict></w:r>`),
+    // a text box: once, from mc:Choice; the legacy fallback skipped
+    p(`<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><w:txbxContent>${p(r('In a text box.'))}</w:txbxContent></w:drawing></mc:Choice><mc:Fallback><w:pict><w:txbxContent>${p(r('In a text box.'))}</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r>`),
+    p(r('PROLOGUE')),
+    p(r('The end, with a &lt;b&gt;tag&lt;/b&gt; &amp; an entity.')),
+  ].join('');
+  const c = await readingCopy(wordFile(body), 'docx');
+  const t = texts(c);
+  assert.deepEqual(t, [
+    'h:My Story',
+    'p:Kept inserted and moved-to.',
+    'p:Seen and seen again end.',
+    'p:Author: Ada Nwosu.',
+    'p:Simple Result text',
+    'p:A note here.',
+    'p:Plain, italic, not italic and bold.',
+    '* * *',
+    'p:In a text box.',
+    'h:PROLOGUE',
+    'p:The end, with a <b>tag</b> & an entity.',
+  ]);
+  assert.equal(c.footnotes, 1, 'the footnote is counted, its text left out');
+  const all = t.join(' ');
+  for (const gone of ['deleted', 'moved-from', 'hidden', 'AUTHOR', 'MERGEFORMAT', 'footnote naming', 'Comment by', 'header', 'Page 1']) assert.ok(!all.includes(gone), gone);
+  const marks = c.paragraphs[6].runs;
+  assert.deepEqual(marks.map((x) => [x.t, !!x.i, !!x.b]), [['Plain, ', false, false], ['italic', true, false], [', not italic and ', false, false], ['bold', false, true], ['.', false, false]]);
+  assert.equal(c.words, countWords(t.filter((x) => x !== '* * *').map((x) => x.slice(2)).join(' ')));
+});
+
+test('Word: an unreadable file, and one with no text, are codes, never a parser’s message', async () => {
+  await assert.rejects(readingCopy(new Uint8Array([1, 2, 3]), 'docx'), (e) => e instanceof CopyError && e.code === 'docx_unreadable');
+  await assert.rejects(readingCopy(wordFile(p('<w:r><w:drawing/></w:r>')), 'docx'), (e) => e.code === 'no_text');
+  await assert.rejects(readingCopy(new Uint8Array(Buffer.from('%PDF-1.4 nonsense')), 'pdf'), (e) => e.code === 'pdf_unreadable');
+  await assert.rejects(readingCopy(new Uint8Array([1]), 'rtf'), (e) => e.code === 'unknown_kind');
+});
+
+// ── PDF edge cases ──────────────────────────────────────────────────────────────────────────
+const L = (y, text, x = 72, font = 'R', size = 12) => ({ x, y, text, font, size });
+const page = (n, body) => [L(760, 'THE SALT ROAD', 250, 'R', 9), ...body, L(30, String(n), 300, 'R', 9)];
+
+test('PDF: running headers and page numbers removed, hyphens rejoined, italics by font, paragraphs by indent', async () => {
+  const pdf = linesPdf([
+    page(1, [L(700, 'Chapter One', 260, 'B', 16), L(660, 'The dust came in the night, as it always did, so that by morn-', 90), L(646, 'ing the city had been sanded down to its outlines. He stood'), L(632, 'at the window.'),
+      L(590, 'He had not expected anyone, and when the knock came he took', 90), L(576, 'it for the wind.'), L(548, 'It was', 90), L(548, 'her', 130, 'I'), L(548, 'again.', 152)]),
+    page(2, [L(700, 'Then a new page, a new paragraph, that ran on and on and on', 90), L(686, 'for a while.')]),
+    page(3, [L(700, '* * *', 290), L(680, 'A last paragraph.', 90)]),
+  ]);
+  const c = await readingCopy(pdf, 'pdf');
+  assert.deepEqual(texts(c), [
+    'h:Chapter One',
+    'p:The dust came in the night, as it always did, so that by morning the city had been sanded down to its outlines. He stood at the window.',
+    'p:He had not expected anyone, and when the knock came he took it for the wind.',
+    'p:It was her again.',
+    'p:Then a new page, a new paragraph, that ran on and on and on for a while.',
+    '* * *',
+    'p:A last paragraph.',
+  ]);
+  assert.ok(!texts(c).join(' ').includes('SALT ROAD'), 'the running header');
+  assert.deepEqual(c.paragraphs[3].runs.filter((x) => x.i).map((x) => x.t.trim()), ['her']);
+  assert.equal(c.paragraphs[0].runs[0].b, true);
+});
+
+test('PDF: a scan (no text at all) is “no_text”', async () => {
+  await assert.rejects(readingCopy(linesPdf([[], [], []]), 'pdf'), (e) => e instanceof CopyError && e.code === 'no_text');
+});
+
+test('headings and scene breaks, as writers type them', () => {
+  for (const h of ['Chapter 3', 'CHAPTER TWELVE: The Return', 'Prologue', 'ONE', 'Twenty-One', 'XII', '7', 'Part Two']) assert.ok(looksLikeHeading(h), h);
+  for (const h of ['He said one thing.', 'Chapter and verse were quoted to him at length by the vicar on Sunday morning']) assert.ok(!looksLikeHeading(h), h);
+  for (const b of ['* * *', '***', '#', '~', '• • •', '◆']) assert.ok(looksLikeBreak(b), b);
+  for (const b of ['-', 'One.', '...', '—']) assert.ok(!looksLikeBreak(b), b);
+});
+
+// ── the names check ─────────────────────────────────────────────────────────────────────────
+const copyOf = (...ps) => { const paragraphs = ps.map((x) => (x === '***' ? { k: 'break' } : typeof x === 'string' ? { k: 'p', runs: [{ t: x }] } : x)); return { v: 1, words: countWords(paragraphs.map(paragraphText).join(' ')), paragraphs }; };
+
+test('the search: full name, pen name and their parts; any case; whole words; possessives; title page and pages', () => {
+  const v = nameVariants({ fullName: 'Ada Q. Nwosu', penName: 'A. J. Quill' });
+  assert.deepEqual([...v].sort(), ['A. J. Quill', 'A. Quill', 'Ada', 'Ada Nwosu', 'Ada Q. Nwosu', 'Nwosu', 'Quill'], 'initials alone are never searched');
+  assert.ok(v.every((x, i) => i === 0 || v[i - 1].length >= x.length), 'longest first');
+  const c = copyOf(
+    { k: 'h', runs: [{ t: 'The Salt Road' }] },
+    'a novel by A. J. QUILL',
+    { k: 'h', runs: [{ t: 'Chapter One' }] },
+    'Ada met adamant Adams, and canada; ada’s cousin, the Nwosus’ dog, Quill’s pen.',
+    'Nothing here at all.',
+  );
+  const hits = findNames(c, 'In the synopsis, NWOSU appears.', { fullName: 'Ada Q. Nwosu', penName: 'A. J. Quill' });
+  assert.deepEqual(hits.map((h) => [h.where, h.match, h.suffix]), [
+    ['synopsis', 'NWOSU', ''],
+    ['title', 'A. J. QUILL', ''],
+    ['page', 'Ada', ''], ['page', 'ada’s', '’s'], ['page', 'Nwosus’', 's’'], ['page', 'Quill’s', '’s'],
+  ]);
+  for (const h of hits) assert.match(h.key, HIT_KEY);
+  assert.equal(hits[2].page, 1);
+  assert.equal(hits[2].before, '');
+  assert.equal(hits[2].after, 'met adamant Adams, and canada; ada’s');
+  // a page counted at about 300 words
+  const long = copyOf({ k: 'h', runs: [{ t: 'Chapter One' }] }, `${'word '.repeat(610)}Nwosu said.`);
+  assert.equal(findNames(long, '', { fullName: 'Ada Nwosu' })[0].page, 3);
+  // no first chapter heading: nothing counts as the title page
+  assert.equal(findNames(copyOf('Ada Nwosu wrote it.'), '', { fullName: 'Ada Nwosu' })[0].where, 'page');
+});
+
+test('the judges’ copy: names taken out read “[name removed]”, passages “[passage removed]”, a kept name stays; no name taken out survives', () => {
+  const c = copyOf(
+    { k: 'h', runs: [{ t: 'The Salt Road' }] },
+    { k: 'p', runs: [{ t: 'a novel by ' }, { t: 'Ada Nwosu', i: true }] },
+    { k: 'h', runs: [{ t: 'Chapter One' }] },
+    'Ada, a character, waved. The letter was signed Nwosu’s way.',
+    'For my mother, who taught me everything.',
+    '***',
+    'The end.',
+  );
+  const hits = findNames(c, 'A synopsis by Ada Nwosu.', { fullName: 'Ada Nwosu' });
+  const decisions = {};
+  for (const h of hits) decisions[h.key] = h.match === 'Ada' && h.where === 'page' ? 'keep' : 'out';
+  assert.equal(allSettled(hits.map((h) => h.key), decisions), true);
+  assert.equal(allSettled(hits.map((h) => h.key), {}), false);
+  const j = judgesCopy(c, 'A synopsis by Ada Nwosu.', hits, decisions, { 4: true });
+  assert.equal(j.synopsis, `A synopsis by ${NAME_REMOVED}.`);
+  assert.deepEqual(j.paragraphs.map((x) => (x.k === 'break' ? '***' : paragraphText(x))), [
+    'The Salt Road', `a novel by ${NAME_REMOVED}`, 'Chapter One', `Ada, a character, waved. The letter was signed ${NAME_REMOVED}’s way.`, PASSAGE_REMOVED, '***', 'The end.',
+  ]);
+  assert.equal(j.paragraphs[1].runs[1].i, true, 'the removal keeps the run’s italic');
+  // nothing taken out is left anywhere in the file
+  const flat = JSON.stringify(j);
+  assert.ok(!flat.includes('Nwosu') && !flat.includes('my mother'));
+});
+
+test('the cuts at 5,000 and 15,000 words fall at the nearest paragraph end', () => {
+  const para = (n) => ({ k: 'p', runs: [{ t: 'w '.repeat(n).trim() }] });
+  // ends at 3,000 / 4,900 / 5,300 / 9,000 …: 4,900 is nearer 5,000 than 5,300
+  const ps = [para(3000), para(1900), para(400), para(3700), { k: 'break' }, para(5000), para(1200), para(900)];
+  const cuts = cutsFor(ps);
+  assert.equal(cuts[5000], 2);
+  assert.equal(cuts[15000], 7, 'ends at 14,000 and 15,200: 15,200 is nearer (by 200, not 1,000)');
+  // a tie goes to the later end; a short book is read whole
+  assert.equal(cutsFor([para(4900), para(200)])[5000], 2);
+  assert.deepEqual(cutsFor([para(100)]), { 5000: 1, 15000: 1 });
+});
+
+test('the states the founders see, the flags, the progress', () => {
+  assert.equal(copyStateOf(null, null), 'none');
+  assert.equal(copyStateOf({ state: 'failed', code: 'no_text' }), 'failed');
+  assert.equal(copyStateOf({ state: 'made' }, {}), 'to_check');
+  assert.equal(copyStateOf({ state: 'made' }, { cleared: { at: 1 } }), 'cleared');
+  assert.deepEqual([outOfRange(39_999), outOfRange(40_000), outOfRange(100_000), outOfRange(100_001), outOfRange(null)], [true, false, false, true, null]);
+  assert.deepEqual(settledCount({ a: true, b: true, c: true }, { a: 'out', b: 'keep', c: null }), { hits: 3, settled: 2 });
+});

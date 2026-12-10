@@ -12,6 +12,7 @@
 import { isId } from '../../../app/lib/ids.js';
 import { isFounder } from '../../../app/lib/founders.js';
 import { FTO_PATHS, FTO_ROOT } from '../../../app/lib/fiftyToOneEntry.js';
+import { COPY_PATHS, COPY_OBJECTS } from '../../../app/lib/fiftyToOneJudging.js';
 import {
   HOUSE_PATHS, WINNER_ANNOUNCED_MS, TEST_MODE_ENDS_MS, PLAN_AT_MS, DELETE_AT_MS, BUCKET_PERMISSIONS,
   judgePermissions, planForPage, winnerChangeable, REFUSALS,
@@ -45,6 +46,7 @@ export async function clearTestEntries(env, token) {
     [`${HOUSE_PATHS.testRoot}/claims`]: null,
     [FTO_PATHS.testMailRoot]: null,
     [`${HOUSE_PATHS.testRoot}/ineligible_mail`]: null,   // FTO-2.7
+    [COPY_PATHS.copiesRoot(true)]: null, [COPY_PATHS.checksRoot(true)]: null,   // FTO-3.1 (their objects are under test/)
   });
   return { entries, files: batch.length, more: false };
 }
@@ -61,11 +63,12 @@ export async function closeTestMode(env, token, now) {
 // goes, through `charge`, so an account with no claim (nearly every one) costs WITHDRAW_BASE alone:
 // the claim read. Today's largest deletion already uses 41 of its 45 subrequests, so every one counts.
 // A claim adds 1 (its removal); an entry adds ENTRY_COST: the entry and the winner read, the listing,
-// two deletes, three writes and two log lines. A founder's second (test) claim adds 1 to read it.
+// two deletes, three writes and two log lines; FTO-3.1 adds the reading copy's listing and its (up to
+// four) deletes. A founder's second (test) claim adds 1 to read it.
 // A staged upload is not looked for here: one exists only if a Function died mid-entry, and the
 // tick's sweep deletes any older than 24 hours.
 export const WITHDRAW_BASE = 1;
-export const ENTRY_COST = 10;
+export const ENTRY_COST = 15;
 
 /**
  * The site's account deletion withdraws the writer's entry and deletes it at once: its files, its
@@ -126,6 +129,8 @@ export async function withdrawEntry(env, token, { no, test, now = Date.now(), lo
     }
     if (!keep) {
       for (const o of await listObjects(token, `${test ? 'test' : 'entries'}/${no}/`)) { await deleteObjectOrThrow(token, o.name); out.files++; }
+      // FTO-3.1: its reading copy, the names check's hits and any judges' copy go too
+      for (const o of await listObjects(token, COPY_OBJECTS.prefix(no, test))) { await deleteObjectOrThrow(token, o.name); out.files++; }
     }
     out.winnerKept = keep;
     const owed = !test && rec.state === 'standing';
@@ -135,6 +140,7 @@ export async function withdrawEntry(env, token, { no, test, now = Date.now(), lo
       [test ? FTO_PATHS.testIdentity(no) : FTO_PATHS.identity(no)]: null,
       [test ? `${FTO_PATHS.testMailRoot}/${no}` : FTO_PATHS.mail(no)]: null,
       [`${FTO_ROOT}/${test ? 'test/' : ''}ineligible_mail/${no}`]: null,   // FTO-2.7
+      ...(keep ? {} : { [COPY_PATHS.copy(no, test)]: null, [COPY_PATHS.check(no, test)]: null }),   // FTO-3.1
     });
     await patchRoot(env, token, updates);
     out.entries++;

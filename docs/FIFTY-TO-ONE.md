@@ -449,6 +449,94 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
   - **The Functions need:** list, get, create, delete.
   - **The workflow needs:** list, get, delete.
 
+## Judging (FTO-3.x)
+
+The judging-room mock Ikenna approved on 10 Dec 2026 is the source of truth for the whole judging
+build: its layouts, its words and its behaviour. It is never committed, and its samples never ship.
+Its rulings (9 and 10 Dec): scores are whole numbers 1–10, due Sun 24 Jan (round one), Thu 18 Feb
+(round two), Thu 18 Mar (round three rankings); judges read on the site only, except a PDF bearing the
+judge's name for round three; every score stays sealed until its round closes, from founders too;
+round one has two judges an entry, and a third where the two scores are five or more apart; a tie at
+25th goes to a third reading, and the panel votes on any tie that leaves, and on ties at 10th and 5th;
+every entry is in the same reading view and type, cut at the nearest paragraph end.
+
+### Rulings for FTO-3.1 (Ikenna, 10 Dec 2026)
+
+| | ruling |
+|---|---|
+| 1 | **Reading copies** keep paragraphs, chapter headings, italics, bold and scene breaks, and drop fonts, images, headers, footers and page numbers, so every entry reads the same. |
+| 2 | Where the names keeper takes a name out, the judges' copy reads **"[name removed]"**. |
+| 3 | She can also take out a **whole paragraph** that would give the writer away (a dedication, acknowledgements); it reads **"[passage removed]"**. |
+| 4 | The admin list shows each entry's **word count from its reading copy**, beside the writer's own. |
+| 5 | A file with **no readable text**, such as a scanned PDF, is turned away at the form: "We can’t read any text in this file. Send it as a .docx, or as a PDF saved from your writing software rather than scanned." |
+
+### Reading copies (FTO-3.1)
+
+- **Made by the scheduled job, under Node, never in a Function** (a Function has 10 ms of CPU on the
+  free plan; item 0 of FTO-3.1's report has the numbers). `scripts/fifty-to-one/housekeeping.mjs`
+  runs `runReadingCopies` every 15 minutes, after the housekeeping: at most four copies a tick, for
+  every real and test entry with none (or whose manuscript changed), never for a void (withdrawn) or
+  ineligible one. Conversion: `scripts/fifty-to-one/reading-copy.mjs`.
+- **From Word:** the text as Word shows it. Field results are kept (a name in a field still reaches
+  the check), field codes dropped; tracked insertions kept, deletions and moves-from dropped; hidden
+  text dropped; comments, headers and footers are other parts and never read; text in text boxes
+  kept once; footnotes and endnotes are left out and **counted** (the list says "N footnotes left out
+  of it"). Headings: a heading or title style, an outline level, or a short line that reads as one.
+- **From PDF** (pdf.js 5.5.207, the legacy Node build, pinned exact, a dev dependency; its optional
+  canvas is held to the covers' 1.0.6 by an override, so no second native canvas is installed):
+  lines rebuilt by position, paragraphs by indent, a wider gap or a short last line; running headers
+  and footers (the same words, numbers aside, at the same height on at least 30% of pages, three at
+  least) and page numbers in the top and bottom bands removed; end-of-line hyphens before a
+  lower-case letter rejoined; italic and bold from the font's own name (or a slanted text matrix).
+- **The synopsis** comes with it as written. The copy's words are counted with `countWords`, as the
+  synopsis is.
+- **Where:** `copies/{no}/copy-{gen}.json` and `copies/{no}/hits-{gen}.json` in the entries bucket
+  (`test/copies/{T-nnn}/` for test entries), written **create-only** through the guard's manifest mode
+  (FTO-3.1 extended it: deletes, and creates of objects that don't exist yet; never an overwrite or a
+  re-label), and the record `fifty_to_one/copies/{no}` (`app/lib/fiftyToOneJudging.js` has the shapes).
+- **A copy that can't be made** is recorded by code (`no_text`, `docx_unreadable`, `pdf_unreadable`,
+  `download_failed`, `convert_failed`), and the admin list says so, for the team to decide.
+- **Removed** with the entry: a withdrawal and an account deletion delete the copy, its hits and any
+  judges' copy, and the copy and names-check records; "Clear test entries" takes `test/copies/` and the
+  test records; the 8 May run's plan includes every copy object, and its database half deletes the
+  copy and names-check records but the winner's.
+- **The job's logs are public:** it prints counts and its own codes only (`[fifty-to-one-copies] APPLY
+  made=… failed=… judges=… withdrawn=… waiting=… codes=…`). The console is silenced while a parser runs,
+  and a failure is a code, never a parser's message. `tests/fifty-to-one/copies.emulator.test.mjs`
+  runs the job and fails on any other line.
+
+### The names check (FTO-3.1; part 5 of the mock)
+
+- **The search** (`scripts/fifty-to-one/names-check.mjs`), in each copy and its synopsis: the writer's
+  full name, pen name, a first-and-last form of a longer name ("Ada Nwosu" for "Ada Q. Nwosu"), and
+  each part of two letters or more (an initial alone is never searched); ignoring case; whole words;
+  possessives included (Nwosu's, Nwosu’s, Jones', Nwosus'). A character who shares the name is a hit
+  too. Each hit shows six words either side and where it is: the **title page** (before the first
+  chapter heading) or **PAGE n**, counted at 300 words a page, or the **synopsis**.
+- **For the names keeper only** (`POST /api/fifty-to-one/names-check`; founders 403): "Take it out",
+  "Not the writer’s name", "Undo"; "Read the whole copy" with "Take this paragraph out" (ruling 3);
+  "Clear for the judges" once every hit is settled, with the progress line ("41 of 47 cleared");
+  "Reopen" at any time. Every view of names, and every read of a copy, is logged.
+- **Decisions** live in `fifty_to_one/names_check/{no}` (`decisions`, `passages`, `version`,
+  `cleared`); the hits themselves, with their surrounding words, live only in the bucket (entry text
+  never enters the database or its backups). Decisions are refused on a cleared copy.
+- **The judges' copy:** on clearing, the job writes `copies/{no}/judges-v{version}.json`: every name
+  taken out reads "[name removed]", every passage "[passage removed]", and the cuts at the first 5,000
+  and 15,000 words, each at the nearest paragraph end (a tie goes to the later end). **The judging
+  build reads only this file**, and only while the copy is cleared. Reopening deletes it at once; a
+  reopen that lands while the job writes makes the job delete what it just wrote.
+- **Founders** see each copy's state on the list (not made yet, couldn't be made, to check, cleared)
+  and its word count; never a name.
+
+### Real word counts (ruling 4) and the door check (ruling 5)
+
+- The list, for founders and the keeper: "72,000 words, the writer’s count · 71,834 in the reading
+  copy", each flagged when outside 40,000–100,000.
+- The door check runs in the entry Function and the form alike (`checkManuscript`), decided from the
+  file's structure: a PDF whose structure and object streams name no `/Type /Font`; a Word document
+  part with fewer than 100 letters in its `<w:t>` text, read a chunk at a time from its start and
+  never past 256 KB (a part still going there passes).
+
 ## For the judging build (contract)
 
 - **`fifty_to_one/entries/{entryNo}/result`** = `{ stage: 'longlist'|'shortlist'|'final'|'winner', published: boolean }`.
@@ -463,7 +551,8 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
 
 Everything below is on the live site, before 00:00 on Tuesday 5 January. There are no commands to
 run. Have three files ready: one saved from **Word** (`.docx`), one exported from **Pages** (File →
-Export To → Word), and one downloaded from **Google Docs** (File → Download → Microsoft Word).
+Export To → Word), and one downloaded from **Google Docs** (File → Download → Microsoft Word); and,
+for step 7, a **scanned** PDF (a printed page photographed or scanned and saved as PDF).
 
 **On your Mac**
 1. Sign in at calvaryscribblings.co.uk and open **calvaryscribblings.co.uk/admin/fifty-to-one**.
@@ -482,34 +571,49 @@ Export To → Word), and one downloaded from **Google Docs** (File → Download 
    **Pages** export (from Files or iCloud Drive). You get **T-003** and the email. (Press **Let
    me enter again** on the admin page first if the form says you've already entered.)
 
+**A scan, turned away**
+7. On the form, choose a **scanned** PDF instead (a printed page you photographed or scanned and
+   saved as PDF). The form says at once: "We can’t read any text in this file. Send it as a .docx, or
+   as a PDF saved from your writing software rather than scanned." Nothing is sent.
+
 **Back on the Mac: the admin page**
-7. Reload **/admin/fifty-to-one**. Under **Test entries** you see T-001, T-002 and T-003, each
-   marked **Test entry**, with title, word count, time and country, and **no names**.
-8. **Download** one: press **Download manuscript** on T-002. The file saves as
+8. Reload **/admin/fifty-to-one**. Under **Test entries** you see T-001, T-002 and T-003, each
+   marked **Test entry**, with title, time and country, and **no names**. Each shows **two word
+   counts**: "… words, the writer’s count" (what you typed) and, within 15 minutes of the entry, "…
+   in the reading copy" (counted from the file itself), each in red if outside 40,000–100,000. It
+   also says "Reading copy to check for names" once the copy is made.
+9. **Download** one: press **Download manuscript** on T-002. The file saves as
    `T-002-manuscript.docx` and opens in Word.
-9. **Grant the names keeper**: in **The names keeper**, type her Calvary account's email and
+10. **Grant the names keeper**: in **The names keeper**, type her Calvary account's email and
    press **Grant access**. It says "Access granted on …, to the account ending …".
-10. **Her view**: she signs in on her own device and opens **/admin/fifty-to-one**. She sees
+11. **Her view**: she signs in on her own device and opens **/admin/fifty-to-one**. She sees
     T-001 to T-003 **with** your full name, pen name and email, the eligibility controls and the
     download buttons, but no switch. (On real entries, from 5 January, only she can download:
     the founders' list shows no download button on them.)
-11. **Mark one ineligible**: she (or you) sets T-003 to **Ineligible**, chooses a reason (for
+12. **The names check (her page)**: above the list she sees **Clear the reading copies** and "0 of 3
+    cleared". Each test entry shows every place your name appears: on the title page, "PAGE n, IN THE
+    TEXT", or in the synopsis, with a few words either side. On each she presses **Take it out** or
+    **Not the writer’s name** (**Undo** changes her mind). **Read the whole copy** shows the copy, and
+    **Take this paragraph out** removes a dedication or acknowledgements. Once every place is settled,
+    **Clear for the judges** works; the line then says "1 of 3 cleared". **Reopen** undoes it. Your
+    own view shows only "Reading copy cleared for the judges", never a name.
+13. **Mark one ineligible**: she (or you) sets T-003 to **Ineligible**, chooses a reason (for
     "Other", type a note), and presses **Save**. The row then says "Ineligible —" and the reason.
     "Entries standing" stays at 0: test entries never count.
-12. **Email the writer**: on T-003, press **Email the writer**. The box shows the reason exactly as
+14. **Email the writer**: on T-003, press **Email the writer**. The box shows the reason exactly as
     the writer will read it. (For "Other", type the number of the rule it breaks first, such as
     4.1: your note goes to the writer word for word, then that rule.) Press **Send the email**.
     Within a minute an email arrives on the phone whose subject is **[Test] About your Fifty to One
     entry: T-003**; the rule number in it opens that clause of the rules. The row now says
     "Ineligibility email sent …", and pressing again isn't offered.
-13. **Withdraw one**: on T-002, press **Withdraw**. Type a *different* address first, press
+15. **Withdraw one**: on T-002, press **Withdraw**. Type a *different* address first, press
     **Next**, then **Withdraw T-002**. It says "That isn’t the address this entry came from." and
     nothing changes. Now type the address you entered with (capitals don't matter), **Next**, and
     **Withdraw T-002**. The row turns grey: "Withdrawn: its files and the writer’s details are deleted…".
-14. Press **Show the access log**. It lists the grant, her view, the eligibility change, the
+16. Press **Show the access log**. It lists the grant, her view, her names check (each view, each decision, the clearing), the eligibility change, the
     email, your download, the address that didn't match and the withdrawal, with times, and no
     email address.
-15. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+17. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
     says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
     by itself at 00:00 on 5 January.)
 

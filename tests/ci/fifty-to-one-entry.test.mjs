@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
 import {
   MANUSCRIPT_REASONS, CONSENTS, DOCX_TYPE, ENTRIES_BUCKET, FTO_PATHS, LIMITS, OBJECTS, PDF_TYPE, RULES_VERSION,
-  checkManuscript, countWords, validateEntryFields,
+  checkManuscript, countWords, validateEntryFields, wordTextLetters, TEXT_HEAD,
 } from '../../app/lib/fiftyToOneEntry.js';
 import { isId } from '../../app/lib/ids.js';
 
@@ -45,10 +45,11 @@ function zip(files, { encryptFirst = false, sizes = {} } = {}) {
 
 const MAIN = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
 const types = (main = MAIN) => `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="${main}"/></Types>`;
-const DOC_XML = '<w:document><w:body><w:p><w:r><w:t>Chapter One</w:t></w:r></w:p></w:body></w:document>';
+const DOC_XML = '<w:document><w:body><w:p><w:r><w:t>Chapter One. The road was long, and the dust came in the night, as it always did, so that by morning the city had been sanded down to its outlines.</w:t></w:r></w:p></w:body></w:document>';   // FTO-3.1: enough text for the door check
 const docx = (extra = [], main = MAIN) => zip([['[Content_Types].xml', types(main)], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', DOC_XML], ...extra]);
 
-const pdf = (body) => new Uint8Array(Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${body}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1'));
+const FONT_OBJ = '9 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>\nendobj\n';   // FTO-3.1: the door check needs a font
+const pdf = (body) => new Uint8Array(Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${FONT_OBJ}${body}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1'));
 // An object stream as an exporter writes one: a header of "number offset" pairs, then the objects.
 const flateStream = (...objects) => {
   let body = ''; const pairs = [];
@@ -57,7 +58,7 @@ const flateStream = (...objects) => {
   const data = deflateSync(Buffer.from(header + body, 'latin1'));
   return Buffer.concat([Buffer.from(`3 0 obj\n<< /Type /ObjStm /N ${objects.length} /First ${header.length} /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream\nendobj\n', 'latin1')]);
 };
-const pdfWith = (buf) => new Uint8Array(Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), buf, Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')]));
+const pdfWith = (buf) => new Uint8Array(Buffer.concat([Buffer.from(`%PDF-1.7\n${FONT_OBJ}`, 'latin1'), buf, Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')]));
 
 // ── the manuscript ─────────────────────────────────────────────────────────────────────────
 test('a .docx is accepted by its content, and stored as a .docx', async () => {
@@ -204,8 +205,27 @@ test('size: empty and over 10 MB are refused; exactly 10 MB is allowed', async (
   assert.equal((await checkManuscript(new Uint8Array(0))).reason, 'empty');
   const over = new Uint8Array(LIMITS.manuscriptBytes + 1); over.set(Buffer.from('%PDF-'));
   assert.equal((await checkManuscript(over)).reason, 'too_large');
-  const exact = new Uint8Array(LIMITS.manuscriptBytes); exact.set(Buffer.from('%PDF-1.7\n'));
+  const exact = new Uint8Array(LIMITS.manuscriptBytes); exact.set(Buffer.from(`%PDF-1.7\n${FONT_OBJ}`));   // FTO-3.1: with a font
   assert.equal((await checkManuscript(exact)).ok, true);
+});
+
+test('FTO-3.1, ruling 5: the door check — a file with no readable text is turned away, decided from its structure', async () => {
+  // a scanned PDF: pages of pictures, no font anywhere
+  const scan = new Uint8Array(Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n3 0 obj\n<< /Type /XObject /Subtype /Image /Width 10 /Height 10 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1'));
+  assert.equal((await checkManuscript(scan)).reason, 'no_text');
+  // a font inside a compressed object stream counts (every modern exporter packs them there)
+  const packed = new Uint8Array(Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), flateStream('<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Garamond >>'), Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')]));
+  assert.equal((await checkManuscript(packed)).ok, true);
+  assert.equal((await checkManuscript(new Uint8Array(Buffer.concat([Buffer.from('%PDF-1.7\n', 'latin1'), flateStream('<< /Type /XObject /Subtype /Image >>'), Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1')])))).reason, 'no_text');
+  // a Word file of pictures: next to no text in the document part
+  const pictures = zip([['[Content_Types].xml', types()], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', '<w:document><w:body><w:p><w:r><w:drawing/></w:r></w:p><w:p><w:r><w:t>1</w:t></w:r></w:p></w:body></w:document>']]);
+  assert.equal((await checkManuscript(pictures)).reason, 'no_text');
+  assert.equal(wordTextLetters('<w:t xml:space="preserve">Ab 12 !</w:t><w:t>c</w:t>'), 5);
+  // ordinary text passes; a document part still going past TEXT_HEAD with little text is let through
+  assert.equal((await checkManuscript(docx())).ok, true);
+  const long = zip([['[Content_Types].xml', types()], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', `<w:document><w:body>${'<w:p><w:r><w:drawing/></w:r></w:p>'.repeat(Math.ceil(TEXT_HEAD / 30))}</w:body></w:document>`]]);
+  assert.equal((await checkManuscript(long)).ok, true);
+  assert.equal(MANUSCRIPT_REASONS.no_text, 'no_text');
 });
 
 // ── the fields ─────────────────────────────────────────────────────────────────────────────

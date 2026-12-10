@@ -297,6 +297,65 @@ async function remoteLink(b, entries) {
   return null;
 }
 
+// ── FTO-3.1, ruling 5: THE DOOR CHECK. A file with no readable text is turned away at the form, decided
+// CHEAPLY from the file's structure, never by extracting its text (the entry Function has 10 ms of CPU):
+//   · Word: the main document part is inflated a chunk at a time only until TEXT_ENOUGH letters have
+//     been seen inside its <w:t> elements, and never past TEXT_HEAD bytes. A novel shows that many in its first
+//     few kilobytes. A part that ENDS with fewer is "no text" (pictures pasted into Word). A part
+//     still going at TEXT_HEAD bytes is given the benefit of the doubt.
+//   · PDF: a page of text needs a font. A PDF whose structure and object streams (already read for
+//     the checks above) name no /Type /Font is "no text": a scan with no text layer.
+export const TEXT_ENOUGH = 100;
+export const TEXT_HEAD = 256 * 1024;
+
+/**
+ * Letters inside <w:t> elements of a Word document part, read from the START of the part only: it
+ * is inflated a chunk at a time and reading stops as soon as `enough` letters are seen, or at `max`
+ * bytes. → { letters, complete } (complete: the part ended before either).
+ */
+async function letterHead(data, method, enough, max) {
+  if (method === 0) {
+    const out = data.subarray(0, max);
+    return { letters: wordTextLetters(new TextDecoder().decode(out), enough), complete: data.length <= max };
+  }
+  let text = '', total = 0, letters = 0;
+  try {
+    const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return { letters, complete: true };
+      total += value.length;
+      text += dec.decode(value, { stream: true });
+      // count what has fully arrived; keep any element still open for the next chunk
+      const cut = text.lastIndexOf('</w:t>');
+      if (cut >= 0) { letters += wordTextLetters(text.slice(0, cut + 6), enough - letters); text = text.slice(cut + 6); }
+      if (letters >= enough || total >= max) { await reader.cancel(); return { letters, complete: false }; }
+    }
+  } catch {
+    return { letters, complete: true };
+  }
+}
+
+/** Letters inside <w:t> elements, counting no further than `enough`. */
+export function wordTextLetters(xml, enough = TEXT_ENOUGH) {
+  let n = 0;
+  for (const m of xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)) {
+    n += (m[1].match(/[\p{L}\p{N}]/gu) || []).length;
+    if (n >= enough) break;
+  }
+  return n;
+}
+
+async function docxHasText(b, entry) {
+  if (!entry) return false;
+  if (entry.method !== 0 && entry.method !== 8) return true;   // a method we don't read: not ours to refuse
+  const h = entry.local;
+  const start = h + 30 + u16(b, h + 26) + u16(b, h + 28);
+  const { letters, complete } = await letterHead(b.subarray(start, start + entry.csize), entry.method, TEXT_ENOUGH, TEXT_HEAD);
+  return letters >= TEXT_ENOUGH || !complete;
+}
+
 async function checkDocx(b) {
   const dir = zipDirectory(b);
   if (dir.error) return { ok: false, reason: dir.error };
@@ -327,6 +386,7 @@ async function checkDocx(b) {
   }
   const link = await remoteLink(b, dir.entries);
   if (link) return { ok: false, reason: link };
+  if (!(await docxHasText(b, dir.entries.find((e) => e.name === main)))) return { ok: false, reason: 'no_text' };
   return { ok: true, kind: 'docx', ext: 'docx', contentType: DOCX_TYPE };
 }
 
@@ -432,6 +492,7 @@ async function checkPdf(b) {
   if (/\/Encrypt\s*(\d+\s+\d+\s+R|<<)/.test(raw)) return { ok: false, reason: 'encrypted' };
   let budget = LIMITS.pdfInflated;
   let skeleton = '';
+  let fonts = false;                                       // FTO-3.1: a font anywhere means text can be read
   let from = 0;
   const streamRe = /stream\r?\n/g;
   for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
@@ -462,11 +523,13 @@ async function checkPdf(b) {
         text = ascii(body, 0, body.length);
       }
       if (activeInObjectStream(text, dict)) return { ok: false, reason: 'pdf_active_content' };
+      if (!fonts && /\/Type\s*\/Font\b/.test(text)) fonts = true;
     }
     streamRe.lastIndex = end + 9;
   }
   skeleton += raw.slice(from);
   if (activeInStructure(skeleton)) return { ok: false, reason: 'pdf_active_content' };
+  if (!fonts && !/\/Type\s*\/Font\b/.test(skeleton)) return { ok: false, reason: 'no_text' };
   return { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE };
 }
 
@@ -527,6 +590,7 @@ export const MANUSCRIPT_REASONS = Object.freeze({
   embedded_object: 'embedded_object',
   remote_link: 'remote_link',
   pdf_active_content: 'pdf_active_content',
+  no_text: 'no_text',   // FTO-3.1, ruling 5: a scanned PDF, or a Word file with next to no text
 });
 
 // ── FTO-2.4b: eligibility, and who sees names ──────────────────────────────────────────────

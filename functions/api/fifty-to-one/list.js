@@ -18,8 +18,9 @@ import { json, readPath, serviceToken, tallyOf, controlOf } from './_fto.js';
 import { whoIsAsking, logAccess } from './_team.js';
 import { WINNER_ANNOUNCED_MS } from '../../../app/lib/fiftyToOneHousekeeping.js';
 import { INELIGIBLE_MAIL_ROOT, TEST_INELIGIBLE_MAIL_ROOT, mailForRow } from './_ineligibleMail.js';
+import { COPY_PATHS, copyStateOf, outOfRange } from '../../../app/lib/fiftyToOneJudging.js';
 
-const rowsOf = (entries, mail, identities, test, ineligibleMail = {}) => Object.entries(entries || {})
+const rowsOf = (entries, mail, identities, test, ineligibleMail = {}, copies = {}, checks = {}) => Object.entries(entries || {})
   .filter(([no]) => (test ? isId('testEntryNo', no) : isId('entryNo', no)))
   .map(([no, e]) => {
     const rec = e && typeof e === 'object' ? e : {};
@@ -36,6 +37,15 @@ const rowsOf = (entries, mail, identities, test, ineligibleMail = {}) => Object.
       state: rec.state === 'void' ? 'void' : rec.eligibility?.status === 'ineligible' ? 'ineligible' : 'standing',
       withdrawn: rec.state === 'void' && rec.why === 'withdrawn',   // FTO-2.6
       ineligibleMail: mailForRow(rec, ineligibleMail?.[no]),        // FTO-2.7: for the current decision only
+      // FTO-3.1 (rulings 1, 4): the reading copy's state and its word count beside the writer's own,
+      // each flagged when outside 40,000–100,000. Never a name: for founders and the keeper alike.
+      copy: {
+        state: copyStateOf(copies?.[no], checks?.[no]),
+        code: copies?.[no]?.state === 'failed' ? copies[no].code || null : null,
+        words: Number.isInteger(copies?.[no]?.words) ? copies[no].words : null,
+        footnotes: Number(copies?.[no]?.footnotes) || 0,
+      },
+      wordFlags: { declared: outOfRange(rec.wordCount), copy: outOfRange(copies?.[no]?.words) },
       test,
     };
     if (identities && rec.state !== 'void') {
@@ -63,9 +73,11 @@ export async function handleList({ request, env }, { now = Date.now() } = {}) {
       readPath(env, token, 'fifty_to_one/test/entries'), readPath(env, token, FTO_PATHS.testMailRoot),
       readPath(env, token, FTO_PATHS.tally), readPath(env, token, FTO_PATHS.control),
       readPath(env, token, INELIGIBLE_MAIL_ROOT), readPath(env, token, TEST_INELIGIBLE_MAIL_ROOT),
+      readPath(env, token, COPY_PATHS.copiesRoot(false)), readPath(env, token, COPY_PATHS.copiesRoot(true)),
+      readPath(env, token, COPY_PATHS.checksRoot(false)), readPath(env, token, COPY_PATHS.checksRoot(true)),
     ];
     if (keeper) reads.push(readPath(env, token, 'fifty_to_one_identities'), readPath(env, token, 'fifty_to_one/test/identities'));
-    const [entries, mail, testEntries, testMail, tally, control, inMail, testInMail, ids, testIds] = await Promise.all(reads);
+    const [entries, mail, testEntries, testMail, tally, control, inMail, testInMail, copies, testCopies, checks, testChecks, ids, testIds] = await Promise.all(reads);
     if (keeper) await logAccess(env, token, { by: who.uid, action: 'view_names', at: now });
     return json({
       role: who.role,
@@ -73,8 +85,8 @@ export async function handleList({ request, env }, { now = Date.now() } = {}) {
       standing: tallyOf(tally.value).standing,
       latched: controlOf(control.value).latched,
       withdrawOpen: now < WINNER_ANNOUNCED_MS,
-      entries: rowsOf(entries.value, mail.value, keeper ? ids.value || {} : null, false, inMail.value || {}),
-      tests: rowsOf(testEntries.value, testMail.value, keeper ? testIds.value || {} : null, true, testInMail.value || {}),
+      entries: rowsOf(entries.value, mail.value, keeper ? ids.value || {} : null, false, inMail.value || {}, copies.value || {}, checks.value || {}),
+      tests: rowsOf(testEntries.value, testMail.value, keeper ? testIds.value || {} : null, true, testInMail.value || {}, testCopies.value || {}, testChecks.value || {}),
     });
   } catch (e) {
     console.error('[fifty-to-one/list] read failed:', String(e?.message || e).slice(0, 40));

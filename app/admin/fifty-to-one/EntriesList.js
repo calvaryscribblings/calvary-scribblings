@@ -12,6 +12,7 @@ import { INELIGIBLE_REASONS, NOTE_MAX } from '../../lib/fiftyToOneEntry';
 import { countryName } from '../../lib/bookstore/countries';
 import { londonReceived } from '../../lib/fiftyToOneCopy';
 import { reasonFor, reasonText } from '../../lib/fiftyToOneIneligible';
+import { COPY_STATE_WORDS, COPY_FAIL_WORDS } from '../../lib/fiftyToOneJudging';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -28,6 +29,7 @@ const S = {
   status: { eligible: '#7fd3a0', ineligible: '#f2a7a7', pending: 'rgba(240,236,228,0.6)' },
   err: { color: '#f2a7a7', margin: '6px 0 0', fontSize: '0.95rem' },
   void: { opacity: 0.5 },
+  flag: { color: '#f2a7a7', fontWeight: 700 },
   dialog: { marginTop: 10, padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(242,167,167,0.35)', background: 'rgba(242,167,167,0.05)' },
 };
 
@@ -197,7 +199,16 @@ export default function EntriesList({ user, role, rows, onChanged, emptyLine, wi
                 </div>
               )}
               <p style={S.facts}>
-                {r.wordCount?.toLocaleString('en-GB')} words · {r.country ? countryName(r.country) : '—'} · received {r.receivedAt ? londonReceived(r.receivedAt, { year: true }) : '—'}
+                {r.country ? countryName(r.country) : '—'} · received {r.receivedAt ? londonReceived(r.receivedAt, { year: true }) : '—'}
+                <br /><span data-word-counts>
+                  <span style={r.wordFlags?.declared ? S.flag : null} data-flag-declared={r.wordFlags?.declared ? 'out' : 'in'}>{r.wordCount?.toLocaleString('en-GB')} words, the writer’s count</span>
+                  {' · '}
+                  {Number.isInteger(r.copy?.words)
+                    ? <span style={r.wordFlags?.copy ? S.flag : null} data-flag-copy={r.wordFlags?.copy ? 'out' : 'in'}>{r.copy.words.toLocaleString('en-GB')} in the reading copy</span>
+                    : <span>no reading copy count yet</span>}
+                  {(r.wordFlags?.declared || r.wordFlags?.copy) ? <span style={S.flag}> · outside 40,000–100,000</span> : null}
+                </span>
+                {r.copy && <><br /><span data-copy-state={r.copy.state}>{COPY_STATE_WORDS[r.copy.state]}{r.copy.state === 'failed' && r.copy.code ? `: ${COPY_FAIL_WORDS[r.copy.code] || r.copy.code} (${r.copy.code})` : ''}{r.copy.footnotes ? ` · ${r.copy.footnotes} footnote${r.copy.footnotes === 1 ? '' : 's'} left out of it` : ''}</span></>}
                 <br />Confirmation email: {MAIL[r.mail] || r.mail} · <span style={{ color: S.status[r.eligibility.status] }}>{STATUS[r.eligibility.status]}</span>
                 {r.eligibility.status === 'ineligible' && r.eligibility.reason ? <> — {REASON[r.eligibility.reason]}{r.eligibility.note ? `: ${r.eligibility.note}` : ''}</> : null}
               </p>

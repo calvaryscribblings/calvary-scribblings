@@ -103,6 +103,8 @@ export const MANUSCRIPT_MESSAGES = Object.freeze({
   embedded_object: 'This Word file contains an embedded object we can’t accept. Save it as a PDF and send that instead.',
   remote_link: 'This Word file links to a template on another computer or website. Save it as a PDF and send that instead.',
   pdf_active_content: 'This PDF contains scripts, attached files or a form, which we can’t accept. Export a plain PDF from your writing app and choose that.',
+  // FTO-3.1, ruling 5 (Ikenna's words, 10 Dec 2026)
+  no_text: 'We can’t read any text in this file. Send it as a .docx, or as a PDF saved from your writing software rather than scanned.',
 });
 
 // The form's own fields: by field, then by the code validateEntryFields gives.

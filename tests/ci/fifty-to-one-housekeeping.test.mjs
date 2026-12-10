@@ -136,10 +136,14 @@ test('FTO-2.6: the database half deletes every entrant’s identity, claim and m
     'fifty_to_one/claims/uidP': null,
     'fifty_to_one/mail/F2O-001': null,
   });
-  assert.deepEqual(counts, { entries: 2, identities: 1, claims: 2, mail: 1 });
+  assert.deepEqual(counts, { entries: 2, identities: 1, claims: 2, mail: 1, copies: 0 });
   assert.equal(touchesWinner(updates, W, 'uidW'), false);
   assert.equal(touchesWinner({ 'fifty_to_one_identities/F2O-002': null }, W), true);
   assert.equal(touchesWinner({ 'fifty_to_one/claims/uidW': null }, W, 'uidW'), true);
+  // FTO-3.1: the reading copies' records and the names check's decisions go too, but the winner's
+  const withCopies = planDatabase({ entries: {}, identities: {}, claims: {}, mail: {}, copies: { 'F2O-001': { state: 'made' }, [W]: { state: 'made' } }, checks: { 'F2O-001': { version: 2 }, [W]: { version: 1 } }, winnerNo: W });
+  assert.deepEqual(withCopies.updates, { 'fifty_to_one/copies/F2O-001': null, 'fifty_to_one/names_check/F2O-001': null });
+  assert.equal(withCopies.counts.copies, 1);
   // run again on what it left: nothing more to do
   const again = planDatabase({ entries: { 'F2O-001': { outcome: 'entered' }, 'F2O-003': { outcome: 'void' } }, identities: {}, claims: {}, mail: {}, winnerNo: W });
   assert.deepEqual(again.updates, {});

@@ -458,7 +458,10 @@ export async function openGuard(name, opts = {}) {
     const inManifestBucket = ops.filter((o) => MANIFEST_ONLY_BUCKETS.includes(o.bucket));
     if (manifestOnly) {
       if (inManifestBucket.length !== ops.length) throw new GuardRefusal('manifest mode is for the Fifty to One manuscripts bucket only.');
-      if (uploads.length || metadata.length) throw new GuardRefusal('manifest mode deletes only.');
+      // FTO-3.1: manifest mode deletes, and CREATES objects that don't exist yet (the reading copies the
+      // scheduled job makes from an entry). Never an overwrite, never a re-label: a create replaces no
+      // bytes, so a manifest of names, sizes and MD5s is the whole record of it.
+      if (metadata.length || uploads.some((u) => u.createOnly !== true)) throw new GuardRefusal('manifest mode deletes, and creates new objects only ({ createOnly: true }).');
     } else if (inManifestBucket.length) {
       throw new GuardRefusal('a write to the Fifty to One manuscripts bucket goes through manifest mode ({ manifestOnly: true }).');
     }
@@ -473,6 +476,9 @@ export async function openGuard(name, opts = {}) {
       download: (o, m) => restDownload(o.bucket, o.name, m.generation),
       manifestOnly,
     });
+    if (manifestOnly && ops.some((o, i) => o.op === 'upload' && metas[i])) {
+      throw new GuardRefusal('a create-only upload names an object that already exists. Nothing was written.');
+    }
     const H = await auth();
     await pool(ops, async (o, i) => {
       const gen = metas[i] ? metas[i].generation : '0';

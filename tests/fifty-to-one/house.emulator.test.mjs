@@ -26,7 +26,7 @@ import {
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { openGuard, BACKUP_BUCKET, GuardRefusal } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
-import { ENV, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, listObjects, iam } from './harness.mjs';
+import { ENV, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, listObjects, iam, readObject } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
@@ -252,16 +252,17 @@ test('at 09:00 on 8 May exactly the plan is deleted, once, through the guard’s
   await house(PLAN_AT_MS);
   const late = await upload('entries/F2O-004/synopsis.txt', 'arrived after the plan');
   assert.ok(late.generation);
+  const prior = new Set(await backups());   // FTO-3.1: other suites' backups share the bucket
   const o = await house(DELETE_AT_MS);
   assert.deepEqual([o.deletion, o.deleted, o.gone], ['done', 4, 0]);
   assert.deepEqual(await listObjects(''), ['entries/F2O-002/manuscript.docx', 'entries/F2O-002/synopsis.txt', 'entries/F2O-004/synopsis.txt'],
     'the winner’s two stay, and an object outside the plan is left alone');
   assert.equal((await get(HOUSE_PATHS.deletion)).state, 'done');
   // the guard's backup: a manifest only — no object copies
-  const names = await backups();
+  const names = (await backups()).filter((n) => !prior.has(n));
   assert.ok(names.length >= 1);
   assert.ok(!names.some((n) => n.includes('/objects/')), 'no copy of any manuscript in the backup bucket');
-  const manifests = (await Promise.all(names.filter((n) => /batch-\d+\.json$/.test(n)).map(readBackup))).filter((m) => m.kind === 'storage-manifest');
+  const manifests = (await Promise.all(names.filter((n) => /batch-\d+\.json$/.test(n)).map(readBackup))).filter((m) => m.kind === 'storage-manifest' && m.label === 'the 8 May deletion');
   assert.equal(manifests.length, 1);
   assert.equal(manifests[0].objects.length, 4);
   assert.deepEqual(Object.keys(manifests[0].objects[0]).sort(), ['bucket', 'existed', 'generation', 'md5', 'name', 'op', 'size']);
@@ -344,7 +345,7 @@ test('FTO-2.6: the run deletes every entrant’s identity, claim and mail ledger
 
   await house(PLAN_AT_MS);
   const plan = await get(HOUSE_PATHS.plan);
-  assert.deepEqual(Object.keys(plan.records).sort(), ['claims', 'entries', 'identities', 'mail']);
+  assert.deepEqual(Object.keys(plan.records).sort(), ['claims', 'copies', 'entries', 'identities', 'mail']);
   assert.equal(plan.records.entries, 2);
   assert.equal(plan.records.identities, 2);
   assert.equal(plan.records.claims, 2);
@@ -442,7 +443,7 @@ test('the sweep deletes a staged upload OLDER than 24 hours, through manifest mo
 });
 
 // ── the guard's manifest mode ───────────────────────────────────────────────────────────────
-test('the guard: the manuscripts bucket only in manifest mode, manifest mode only there, deletes only', async () => {
+test('the guard: the manuscripts bucket only in manifest mode, manifest mode only there, deletes and (FTO-3.1) create-only uploads', async () => {
   await upload('entries/F2O-009/synopsis.txt', 'x');
   const g = await openGuard('fto-guard-test', { apply: true, env: { ...process.env, GUARD_DB_NAMESPACE: NS }, log: () => {} });
   await assert.rejects(g.storage({ deletes: [{ bucket: ENTRIES_BUCKET, name: 'entries/F2O-009/synopsis.txt' }] }), GuardRefusal);
@@ -450,6 +451,13 @@ test('the guard: the manuscripts bucket only in manifest mode, manifest mode onl
   await assert.rejects(g.storage({ uploads: [{ bucket: ENTRIES_BUCKET, name: 'entries/F2O-009/x', body: 'x' }] }, { manifestOnly: true }), GuardRefusal);
   await assert.rejects(g.storage({ deletes: [{ bucket: ENTRIES_BUCKET, name: 'entries/F2O-009/synopsis.txt', generation: '1' }] }, { manifestOnly: true }), GuardRefusal, 'a generation other than the one planned');
   assert.deepEqual(await listObjects('entries/F2O-009/'), ['entries/F2O-009/synopsis.txt']);
+  // FTO-3.1: manifest mode also CREATES an object that doesn't exist yet (the reading copies), and never
+  // overwrites one, nor re-labels one
+  await assert.rejects(g.storage({ uploads: [{ bucket: ENTRIES_BUCKET, name: 'entries/F2O-009/synopsis.txt', body: 'y', createOnly: true }] }, { manifestOnly: true }), GuardRefusal, 'an overwrite');
+  await assert.rejects(g.storage({ metadata: [{ bucket: ENTRIES_BUCKET, name: 'entries/F2O-009/synopsis.txt', metadata: { a: 'b' } }] }, { manifestOnly: true }), GuardRefusal);
+  assert.equal((await g.storage({ uploads: [{ bucket: ENTRIES_BUCKET, name: 'copies/F2O-009/copy-1.json', body: '{}', contentType: 'application/json', createOnly: true }] }, { manifestOnly: true })).applied, true);
+  assert.deepEqual(await listObjects('copies/F2O-009/'), ['copies/F2O-009/copy-1.json']);
+  assert.equal(Buffer.from(await readObject('entries/F2O-009/synopsis.txt')).toString(), 'x', 'never overwritten');
 });
 
 // ── the bucket check ────────────────────────────────────────────────────────────────────────

@@ -151,9 +151,9 @@ export function strippedRecord(rec) {
  *   mail        fifty_to_one/mail             every ledger but the winner's goes
  *               fifty_to_one/ineligible_mail  (FTO-2.7) likewise, counted under `mail`
  */
-export function planDatabase({ entries, identities, claims, mail, ineligibleMail = {}, winnerNo }) {
+export function planDatabase({ entries, identities, claims, mail, ineligibleMail = {}, copies = {}, checks = {}, winnerNo }) {
   const updates = {};
-  const counts = { entries: 0, identities: 0, claims: 0, mail: 0 };
+  const counts = { entries: 0, identities: 0, claims: 0, mail: 0, copies: 0 };
   const isNo = (k) => /^F2O-\d{3}$/.test(k);
   for (const [no, rec] of Object.entries(entries || {})) {
     if (!isNo(no) || no === winnerNo) continue;
@@ -177,6 +177,14 @@ export function planDatabase({ entries, identities, claims, mail, ineligibleMail
   for (const no of Object.keys(ineligibleMail || {})) {
     if (!isNo(no) || no === winnerNo) continue;
     updates[`${FTO_ROOT}/ineligible_mail/${no}`] = null; counts.mail++;
+  }
+  // FTO-3.1: the reading copies' records and the names check's decisions (their files are in the plan)
+  for (const [root, map] of [['copies', copies], ['names_check', checks]]) {
+    for (const no of Object.keys(map || {})) {
+      if (!isNo(no) || no === winnerNo) continue;
+      updates[`${FTO_ROOT}/${root}/${no}`] = null;
+      if (root === 'copies') counts.copies++;
+    }
   }
   return { updates, counts };
 }
