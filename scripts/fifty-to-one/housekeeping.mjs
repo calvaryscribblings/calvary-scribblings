@@ -81,7 +81,10 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
   try { check = judgePermissions(await permissions(), 'workflow'); } catch { check = { granted: [], missing: null, error: 'failed' }; }
   out.granted = check.granted; out.missing = check.missing;
   const recorded = await guard.get(HOUSE_PATHS.bucketCheck('workflow'));
-  if (!same({ granted: recorded?.granted, missing: recorded?.missing, error: recorded?.error }, { granted: check.granted, missing: check.missing, error: check.error })) {
+  // The database stores no empty list, so a recorded `missing: []` comes back absent: compare
+  // normalised, or every tick rewrites an unchanged record (it did, from FTO-2.5 until FTO-2.6).
+  const norm = (r) => ({ granted: r?.granted ?? [], missing: r?.error ? null : (r?.missing ?? []), error: r?.error ?? null });
+  if (!same(norm(recorded), norm(check))) {
     await guard.update({ [HOUSE_PATHS.bucketCheck('workflow')]: { at: now, ...check } });
   }
 

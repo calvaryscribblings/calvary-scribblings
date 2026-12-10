@@ -4,6 +4,103 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.6 — the entry system meets the full rules: downloads, Withdraw, the window, the reopen line, the reply address, the 8 May deletion's reach (10 Dec 2026)
+
+Ikenna's rulings of 10 Dec (all yes), and the two "as built" confirmations, are recorded in
+`docs/FIFTY-TO-ONE.md`, "Rulings (Ikenna, 10 Dec 2026)". No rules deploy: nothing new sits outside
+`fifty_to_one`, which is closed to every client. Not in this round, by the brief: the rules page,
+the privacy note, the page's privacy box and the ineligibility email (FTO-2.7).
+
+### What shipped
+
+1. **Downloads (rule 8.2).** `POST /api/fifty-to-one/download`:
+   - a **real** entry's manuscript and synopsis download for the **names keeper only**; a founder gets 403 `keeper_only` and nothing is logged;
+   - **test** entries download for founders (and the keeper), so the trial still works;
+   - the same 60-second signed link, the same save-as names (`F2O-007-manuscript.docx`), every download logged by uid.
+   - On the admin page the founders' list shows no download buttons on real entries, and says why ("rule 8.2").
+2. **Withdraw (rules 4.4 and 11.3).** A **Withdraw** button on each entry, for founders and the names keeper, until 00:00 London on 8 April 2027 (`POST /api/fifty-to-one/withdraw`, 409 `closed` from then; the button disappears).
+   - The dialog asks for the address the writer's request came from, then a confirm step ("Withdraw F2O-nnn?"), then one call.
+   - The server compares it, trimmed and ignoring case, with the identity record's address. Neither address is stored, logged or returned.
+   - **A mismatch** changes nothing and says "That isn’t the address this entry came from." Logged as `withdraw:mismatch`.
+   - **A match** runs the account deletion's own step (`withdrawEntry`, split out of FTO-2.5's `withdrawForDeletion`, which now calls it). The files, identity record and mail ledger go at once, then the claim (found by its entry number); a void marker `{ state: 'void', why: 'withdrawn' }` stays; a standing entry frees its place exactly once; the latch is untouched. Logged as `withdrawn`, by the person who pressed it. Before 8 April, withdrawing the winner clears the winner (logged).
+   - A withdrawal that stopped part way is finished by the next press. The list now says "Withdrawn" on such a row, rather than "didn’t complete".
+   - It works on test entries, and the trial runbook has a step for it (step 12).
+3. **The window (rule 5.3; supersedes F1).** `heroState` now reads: the switch's "closed"; then from 00:00 Tue 12 Jan, **closed whatever the count**; then full; then the latch; then soon or open.
+   - The switch keeps **Follow the clock** and **Closed**. "Open" is gone from the admin page and the endpoint (400); a stored `'open'` reads as `'auto'` everywhere (`controlOf`, the page's status reader).
+   - **Reopen** still clears the latch, within the window only (409 `outside_window`; the button is disabled outside it, with the reason).
+   - The entry Function follows the same rule by its own clock: an entry at 00:00:00 on 5 Jan and at 23:59:59 on 11 Jan is taken; one at 00:00:00 on 12 Jan is refused, even with a place free and no latch.
+4. **The reopen line (rule 5.3).** While entries are open after a reopen, the hero shows "Entries have reopened to fill places that freed up." under its button.
+   - The status endpoint now carries `reopened`, a yes or no, never a count: true when a reopen is recorded (`control.reopenedAt`) and entries are open now by the server's clock, with the rules published. The page also needs its own state to be open.
+   - The line uses the hero's existing small text (the "Free to enter" line: 18px, italic, 600, the same purple), centred on the button.
+5. **The reply address (rule 12.4).** Replies to the confirmation email go to contact@calvaryscribblings.co.uk (`MAIL_REPLY_TO`).
+6. **The 8 May deletion's reach (ruled 10 Dec).** After the files, the run now deletes, for every entry except the winner's:
+   - its identity record, its claim (pending claims too) and its mail ledger;
+   - every detail of its entry record except its number (the key), its **outcome** (`entered`, `ineligible`, `withdrawn`, `void`, or a judged stage) and its **title, only if the results published it** at longlist or beyond. The record becomes `{ outcome, title? }`.
+   - The plan (3 May) now lists these as counts (`plan.records`), shown on the admin page.
+   - The same refusals hold: a held, changed or winnerless run deletes no file and no record. The records' update also refuses if it would name the winner's records.
+   - The records go through the guard's ordinary update, with its usual backups.
+   - The plan is then rewritten without the entrants' account ids (a staged upload's name becomes `staging/-/…`). No other housekeeping record ever held one.
+   - Order: files, then `files_done`, then records, then `done`. A run that stops in between finishes the records on the next tick.
+   - **The judging build's field** is named in the contract doc: `entries/{no}/result = { stage: 'longlist'|'shortlist'|'final'|'winner', published }`. Until it exists every title counts as unpublished, so none is kept. The tie rules (rule 8.3: a third reading at 25th, a panel vote on any tie left and at 10th and 5th) are noted there too.
+7. **After the run.** The bucket is listed again and recorded in `fifty_to_one/housekeeping/leftover`, refreshed each tick after. The admin page shows the winner's two files, and anything else left behind by count and entry number (and unfinished uploads by count only), never an account id.
+
+### Readings to check
+
+- **The records' backups.** "Through the guard with its usual backups" means the identity records being deleted are copied to the backups bucket first, and kept there for its 30-day lifecycle. So the writers' names and addresses outlive 8 May by up to 30 days, in that bucket only. That is how every guarded write works; say if you want the identities handled like the manuscripts (a manifest only), which would need its own exemption.
+- **Withdraw as a check of an address.** A founder doesn't see names, but could type an address into Withdraw: a mismatch says so. A match deletes the entry at once, so it can't be used to look quietly, and every try is logged by uid.
+- **`reopened` never clears by itself.** Once a reopen is recorded, the line shows whenever entries are open, for the rest of the window. Only a reopen sets it, and the window ends at 23:59 on 11 January in any case.
+
+### Tests (all under Node 22)
+
+| suite | result |
+|---|---|
+| `test:ci` | 2030 passed |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 102 passed (101, plus the bucket-check test added after the push) |
+| `test:fto:form` (browser) | 19 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed; the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace. Page suite 22 passed (11 at 390 px, 11 at 1440 px) |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed (the account deletion's cost is unchanged: Withdraw reuses its step) |
+| `test:program` | 21 passed |
+| store webhook / proofs emulators | 28 passed / 104 of 106: the two failures are the CMS quiz-draft subtest (“quizzes: save a draft and approve, on a scheduled story”), and they fail the same on unchanged `bc835c70`, so they predate this round. Not touched here. |
+
+New and changed:
+- **Pure** (`tests/ci`): the window's edges and the stored "open" (`fifty-to-one-hero-state`, rewritten for rule 5.3); outcomes, stripped records, the database half, the winner guard, stripping account ids and the leftover (`fifty-to-one-housekeeping`, +3).
+- **Emulators** (`demo-calvary-fto`, the clock injected):
+  - `withdraw.emulator.test.mjs` (new, 8): a match ignoring case; a mismatch changing nothing; the place freed once (and none for an ineligible entry); a test entry; refused from 8 April and the winner cleared before; a stopped withdrawal finished; 401/403/400/404.
+  - `team.emulator`: downloads by role, keeper and founder, test and real.
+  - `functions.emulator`: `reopened` in every case, "open" refused as a mode and read as "auto", reopen only within the window.
+  - `enter.emulator`: 00:00 on 5 Jan, 23:59:59 on 11 Jan, 00:00 on 12 Jan, a stored "open", closed not full after the window.
+  - `house.emulator` (+3): the run's database deletions with the winner's records untouched, published titles kept, account ids gone, the leftover listed; every refusal holding for the records, and a dry run deleting none; a stopped run finishing.
+- **Browser:** the keeper downloads a real entry and the founder sees no button on it; the Withdraw dialog through a mismatch, then a match; no Withdraw from 8 April.
+- **Page suite** (390 px and 1440 px): the reopen line's text, style (equal to the hero's small text), centring on the button, no sideways scroll; absent when not reopened, full, closed or the rules unpublished; closed, not full, from 12 Jan; an old "open" answer no longer lifts the clock.
+
+### Ikenna: the live trial, what's new
+
+The runbook in `docs/FIFTY-TO-ONE.md` gains one step and changes one:
+- **Step 10:** the names keeper now sees the download buttons too. From 5 January only she can download real entries.
+- **Step 12 (new), Withdraw one:** on T-002, press **Withdraw**, type a *different* address, **Next**, **Withdraw T-002**: it says "That isn’t the address this entry came from." and nothing changes. Then type the address you entered with (capitals don't matter), **Next**, **Withdraw T-002**: the row says "Withdrawn".
+
+### Live checks and runs
+
+- **Live:** `73128a65` committed and pushed at 01:12 London on 10 Dec (the branch, then `main` by fast-forward). `build.json` showed `73128a65f4b0` at 01:18.
+- **GET and HEAD after the deploy** (snapshots in `~/fto-live/`): every answer matched the before-snapshot except the status body, which gained the new yes-or-no: `{"control":"auto","full":false,"reopened":false,"rules":false}`. `GET /api/fifty-to-one/withdraw` answers 404 before and after, like the other POST-only endpoints (`list`, `download`, `admin`).
+- **Runs on `73128a65`, watched to the end** (nothing re-run, cancelled or dispatched by me): 27 runs, 25 green. The two red ones both look like one-off flakes:
+  - **reader tests (push):** one of the two identical push runs (branch and `main`) failed one Book Store door test at 402×874: "the shop never signalled ready in 3 walks". The other run of the same commit passed it. This round touched no Book Store or door code.
+  - **covers · apply · library (01:15):** `covers:verify` failed reading live data (`fetch failed` in `descriptor-fit`), so reconcile was skipped. The next covers run on the same commit (01:27) passed.
+- **The housekeeping ticks** (proofs mail, 01:22 and 01:24): the tick answered 200 in one call. Test mode is open, cleared 0/0. Swept 0, no plan, deletion waiting. Bucket check:
+
+  | account | granted | missing |
+  |---|---|---|
+  | live Functions | `storage.objects.create`, `delete`, `get`, `list` | none |
+  | workflow | `storage.objects.create`, `delete`, `get`, `list` | none |
+
+- **A fault of mine from FTO-2.5, fixed in a follow-up commit.** Every tick rewrote the workflow's bucket-check record through the guard, with a small backup, although nothing had changed. The database stores no empty list, so the recorded `missing: []` came back absent and never compared equal. It changed nothing else: the record holds permission names only, and the backups expire in 30 days. The fix compares the two normalised. A new emulator test fails on the old code and passes on the new; `test:fto:emulator` is 102 of 102.
+- No rules deploy was needed.
+
+---
+
 ## FTO-2.5 — the winner, the 8 May deletion, test entries, account deletion, the bucket check (9–10 Dec 2026)
 
 Committed `bc835c70` at 19:47 London on 9 Dec, and pushed after 00:00 (the release window).

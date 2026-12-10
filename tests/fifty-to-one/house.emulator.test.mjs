@@ -467,6 +467,19 @@ test('the bucket check: as the Functions’ account and as the workflow’s; per
   assert.ok(!lines.join('\n').includes('@'), 'nor printed');
 });
 
+test('FTO-2.6: an unchanged bucket check is not written again (the database drops an empty “missing” list)', async () => {
+  const recorded = async () => (await get(HOUSE_PATHS.bucketCheck('workflow')))?.at;
+  await house(DECEMBER);                                   // all granted: missing is []
+  const first = await recorded();
+  assert.ok(first);
+  const before = (await backups()).length;
+  await house(DECEMBER + 15 * 60_000);
+  assert.equal(await recorded(), first, 'the record is not rewritten');
+  assert.equal((await backups()).length, before, 'and no backup is made for it');
+  await house(DECEMBER + 30 * 60_000, { granted: ['storage.objects.list'] });
+  assert.notEqual(await recorded(), first, 'a real change is recorded');
+});
+
 test('nothing reached outside the emulators', () => {
   assert.deepEqual(refused, []);
 });
