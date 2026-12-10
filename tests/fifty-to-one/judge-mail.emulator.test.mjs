@@ -88,11 +88,11 @@ async function panel({ test = false, count = 5, now = GRANTED } = {}) {
   }
 }
 const pileOf = async (j, test = false) => (await judging(j.idToken, { action: 'pile', test })).body.pile;
-async function scoreAll(scoreOf, now = OPEN, test = false) {
+async function scoreAll(scoreOf, now = OPEN, test = false, skip = () => false) {
   const round = await get(ROUND_PATHS.round(test));
   for (const j of judges) {
     for (const [n, a] of Object.entries(round.piles[j.uid] || {})) {
-      if (a.steppedAside || a.handedTo || round.scores?.[n]?.[j.uid]?.submittedAt) continue;
+      if (a.steppedAside || a.handedTo || round.scores?.[n]?.[j.uid]?.submittedAt || skip(n, j, a)) continue;
       const r = await judging(j.idToken, { action: 'submit', entryNo: n, score: scoreOf(n, j, a.kind), test }, now);
       assert.equal(r.status, 200, JSON.stringify(r.body));
     }
@@ -318,6 +318,91 @@ test('"Remind those still reading": at once, to those still reading, at most onc
   assert.equal(sent.length, n9, 'one reminder that morning, not two');
   assert.equal((await rounds(judges[0].idToken, { action: 'remind' }, T)).status, 403);
   await nothingLeaks();
+});
+
+// ── FTO-3.5b ────────────────────────────────────────────────────────────────────────────────
+test('FTO-3.5b: a handed-over third reading keeps its kind, date and place; its new judge gets the third-reading email; the round closes', async () => {
+  await seed(6);
+  await panel({ count: 4 });
+  await rounds(founder.idToken, { action: 'open' });
+  const round = await get(ROUND_PATHS.round());
+  const four = judges.slice(0, 4);
+  const [x, y] = four.filter((j) => round.piles[j.uid]?.['F2O-001']);
+  await judging(x.idToken, { action: 'submit', entryNo: 'F2O-001', score: 2 });
+  await judging(y.idToken, { action: 'submit', entryNo: 'F2O-001', score: 9 });
+  const thirdUid = (await get(ROUND_PATHS.third('F2O-001'))).uid;
+  const reader = four.find((j) => j.uid === thirdUid);
+  // everything else scored; the third reading left unscored
+  await scoreAll(() => 6, OPEN, false, (n, j) => n === 'F2O-001' && j === reader);
+  sent.length = 0;
+  const h = await rounds(founder.idToken, { action: 'handover', uid: reader.uid }, AFTER);
+  assert.equal(h.body.moved, 1, JSON.stringify(h.body));
+  const to4 = four.find((j) => j !== x && j !== y && j !== reader);
+  const a = (await get(ROUND_PATHS.round())).piles[to4.uid]['F2O-001'];
+  assert.equal(a.kind, 'third', 'its kind kept');
+  assert.equal((await get(ROUND_PATHS.third('F2O-001'))).uid, to4.uid, 'the third reading’s lock moves with it');
+  assert.deepEqual(subjects(to4), ['Fifty to One: a third reading for you (F2O-001)']);
+  assert.ok(to4.email && to(to4)[0].text.includes('DUE: Tuesday 26 January, 23:59 London time'));
+  const p = await pileOf(to4);
+  assert.deepEqual(p.thirds.map((i) => [i.no, i.kind, i.due]), [['F2O-001', 'third', 'Tuesday 26 January']], 'at the top of the pile, with its date');
+  await judging(to4.idToken, { action: 'submit', entryNo: 'F2O-001', score: 5 }, AFTER);
+  const c = await rounds(founder.idToken, { action: 'close' }, AFTER);
+  assert.equal(c.body.round.state, 'closed', JSON.stringify(c.body).slice(0, 300));
+  const row = c.body.round.result.rows.find((r) => r.no === 'F2O-001');
+  assert.deepEqual([row.count, row.kinds[to4.uid]], [3, 'third'], 'it counted as the third score');
+});
+
+test('FTO-3.5b: a handed-over tie reading still counts as the tie’s reading, shows Wednesday 27 January, and closing finishes', async () => {
+  await seed(27);
+  await panel();
+  await rounds(founder.idToken, { action: 'open' });
+  await scoreAll((n) => (Number(n.slice(4)) <= 24 ? 9 : 5));
+  const c1 = await rounds(founder.idToken, { action: 'close' }, AFTER);
+  assert.deepEqual(c1.body.tieReading, ['F2O-025', 'F2O-026', 'F2O-027']);
+  const ties = (await get(ROUND_PATHS.round())).ties;
+  const no = 'F2O-025';
+  const holder = judges.find((j) => j.uid === ties[no].uid);
+  await scoreAll(() => 5, AFTER, false, (n, j) => n === no && j === holder);
+  sent.length = 0;
+  const h = await rounds(founder.idToken, { action: 'handover', uid: holder.uid }, AFTER + 60_000);
+  assert.equal(h.body.moved, 1, JSON.stringify(h.body));
+  const newUid = (await get(ROUND_PATHS.round())).ties[no].uid;
+  assert.notEqual(newUid, holder.uid, 'the tie’s record moves with it');
+  const nj = judges.find((j) => j.uid === newUid);
+  assert.equal((await get(ROUND_PATHS.round())).piles[newUid][no].kind, 'tie');
+  assert.deepEqual(subjects(nj), [`Fifty to One: a third reading for you (${no})`]);
+  assert.ok(to(nj)[0].text.includes(`${no} needs a third reading (rule 8.3). You’ll find it at the top of your pile.`));
+  assert.ok(to(nj)[0].text.includes('DUE: Wednesday 27 January, 23:59 London time'));
+  assert.deepEqual((await pileOf(nj)).thirds.filter((i) => i.no === no).map((i) => i.due), ['Wednesday 27 January']);
+  await judging(nj.idToken, { action: 'submit', entryNo: no, score: 5 }, AFTER + 120_000);
+  const c2 = await rounds(founder.idToken, { action: 'close' }, AFTER + 180_000);
+  assert.equal(c2.body.round.state, 'closed', 'closing finishes (before FTO-3.5b it waited for ever)');
+  assert.deepEqual(c2.body.round.result.panel, ['F2O-025', 'F2O-026', 'F2O-027']);
+});
+
+test('FTO-3.5b: no judge gets two reminders within 12 hours, automatic or by hand, whichever comes first', async () => {
+  await seed(10);
+  await panel();
+  await rounds(founder.idToken, { action: 'open' });
+  sent.length = 0;
+  // by hand first: 22:00 the night before, 11 hours before 09:00 → the 09:00 reminder skips everyone
+  assert.equal((await rounds(founder.idToken, { action: 'remind' }, at('2027-01-20T22:00'))).body.reminded, 5);
+  for (const n of ['2027-01-21T09:00', '2027-01-21T09:37', '2027-01-21T22:30']) assert.equal((await tick(at(n))).judges.sent, 0, n);
+  assert.equal(sent.length, 5);
+  // 12 hours and a minute before 09:00: the 09:00 reminder goes
+  assert.equal((await rounds(founder.idToken, { action: 'remind' }, at('2027-01-23T20:59'))).body.reminded, 5);
+  assert.equal((await tick(at('2027-01-24T09:00'))).judges.sent, 5);
+  // automatic first: the button counts it, for 12 hours
+  const r1 = await rounds(founder.idToken, { action: 'remind' }, at('2027-01-24T15:00'));
+  assert.deepEqual([r1.body.reminded, r1.body.rested], [0, 5]);
+  assert.ok(r1.body.round.reminders.every((x) => x.lastAt === at('2027-01-24T09:00') && x.wouldReach === false));
+  assert.equal((await rounds(founder.idToken, { action: 'remind' }, at('2027-01-24T20:59'))).body.reminded, 0);
+  assert.equal((await rounds(founder.idToken, { action: 'remind' }, at('2027-01-24T21:00'))).body.reminded, 5);
+  // every pair of reminders to one judge at least 12 hours apart
+  for (const j of judges) {
+    const times = Object.entries(await get(ROUND_PATHS.judgeMail())).filter(([k, r]) => k.startsWith(`remind_${j.uid}_`) && r.state === 'sent').map(([, r]) => r.sentAt).sort((a, b) => a - b);
+    for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 12 * 3_600_000, `${times[i]} - ${times[i - 1]}`);
+  }
 });
 
 test('sent once under retry: a failed send is retried by the tick and delivered once; a timed-out one isn’t delivered twice', async () => {

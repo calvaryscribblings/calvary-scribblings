@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  composeJudgeMail, planJudgeMail, reminderFor, lastRemindedAt, inWords, listOf, entryNo,
+  composeJudgeMail, planJudgeMail, reminderFor, lastRemindedAt, inWords, headCount, listOf, entryNo,
   JUDGE_LINES, JUDGE_SUBJECTS, DERIVED_LINES, ROOM_URL, WINDOW_MS,
 } from '../../app/lib/fiftyToOneJudgeMail.js';
 import { DUE, dueOf, ROUND_ONE_DEADLINE_MS } from '../../app/lib/fiftyToOneRounds.js';
@@ -78,6 +78,25 @@ test('an entry added: a third reading (part 3), a tie reading, from another pile
   assert.ok(!many.text.includes('F2O-019, and'), 'no comma before "and"');
 });
 
+test('FTO-3.5b ruling d: several third readings reaching a judge together, tie readings or not', () => {
+  for (const kinds of [['tie', 'tie'], ['third', 'tie'], ['third', 'third']]) {
+    const m = composeJudgeMail('added', { kind: 'reading', items: [{ no: 'F2O-038', kind: kinds[0], due: kinds[0] === 'tie' ? DUE.tie : DUE.later }, { no: 'F2O-040', kind: kinds[1], due: DUE.tie }] });
+    assert.equal(m.subject, 'Fifty to One: two third readings for you');
+    for (const l of ['Two third readings for you.',
+      'F2O-038 and F2O-040 need a third reading (rule 8.3). You’ll find them at the top of your pile.',
+      'Their first two scores stay sealed, so read them just as you would any others.', NIGERIA]) says(m, l);
+    assert.ok(!m.text.includes('so read it just as you would any other.'));
+  }
+  const three = composeJudgeMail('added', { kind: 'reading', items: ['F2O-038', 'F2O-040', 'F2O-041'].map((no) => ({ no, kind: 'tie', due: DUE.tie })) });
+  assert.equal(three.subject, 'Fifty to One: three third readings for you');
+  says(three, 'Three third readings for you.');
+  says(three, 'F2O-038, F2O-040 and F2O-041 need a third reading (rule 8.3). You’ll find them at the top of your pile.');
+  // a single third reading that came by hand-over keeps the third reading's own email
+  const single = composeJudgeMail('added', { kind: 'reading', items: [{ no: 'F2O-017', kind: 'third', due: DUE.later }] });
+  assert.equal(single.subject, 'Fifty to One: a third reading for you (F2O-017)');
+  says(single, 'The first two scores stay sealed, so read it just as you would any other.');
+});
+
 test('the reminder: part 4, "one left" and "a third reading not yet scored" from part 6; one to ten in words, 11 up in figures', () => {
   const m = composeJudgeMail('remind', { items: items(6), of: 20 });
   assert.equal(m.subject, 'Fifty to One: six entries still to score');
@@ -88,7 +107,8 @@ test('the reminder: part 4, "one left" and "a third reading not yet scored" from
 
   const one = composeJudgeMail('remind', { items: items(1), of: 20 });
   assert.equal(one.subject, 'Fifty to One: one entry still to score');
-  for (const l of ['One entry still to score.', 'You’ve scored 19 of your 20 entries — thank you — and one is still to go.', '1 of 20']) says(one, l);
+  // FTO-3.5b ruling b: one left opens with the reminder's own sentence
+  for (const l of ['One entry still to score.', 'A reminder that round one’s scores are due soon. You’ve scored 19 of your 20 entries — thank you — and one is still to go.', '1 of 20']) says(one, l);
 
   const t = composeJudgeMail('remind', { items: [{ no: 'F2O-017', kind: 'third', due: DUE.later }], of: 21 });
   assert.equal(t.subject, 'Fifty to One: your third reading is due');
@@ -96,9 +116,24 @@ test('the reminder: part 4, "one left" and "a third reading not yet scored" from
 
   const big = composeJudgeMail('remind', { items: items(12), of: 20 });
   assert.equal(big.subject, 'Fifty to One: 12 entries still to score');
-  says(big, '12 entries still to score.');
-  says(big, 'You’ve scored eight of your 20 entries — thank you — and 12 are still to go.');
+  // FTO-3.5b ruling c: a count at the start of a heading is spelled out; 11 up stays in figures mid-sentence and in the box
+  says(big, 'Twelve entries still to score.');
+  assert.ok(!big.text.includes('\n12 entries still to score.'));
+  says(big, 'A reminder that round one’s scores are due soon. You’ve scored eight of your 20 entries — thank you — and 12 are still to go.');
+  says(big, '12 of 20');
+  const fourteen = composeJudgeMail('remind', { items: items(14), of: 20 });
+  says(fourteen, 'Fourteen entries still to score.');
+  assert.equal(fourteen.subject, 'Fifty to One: 14 entries still to score');
+  // FTO-3.5b ruling a: none scored yet, their own count
+  const none = composeJudgeMail('remind', { items: items(20), of: 20 });
+  for (const l of ['Twenty entries still to score.', 'A reminder that round one’s scores are due soon. All 20 of your entries are still to go.', '20 of 20']) says(none, l);
+  assert.ok(!/scored none|scored 0/.test(none.text + none.html));
+  says(composeJudgeMail('remind', { items: items(6), of: 6 }), 'A reminder that round one’s scores are due soon. All six of your entries are still to go.');
   says(composeJudgeMail('remind', { items: items(10), of: 10 }), 'Ten entries still to score.');
+  // ruling b: every reminder about round-one entries opens the same way; the third reading's keeps its own line
+  for (const m of [one, big, fourteen, none, composeJudgeMail('remind', { items: items(3), of: 20 })]) {
+    assert.ok(m.text.split('\n')[4].startsWith('A reminder that round one’s scores are due soon. '), m.subject);
+  }
 
   // several due dates, each with its own entries
   const mixed = composeJudgeMail('remind', { items: [...items(2), { no: 'F2O-040', kind: 'third', due: DUE.later }], of: 21 });
@@ -141,7 +176,8 @@ test('entries by number only (ruling 4): anything but an entry number throws, an
 
 test('the numbers rule, lists without a comma before "and", and an entry number that never breaks in the HTML', () => {
   assert.deepEqual([1, 6, 10, 11, 20, 50].map(inWords), ['one', 'six', 'ten', '11', '20', '50']);
-  assert.equal(inWords(0), 'none');
+  assert.throws(() => inWords(0));
+  assert.deepEqual([1, 6, 10, 11, 14, 19, 20, 21, 34, 50].map(headCount), ['One', 'Six', 'Ten', 'Eleven', 'Fourteen', 'Nineteen', 'Twenty', 'Twenty-one', 'Thirty-four', 'Fifty']);
   assert.equal(listOf(['A']), 'A');
   assert.equal(listOf(['A', 'B']), 'A and B');
   assert.equal(listOf(['A', 'B', 'C']), 'A, B and C');
@@ -213,16 +249,24 @@ test('when each goes: an entry added, grouped by the moment it came; nothing onc
   r.piles.a['F2O-003'] = { kind: 'handover', at: t + 5 };
   r.piles.a['F2O-004'] = { kind: 'handover', at: t + 5 };
   const p = plan(r, t + 60_000);
-  assert.deepEqual(p.get(`added_c_${t}`).data, { kind: 'third', nos: ['F2O-001'], due: DUE.later });
-  assert.deepEqual(p.get(`added_a_${t + 5}`).data, { kind: 'moved', nos: ['F2O-003', 'F2O-004'], due: DUE.later });
+  assert.deepEqual(p.get(`added_c_${t}_reading`).data, { kind: 'reading', items: [{ no: 'F2O-001', kind: 'third', due: DUE.later }] });
+  assert.deepEqual(p.get(`added_a_${t + 5}_moved`).data, { kind: 'moved', items: [{ no: 'F2O-003', kind: 'handover', due: DUE.later }, { no: 'F2O-004', kind: 'handover', due: DUE.later }] });
+  // FTO-3.5b: a hand-over that carries a third reading with ordinary entries: two emails, the reading its own
+  const h = round();
+  h.piles.b['F2O-002'] = { kind: 'third', at: t + 9 };
+  h.piles.b['F2O-004'] = { kind: 'handover', at: t + 9 };
+  const hp = plan(h, t + 60_000);
+  assert.deepEqual(hp.get(`added_b_${t + 9}_reading`).data.items.map((i) => i.no), ['F2O-002']);
+  assert.deepEqual(hp.get(`added_b_${t + 9}_moved`).data.items.map((i) => i.no), ['F2O-004']);
+  assert.equal(composeJudgeMail('added', hp.get(`added_b_${t + 9}_reading`).data).subject, 'Fifty to One: a third reading for you (F2O-002)');
   // the entry leaves the round, or the judge scores it, or the judge is removed: nothing
-  assert.ok(!planJudgeMail({ round: r, judges: JUDGES, activeNos: new Set(['F2O-002', 'F2O-003', 'F2O-004']), now: t + 60_000 }).has(`added_c_${t}`));
-  assert.ok(!plan({ ...r, scores: { 'F2O-001': { c: { score: 4, submittedAt: t + 1 } } } }, t + 60_000).has(`added_c_${t}`));
+  assert.ok(!planJudgeMail({ round: r, judges: JUDGES, activeNos: new Set(['F2O-002', 'F2O-003', 'F2O-004']), now: t + 60_000 }).has(`added_c_${t}_reading`));
+  assert.ok(!plan({ ...r, scores: { 'F2O-001': { c: { score: 4, submittedAt: t + 1 } } } }, t + 60_000).has(`added_c_${t}_reading`));
   const { c, ...noC } = JUDGES; void c;
   assert.ok(![...planJudgeMail({ round: r, judges: noC, activeNos: NOS, now: t + 60_000 }).values()].some((x) => x.uid === 'c'));
   // a handed-over entry stepped aside on is no longer that judge's
   r.piles.a['F2O-004'].steppedAside = t + 10;
-  assert.deepEqual(plan(r, t + 60_000).get(`added_a_${t + 5}`).data.nos, ['F2O-003']);
+  assert.deepEqual(plan(r, t + 60_000).get(`added_a_${t + 5}_moved`).data.items.map((i) => i.no), ['F2O-003']);
 });
 
 test('the due dates (rulings 2 and 3): the round’s pile Sunday 24, a third reading or a hand-over Tuesday 26, a tie Wednesday 27', () => {

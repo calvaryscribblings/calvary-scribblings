@@ -222,10 +222,19 @@ export async function handleRounds(context, { now = Date.now() } = {}) {
         if (!to) { updates[`${ROUND_PATHS.round(test)}/unassigned/${a.no}`] = true; continue; }
         // keep the round object in step, so the next "least busy" counts this one
         round.piles[uid][a.no] = { ...round.piles[uid][a.no], handedTo: to, handedAt: now };
-        round.piles[to] = { ...(round.piles[to] || {}), [a.no]: { kind: 'handover', at: now, from: 'handover' } };
+        // FTO-3.5b: a third or tie reading keeps its kind (so it still counts as that reading, keeps its
+        // date and its place at the top of the pile) and its lock moves with it, as on a step-aside; any
+        // other entry becomes a hand-over (due Tuesday 26 January)
+        const kind = a.kind === 'third' || a.kind === 'tie' ? a.kind : 'handover';
+        round.piles[to] = { ...(round.piles[to] || {}), [a.no]: { kind, at: now } };
         updates[`${ROUND_PATHS.assignment(uid, a.no, test)}/handedTo`] = to;
         updates[`${ROUND_PATHS.assignment(uid, a.no, test)}/handedAt`] = now;
-        updates[ROUND_PATHS.assignment(to, a.no, test)] = { kind: 'handover', at: now };
+        updates[ROUND_PATHS.assignment(to, a.no, test)] = { kind, at: now };
+        if (kind === 'third') updates[ROUND_PATHS.third(a.no, test)] = { uid: to, at: now };
+        if (kind === 'tie') {
+          updates[`${ROUND_PATHS.round(test)}/ties/${a.no}`] = { uid: to, at: now };
+          round.ties = { ...(round.ties || {}), [a.no]: { uid: to, at: now } };
+        }
         moved++;
       }
       if (Object.keys(updates).length) await patchRoot(env, token, updates);

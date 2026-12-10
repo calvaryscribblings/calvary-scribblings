@@ -59,6 +59,12 @@ export const JUDGE_LINES = Object.freeze({
   thirdLine: (no) => `The first two scores for ${no} were five or more points apart, so it needs a third reading (rule 8.3). You’ll find it at the top of your pile, marked in gold.`,
   tieLine: (no) => `${no} needs a third reading (rule 8.3). You’ll find it at the top of your pile.`,
   sealed: 'The first two scores stay sealed, so read it just as you would any other.',
+  // FTO-3.5b (Ikenna, 10 Dec 2026, ruling d): several third readings reaching a judge together, tie
+  // readings or not
+  thirdsSubject: (n) => `Fifty to One: ${n} third readings for you`,
+  thirdsTitle: (n) => `${n} third readings for you.`,
+  thirdsLine: (list) => `${list} need a third reading (rule 8.3). You’ll find them at the top of your pile.`,
+  sealedMany: 'Their first two scores stay sealed, so read them just as you would any others.',
   movedTitle: 'One more entry for you.',
   movedLine: (no) => `${no} has come to you from another judge’s pile, so it’s yours to read and score.`,
   movedManyTitle: (n) => `${n} more entries for you.`,
@@ -69,7 +75,9 @@ export const JUDGE_LINES = Object.freeze({
   remindTitle: (n) => `${n} entries still to score.`,
   remindLine: (scored, of, left) => `A reminder that round one’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and ${left} are still to go.`,
   oneLeftTitle: 'One entry still to score.',
-  oneLeftLine: (scored, of) => `You’ve scored ${scored} of your ${of} entries — thank you — and one is still to go.`,
+  // FTO-3.5b (rulings a and b): every reminder about round-one entries opens with the same sentence
+  oneLeftLine: (scored, of) => `A reminder that round one’s scores are due soon. You’ve scored ${scored} of your ${of} entries — thank you — and one is still to go.`,
+  noneScoredLine: (of) => `A reminder that round one’s scores are due soon. All ${of} of your entries are still to go.`,
   thirdDueTitle: 'Your third reading is due.',
   thirdDueLine: (no) => `A reminder that your third reading of ${no} is still to score.`,
   stillLabel: 'STILL TO SCORE',
@@ -86,13 +94,9 @@ export const JUDGE_LINES = Object.freeze({
   roundTwo: 'In round two, all five judges read the synopsis and the first 15,000 words of every longlisted novel. We’ll email you when your round-two pile is ready.',
 });
 
-// Lines the mock does not draw, made from its nearest case and listed in FTO-3.5's report for Ikenna:
-// several third readings reaching one judge together (a tie at 25th can send more than one), and the
-// plural box label. Kept apart so a test can name every one of them.
+// What the mock does not draw, made from its nearest case and listed in FTO-3.5's report: the box's
+// plural label. (FTO-3.5's derived lines for several third readings are Ikenna's own since FTO-3.5b.)
 export const DERIVED_LINES = Object.freeze({
-  thirdsTitle: (n) => `${n} third readings for you.`,
-  thirdsLine: (list) => `${list} need a third reading (rule 8.3). You’ll find them at the top of your pile.`,
-  thirdsSubject: (n) => `${n} third readings for you`,
   entriesLabel: 'ENTRIES',
 });
 
@@ -110,13 +114,22 @@ export const JUDGE_SUBJECTS = Object.freeze({
 
 // ── numbers ────────────────────────────────────────────────────────────────────────────────
 const WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-/** One to ten in words, 11 up in figures. Zero, which the mock never draws, is "none" (see the report). */
+/** Mid-sentence and in a subject: one to ten in words, 11 up in figures. */
 export function inWords(n) {
-  if (!Number.isInteger(n) || n < 0) throw new Error('count');
-  if (n === 0) return 'none';
+  if (!Number.isInteger(n) || n < 1) throw new Error('count');
   return n <= 10 ? WORDS[n] : String(n);
 }
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const TEENS = ['eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/**
+ * FTO-3.5b (ruling c): a count at the START of a heading is spelled out, whatever its size: "Fourteen
+ * entries still to score.", "Twenty entries still to score." 1 to 99 (no pile comes near 100).
+ */
+export function headCount(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 99) throw new Error('count');
+  const w = n <= 10 ? WORDS[n] : n < 20 ? TEENS[n - 11] : `${TENS[Math.floor(n / 10)]}${n % 10 ? `-${WORDS[n % 10]}` : ''}`;
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
 
 const ENTRY_NO = /^(F2O|T)-\d{3}$/;
 /** An entry number, checked: ruling 4 allows nothing else into these emails. */
@@ -266,30 +279,33 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
     });
   }
   if (kind === 'added') {
-    const nos = (data.nos || []).map(entryNo);
-    const due = data.due && Object.values(DUE).includes(data.due) ? data.due : null;
-    if (!nos.length || !due) throw new Error('added');
-    const rows = [noRow(nos), dueRow(L.dueLabel, due)];
+    // { kind: 'reading'|'moved', items: [{ no, kind, due }] } (FTO-3.5's { kind, nos, due } still read)
+    const items = (data.items || (data.nos || []).map((no) => ({ no, kind: data.kind === 'moved' ? 'handover' : data.kind, due: data.due })))
+      .map((i) => ({ no: entryNo(i.no), kind: i.kind, due: i.due }));
+    if (!items.length || items.some((i) => !Object.values(DUE).includes(i.due))) throw new Error('added');
+    const nos = items.map((i) => i.no);
+    const reading = data.kind === 'reading' || data.kind === 'third' || data.kind === 'tie';
+    if (!reading && data.kind !== 'moved') throw new Error('added');
+    const byDue = Object.values(DUE).map((d) => ({ due: d, nos: items.filter((i) => i.due === d).map((i) => i.no) })).filter((g) => g.nos.length);
+    const rows = byDue.length === 1 ? [noRow(nos), dueRow(L.dueLabel, byDue[0].due)] : byDue.flatMap((g) => [noRow(g.nos), dueRow(L.dueLabel, g.due)]);
     const one = nos.length === 1;
-    if (data.kind === 'third' || data.kind === 'tie') {
+    if (reading) {
       if (one) {
         return frame({
           ...base, subject: JUDGE_SUBJECTS.third(nos[0]), kicker: L.kickerRound, title: L.thirdTitle,
-          lead: sentence(data.kind === 'third' ? L.thirdLine : L.tieLine, nos), rows, after: [plain(L.sealed)],
+          lead: sentence(items[0].kind === 'tie' ? L.tieLine : L.thirdLine, nos), rows, after: [plain(L.sealed)],
         });
       }
-      const D = DERIVED_LINES;
       return frame({
-        ...base, subject: `Fifty to One: ${D.thirdsSubject(inWords(nos.length))}`, kicker: L.kickerRound, title: D.thirdsTitle(cap(inWords(nos.length))),
-        lead: { html: D.thirdsLine(listOf(nos.map(noHtml))), text: D.thirdsLine(listOf(nos)) }, rows, after: [plain(L.sealed)],
+        ...base, subject: L.thirdsSubject(inWords(nos.length)), kicker: L.kickerRound, title: L.thirdsTitle(headCount(nos.length)),
+        lead: { html: L.thirdsLine(listOf(nos.map(noHtml))), text: L.thirdsLine(listOf(nos)) }, rows, after: [plain(L.sealedMany)],
       });
     }
-    if (data.kind !== 'moved') throw new Error('added');
     if (one) {
       return frame({ ...base, subject: JUDGE_SUBJECTS.moved(nos[0]), kicker: L.kickerRound, title: L.movedTitle, lead: sentence(L.movedLine, nos), rows });
     }
     return frame({
-      ...base, subject: JUDGE_SUBJECTS.movedMany(inWords(nos.length)), kicker: L.kickerRound, title: L.movedManyTitle(cap(inWords(nos.length))),
+      ...base, subject: JUDGE_SUBJECTS.movedMany(inWords(nos.length)), kicker: L.kickerRound, title: L.movedManyTitle(headCount(nos.length)),
       lead: { html: L.movedManyLine(listOf(nos.map(noHtml))), text: L.movedManyLine(listOf(nos)) }, rows,
     });
   }
@@ -310,13 +326,10 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
     const rows = [{ label: L.stillLabel, value: `${left} of ${of}`, kind: 'plain' }];
     if (byDue.length === 1) rows.push(dueRow(L.scoresDueLabel, byDue[0].due));
     else for (const g of byDue) rows.push(noRow(g.nos), dueRow(L.dueLabel, g.due));
-    if (left === 1) {
-      return frame({ ...base, subject: JUDGE_SUBJECTS.oneLeft, kicker: L.kickerRound, title: L.oneLeftTitle, lead: plain(L.oneLeftLine(inWords(scored), inWords(of))), rows, after });
-    }
-    return frame({
-      ...base, subject: JUDGE_SUBJECTS.remind(inWords(left)), kicker: L.kickerRound, title: L.remindTitle(cap(inWords(left))),
-      lead: plain(L.remindLine(inWords(scored), inWords(of), inWords(left))), rows, after,
-    });
+    // ruling a: none scored yet; b: one left (a pile of one, unscored, reads as none scored)
+    const lead = scored === 0 ? L.noneScoredLine(inWords(of)) : left === 1 ? L.oneLeftLine(inWords(scored), inWords(of)) : L.remindLine(inWords(scored), inWords(of), inWords(left));
+    if (left === 1) return frame({ ...base, subject: JUDGE_SUBJECTS.oneLeft, kicker: L.kickerRound, title: L.oneLeftTitle, lead: plain(lead), rows, after });
+    return frame({ ...base, subject: JUDGE_SUBJECTS.remind(inWords(left)), kicker: L.kickerRound, title: L.remindTitle(headCount(left)), lead: plain(lead), rows, after });
   }
   if (kind === 'closed') {
     return frame({
@@ -336,7 +349,7 @@ export function composeJudgeMail(kind, data = {}, { test = false } = {}) {
 //
 //   welcome   welcome_{uid}_{welcomeAt}       a judge given access, or "Send the welcome"
 //   open      open_{uid}_{openedAt}           each judge with a pile, with their own count
-//   added     added_{uid}_{at}                entries that reached the judge together (one action, one
+//   added     added_{uid}_{at}_{reading|moved}  entries that reached the judge together (one action, one
 //                                             time): a third reading, a tie reading, from another pile
 //   remind    remind_{uid}_{YYYY-MM-DD}       09:00 London on Thu 21 and Sun 24 Jan, to every judge with
 //                                             entries still to score; and 09:00 on the day any other
@@ -370,7 +383,9 @@ export function reminderFor(round, uid, activeNos) {
   return items.length ? { items, of: all.length } : null;
 }
 
-const category = (kind) => (kind === 'third' ? 'third' : kind === 'tie' ? 'tie' : 'moved');
+// FTO-3.5b: a third or tie reading (however it came: a gap, a tie, a step-aside or a hand-over) gets the
+// third-reading email; anything else, "from another pile". Each moment's two kinds go in two emails.
+const category = (kind) => (kind === 'third' || kind === 'tie' ? 'reading' : 'moved');
 
 /**
  * Every judge's email that is due now. → Map key → { key, kind, uid, data }.
@@ -402,9 +417,10 @@ export function planJudgeMail({ round, judges, activeNos, now, test = false }) {
       groups.get(i.at).push(i);
     }
     for (const [at, list] of groups) {
-      const cats = new Set(list.map((i) => category(i.kind)));
-      const cat = cats.size === 1 ? [...cats][0] : 'moved';
-      add(`added_${uid}_${at}`, 'added', uid, { kind: cat, nos: list.map((i) => i.no), due: list[0].due });
+      for (const cat of ['reading', 'moved']) {
+        const mine = list.filter((i) => category(i.kind) === cat);
+        if (mine.length) add(`added_${uid}_${at}_${cat}`, 'added', uid, { kind: cat, items: mine.map(({ no, kind, due }) => ({ no, kind, due })) });
+      }
     }
     // reminders
     const r = reminderFor(round, uid, activeNos);

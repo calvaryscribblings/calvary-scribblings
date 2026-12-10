@@ -645,13 +645,22 @@ a writer's name or any text from an entry. (5) The wording as drawn.
 | An entry added | a third reading (due Tue 26 Jan); a tie reading (Wed 27 Jan); a step-aside (Sun 24 Jan, or Tue 26 Jan once past the deadline); a founder's hand-over (Tue 26 Jan). Entries that reach a judge together go in one email | the judge it goes to |
 | Reminder | the first mail tick from 09:00 London on Thu 21 and Sun 24 Jan, to every judge with entries still to score; and from 09:00 on the day any other reading is due, to the judge who still has it. Real round only | one email per judge, covering everything they still have to score, each with its due date |
 | Reminder, by hand | **Remind those still reading**, at once; each judge at most once every 12 hours (counting every reminder). The admin shows who it would reach and when each was last reminded | judges with entries still to score |
+
+**No judge gets two reminders within 12 hours** (FTO-3.5b), automatic or by hand, whichever comes
+first: the 09:00 reminder skips a judge reminded in the 12 hours before 09:00 (or since), and the
+button counts every reminder.
+
+**A hand-over keeps a reading's kind** (FTO-3.5b): a third or tie reading handed over stays a third or
+tie reading (it counts as that reading, keeps its date and its place at the top of the pile, and its
+lock moves with it), and its new judge gets the third-reading email. Anything else handed over is due
+Tuesday 26 January.
 | Round one is closed | the round's result is final (after any tie readings) | every judge on the panel |
 
 - **The deploy sends nothing.** A welcome needs `judges/{uid}/welcomeAt`, written by a grant or by "Send
   the welcome"; everything else needs `mail: true` on the round, written when it opens. A round opened,
   or a judge granted, before FTO-3.5 has neither.
 - **Once each** (the entrant emails' path): each email has a key (`welcome_{uid}_{welcomeAt}`,
-  `open_{uid}_{openedAt}`, `added_{uid}_{at}`, `remind_{uid}_{YYYY-MM-DD}` or `remind_{uid}_h{at}`,
+  `open_{uid}_{openedAt}`, `added_{uid}_{at}_{reading|moved}`, `remind_{uid}_{YYYY-MM-DD}` or `remind_{uid}_h{at}`,
   `closed_{uid}_{closedAt}`), claimed create-only in `fifty_to_one/judge_mail/{key}` (the test round:
   `test/judge_mail/`), and Resend's idempotency key is `fifty-to-one-judge-<key>` (`-test-` in the test
   round) for every attempt. The action sends at once (`waitUntil`); the mail tick, every 15 minutes,
@@ -665,9 +674,13 @@ a writer's name or any text from an entry. (5) The wording as drawn.
 - `rounds/one/reminders/{uid}` = the time of a founder's last "Remind those still reading" for that
   judge (compare-and-swap, so two presses can't both send).
 - **The pile shows the same due dates** as the emails, tie readings and hand-overs included.
-- **Lines the mock doesn't draw**, made from its nearest case (`DERIVED_LINES`): several third readings
-  reaching one judge at once (a tie at 25th can do it), and the box's plural label ENTRIES. Zero scored
-  in a reminder reads "none" (see FTO-3.5's report).
+- **Ikenna's wording rulings (10 Dec, FTO-3.5b):** a judge who has scored none: "A reminder that round
+  one’s scores are due soon. All 20 of your entries are still to go."; every reminder about round-one
+  entries opens with that first sentence, "one left" included; a count at the start of a heading is
+  spelled out ("Fourteen entries still to score."), figures stay mid-sentence and in the box; several
+  third readings together: "F2O-038 and F2O-040 need a third reading (rule 8.3). You’ll find them at
+  the top of your pile." then "Their first two scores stay sealed, so read them just as you would any
+  others." The box's plural label ENTRIES is still derived (`DERIVED_LINES`).
 
 **The test round** sends the same emails to test judges only, each subject starting "[Test] ", with the
 real round's dates and the room's link opening the test round. No automatic reminders (it has no

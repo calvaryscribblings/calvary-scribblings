@@ -21,7 +21,7 @@
 
 import { mintAccessToken, SCOPES } from '../bookstore/_lib.js';
 import { ROUND_PATHS } from '../../../app/lib/fiftyToOneRounds.js';
-import { planJudgeMail, composeJudgeMail, REMIND_HOUR } from '../../../app/lib/fiftyToOneJudgeMail.js';
+import { planJudgeMail, composeJudgeMail, REMIND_HOUR, HAND_REMIND_GAP_MS } from '../../../app/lib/fiftyToOneJudgeMail.js';
 import { MAIL_SENDER_NAME, MAIL_REPLY_TO } from '../../../app/lib/fiftyToOneMail.js';
 import { londonWallToUtcMs, utcToLondonWall } from '../../../app/lib/londonTime.js';
 import { readPath, putIfAbsent, putIfUnchanged, patchRoot } from './_fto.js';
@@ -96,8 +96,10 @@ export async function runJudgeMail(env, token, { now = Date.now(), test = false,
   for (const p of plan.values()) {
     const rec = ledger[p.key];
     if (!rec) {
-      // the automatic reminder steps aside for a judge reminded since 09:00 today (by hand, say)
-      if (isAutoRemind(p.key) && reminded(ledger, p.uid, nineToday(now), ctx.round?.reminders?.[p.uid])) continue;
+      // FTO-3.5b: no judge gets two reminders within 12 hours, whichever came first. The 09:00 reminder
+      // skips a judge reminded in the 12 hours before 09:00, or since (by hand); the button counts every
+      // reminder (rounds.js)
+      if (isAutoRemind(p.key) && reminded(ledger, p.uid, nineToday(now) - HAND_REMIND_GAP_MS, ctx.round?.reminders?.[p.uid])) continue;
       work.push({ p, fresh: true });
     } else if (dueForRetry(rec, now)) work.push({ p });
   }
