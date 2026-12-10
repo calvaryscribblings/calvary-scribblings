@@ -4,6 +4,156 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.1 — the judging build begins: reading copies, the names check, real word counts and the door check (10 Dec 2026)
+
+Built to the judging-room mock Ikenna approved on 10 Dec (part 5, and the reading copies that part 2 will show). The mock is not committed and none of its samples ship. His rulings 1–5 for this round, and the mock's judging rulings, are in `docs/FIFTY-TO-ONE.md`, "Judging (FTO-3.x)". No rules deploy: the two new nodes (`fifty_to_one/copies`, `fifty_to_one/names_check`) sit under `fifty_to_one`, closed to every client.
+
+### 0. Measured first: what one entry costs in CPU, against the free plan's 10 ms
+
+**Nothing about it was changed this round, as the brief says. Ikenna decides.**
+
+**How it was measured.** `process.cpuUsage()` under Node 22, user plus system, as a guide to the Workers runtime: the same V8, but not the same machine or isolate. The tool is `tests/fifty-to-one/cpu.measure.mjs`, run by hand on the emulators. Three runs; the raw output is kept in `~/fto-live/cpu-fto31.txt`.
+- **"Checks"** is `checkManuscript` alone, the new door check included.
+- **"Whole request"** is `handleEnter` for one entry: the form parse, the checks, the claim, the upload and copy, the record and the confirmation. The emulators' own work isn't counted, only the Function's.
+
+**The files.** FTO-2.2's corpus of 1,378 real files was fetched read-only at the time and isn't on disk any more. I made the same producers again (`scripts/fifty-to-one/make-test-files.mjs`):
+- an invented novel of 101,795 words in 30 chapters, as Word from pandoc and LibreOffice, and as PDF from LibreOffice and Chromium (Skia, the engine Google Docs draws its PDFs with);
+- 10 MB versions padded with a picture: Word at 9.82 MiB and PDF at 9.71 MiB.
+
+Pages and Google Docs files are still stand-ins, as they were in FTO-2.2.
+
+| file | size | checks, cold | checks, warm (median of 5) | whole request | against 10 ms |
+|---|---|---|---|---|---|
+| Word, pandoc | 0.16 MB | 2.8–3.9 ms | 2.7–2.9 ms | 18–22 ms | checks under; request 1.8–2.2× over |
+| Word, LibreOffice | 0.16 MB | 4.3–4.8 ms | 2.0–3.3 ms | 16–23 ms | checks under; request 1.6–2.3× over |
+| Word, 10 MB | 9.82 MB | 13–18 ms | 3.3–4.2 ms | 112–124 ms | checks under once warm; request 11–12× over |
+| PDF, Chromium | 0.45 MB | 10–15 ms | 7.4–7.8 ms | 33–40 ms | checks under once warm; request 3.3–4× over |
+| PDF, LibreOffice | 0.78 MB | 39–42 ms | 37–40 ms | 53–62 ms | checks 4× over; request 5–6× over |
+| PDF, 10 MB | 9.71 MB | 914–1,055 ms | 792–946 ms | 651–1,037 ms | about 80–100× over |
+
+- **The PDF check is the cost.** It turns the whole file into a string one character at a time and scans it, then inflates every object stream. So it grows with the file's size, not its text.
+- **The Word check stays cheap** (2–4 ms). It reads only the parts it needs, and the new door check stops as soon as it has seen 100 letters.
+- **The whole request is over 10 ms for every file**, even the smallest Word file. Beyond the checks, it parses the multipart form, builds the upload and copy requests, and signs the service token.
+- **What Error 1102 would mean.** If Cloudflare's limit is enforced as written, an entry could fail at random, usually with a PDF. The writer would see the failure message, and the staged file would be swept within 24 hours. The options are for Ikenna:
+  - the Workers Paid plan raises the CPU limit to 30 s a request, as Cloudflare publishes it (check the current terms; the cheapest change);
+  - the PDF check could move to the scheduled job and accept PDFs provisionally;
+  - the scan could be made cheaper.
+- The two runs where the 10 MB PDF request answered 401 were the Auth emulator dropping an idle connection after the long check, not the Function; run 3 and two earlier runs give 651–1,037 ms.
+
+### What shipped
+
+1. **Reading copies (ruling 1).**
+   - **When and where.** The scheduled job makes them under Node, never in a Function, every 15 minutes in the existing proofs-mail step, at most four a tick. Every real and test entry gets one; a withdrawn or ineligible entry gets none.
+   - **From Word:**
+     - the text as Word shows it: field results kept, field codes dropped;
+     - tracked insertions kept; deletions and moves-from dropped;
+     - hidden text dropped; comments, headers and footers never read;
+     - text boxes kept once;
+     - footnotes left out, and **counted**: the list says "N footnotes left out of it".
+   - **From PDF** (pdf.js 5.5.207, the legacy Node build, pinned exact as a dev dependency):
+     - lines rebuilt into paragraphs;
+     - running headers and footers and page numbers removed;
+     - end-of-line hyphens rejoined;
+     - italics and bold taken from the font's name.
+
+     Its optional `@napi-rs/canvas ^0.1.95` is held to the covers' exact 1.0.6 by an override, so no second native canvas is installed. The lockfile was regenerated with npm 11: 23 lines added, none removed.
+   - **How the four producers compare.** All four give the same copy of the 2,432-word fixture, word for word: 28 paragraphs, 4 headings, the same italics, the running header gone.
+     - On the 101,853-word novel, both Word copies have all 1,050 paragraphs.
+     - The PDFs join 11 (LibreOffice) and 16 (Chromium) of 1,038 paragraphs to the one before. No word is lost. It happens where a paragraph's last line is full and the next has no indent and no extra gap, so it can't be told apart. I didn't tune the rules to the invented text.
+   - **Time.** Converting the full novel takes 0.1 s from Word and 1.7–2.6 s from PDF, in the job.
+   - **Storage.**
+     - Copies, hits and judges' copies live under `copies/{no}/` in the entries bucket (`test/copies/{T}/` for tests).
+     - They're written **create-only** through the guard's manifest mode, which now also allows creating an object that doesn't exist yet. It still refuses overwrites and re-labels, and still keeps no bytes.
+     - The records live in `fifty_to_one/copies` and `fifty_to_one/names_check`.
+   - **Failures.** A copy that can't be made is recorded by code, and the list says so in words.
+   - **Removal.** Withdrawal, account deletion, "Clear test entries" and the 8 May run all remove the copies and both records (8 May keeps the winner's records).
+   - **The job's logs.** It prints counts and its own codes only. The console is silenced while a parser runs. A test runs the real script and fails on any other line, or on a name, a title, a file name or a parser's word.
+2. **The names check (part 5, rulings 2 and 3), for the names keeper only.**
+   - **What's searched:** the full name, the pen name, a first-and-last form ("Ada Nwosu" for "Ada Q. Nwosu"), and each part of two letters or more. Case is ignored, only whole words match, and possessives are included. A character who shares the name is found too.
+   - **Where each hit is:** the title page, "PAGE n, IN THE TEXT" (300 words a page), or the synopsis, with six words either side.
+   - **Her controls:**
+     - "Take it out", "Not the writer’s name" and "Undo";
+     - "Read the whole copy", with "Take this paragraph out";
+     - "Clear for the judges" once every hit is settled, with "41 of 47 cleared";
+     - "Reopen" at any time.
+   - **On clearing**, the job writes the judges' copy:
+     - every name taken out reads "[name removed]";
+     - every passage reads "[passage removed]";
+     - the cuts at 5,000 and 15,000 words fall at the nearest paragraph end.
+
+     Reopening deletes it at once. A reopen that lands while the job is writing makes the job delete what it just wrote (tested).
+   - **Founders** get 403 on the names check. Every view of names, read of a copy, and decision is logged. The hits and their surrounding words live only in the bucket, never in the database or its backups.
+3. **Real word counts (ruling 4).** Founders and the keeper see "72,000 words, the writer’s count · 71,834 in the reading copy", each flagged in red outside 40,000–100,000. Founders also see each copy's state (not made yet, couldn't be made, to check, cleared) and never a name.
+4. **The door check (ruling 5).** Ikenna's message is in the form's messages, and the same check runs in the form and the Function. It's decided from the file's structure, never by extracting the text:
+   - a PDF whose structure and object streams name no font;
+   - a Word document part with fewer than 100 letters of text, read a chunk at a time and never past 256 KB.
+
+   The test fixtures gained a font and a real sentence to pass it.
+
+### Readings to check
+
+- **The judging build must read only `copies.judges.object`** while `names_check.cleared` is set. Nothing else is a cleared copy.
+- **An initial alone is never searched.** "A." would match every "a". A writer known by initials ("A. J. Quill") is still found by the whole pen name, the first-and-last form, and the surname.
+- **Live test entries will get copies on the first tick.** Any test entries on the live site get reading copies, and the hits will name the founder who made them, visible to the names keeper only. That is the trial working as intended.
+
+### Tests (all under Node 22)
+
+| suite | result |
+|---|---|
+| `test:ci` | 2050 passed |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 126 passed |
+| `test:fto:form` (browser) | 25 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 32 passed |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed: the heaviest account deletion still takes at most two calls, with a withdrawal's cost up from 10 to 15 for the copy's listing and deletes |
+| `test:proofs:emulator` | 106 passed |
+| `test:program` / store webhook | 21 / 28 passed |
+
+New:
+- **`tests/ci/fifty-to-one-reading-copy.test.mjs` (10).**
+  - the four real-producer files reading the same, with the same hits;
+  - Word edge cases: tracked changes, moves, hidden text, complex and simple fields, a footnote, a comment, header and footer parts, a text box, scene breaks, headings, bold and italic;
+  - PDF edge cases: running header, page numbers, a hyphen, italics by font, indents, a page break, a scan;
+  - unreadable files as codes;
+  - the name search: parts, possessives, case, whole words, the title page and pages;
+  - the judges' copy holding no name taken out, with a kept name staying;
+  - the cuts at paragraph ends;
+  - the states and flags.
+- **The door check (`fifty-to-one-entry`):** a scan, a font inside an object stream, a picture-only Word file, and a part still going past 256 KB.
+- **`tests/fifty-to-one/copies.emulator.test.mjs` (11), through the real guard.** Covers:
+  - copies for both kinds of file, and none for void or ineligible entries;
+  - a code for a damaged file;
+  - test entries;
+  - the roles;
+  - the word counts;
+  - the whole names check with clear and reopen, including the race;
+  - removal on withdrawal, account deletion, clearing the tests and the 8 May run;
+  - the door check both ways;
+  - the job printing counts only.
+- **Browser:** the keeper clearing a copy hit by hit as in part 5 (undo, a passage, clear); the founder seeing the state and both counts, flagged, with no name; a scanned PDF turned away with Ikenna's words.
+- **The guard:** create-only uploads allowed in manifest mode, overwrites and re-labels refused.
+
+### Ikenna: the live trial, what's new
+
+The runbook in `docs/FIFTY-TO-ONE.md` now runs 1–17:
+- **Step 7, the door check:** choose a scanned PDF and see the message.
+- **Step 8, the word counts:** the two counts on each test entry.
+- **Step 12, the names check:** her page, "Clear the reading copies", Take it out, Not the writer’s name, Undo, Read the whole copy, Clear for the judges, Reopen.
+
+Have a scanned PDF ready alongside the three files.
+
+### Live checks and runs
+
+- **Live:** `df8435b1` committed and pushed at 04:08 London on 10 Dec (the branch, then `main` by fast-forward). `build.json` showed `df8435b12034` at 04:12.
+- **GET and HEAD after the deploy** (the snapshots are in `~/fto-live/`): identical to the before-snapshot, the new `GET /api/fifty-to-one/names-check` included (404 before and after, like the other POST-only endpoints). Both pages answer 200, the status says the rules are published, and the sitemap lists both pages.
+- **Runs on `df8435b1`, watched to the end:** all 21 green, both pairs of push runs included. Nothing was re-run, cancelled or dispatched by me. CI installed pdf.js from the new lockfile.
+- **The housekeeping ticks** (proofs mail, scheduled and dispatched) ran the new step: `[fifty-to-one-copies] APPLY made=0 failed=0 judges=0 withdrawn=0 waiting=0 codes=none`. There are no entries on the live site yet, test or real. The bucket check: both accounts hold the four permissions, nothing missing. No guard write was needed.
+- No rules deploy was needed.
+
+---
+
 ## FTO-2.7 — the full rules go live: the rules page, the privacy note, the privacy box, the ineligibility email and RULES_VERSION (10 Dec 2026)
 
 Built to the mock Ikenna approved on 10 Dec, wording and all. The mock is not committed, and none of its samples ship (a test checks the email for them). His rulings of 10 Dec are recorded in
