@@ -4,6 +4,187 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.5 — the winner, the 8 May deletion, test entries, account deletion, the bucket check (9–10 Dec 2026)
+
+Committed `bc835c70` at 19:47 London on 9 Dec, and pushed after 00:00 (the release window).
+Contract: `docs/FIFTY-TO-ONE.md`, "Housekeeping (FTO-2.5)" and "The live trial". No rules deploy:
+every new node sits under `fifty_to_one`, which is already closed to every client.
+
+### What shipped
+
+1. **The winner.**
+   - **Recording it:** a founder uses **Record the winner** on `/admin/fifty-to-one`. It must be one standing entry, chosen by number; the keeper and readers are refused.
+   - **What's kept:** `fifty_to_one/winner` holds the number and the names and generations of its two files.
+   - **Changing it:** allowed until the dry run writes its plan, and fixed after that (409 `fixed`).
+   - **Logging:** each record is logged as `winner`, and each change as `winner:changed`.
+2. **The 8 May deletion (F11).**
+   - **On the clock:** both steps ride the existing 15-minute tick, a new step in `proofs-mail.yml` running `scripts/fifty-to-one/housekeeping.mjs --apply`, so nothing needs dispatching.
+   - **The dry run, from 09:00 London on Monday 3 May 2027:**
+     - It writes the plan: every object that goes, and the winner's manuscript and synopsis, which stay. Each object is recorded with its generation and MD5.
+     - It deletes nothing.
+     - Founders see the plan on the admin page. A staged upload shows only as "staging", because its name carries a uid.
+   - **The run, from 09:00 London on Saturday 8 May 2027:**
+     - It deletes exactly that plan and nothing else, once, then records `done`.
+     - It goes through the guard's new **manifest mode**:
+       - for this bucket only;
+       - deletes only;
+       - each object's name, generation, MD5 and size are written and read back first, never the bytes;
+       - each delete is made only at the recorded generation.
+     - It is named in `EXEMPT` with a new reason, `manifest-only`. CI fails any other script that asks for manifest mode. That took the exemption cap from 8 to 9, as a reviewed diff.
+   - **It refuses**, and the admin page says why in words, if:
+     - a founder has pressed **Hold the deletion** (logged; **Release the hold** undoes it);
+     - no winner is recorded;
+     - there is no plan;
+     - the plan includes the winner's files;
+     - any object has changed (generation or MD5) since the plan.
+   - **One reading of mine:** an object in the plan that is already *gone* is counted, not refused. Only an account deletion or the sweep can take one, and refusing would block the whole deletion for good. Tell me if you want that to refuse too.
+3. **The staging sweep.** Each tick deletes any `staging/` object **older** than 24 hours (exactly 24 hours isn't older), through the same manifest mode.
+4. **Test entries (F10).**
+   - **Clear test entries** (founders, logged) removes every test entry:
+     - its files under `test/`;
+     - its record and identity;
+     - its claim;
+     - its mail ledger.
+   - The T- tally stays, so a number is never given twice; Resend remembers an idempotency key for a day.
+   - **From 00:00 London on Tuesday 5 January 2027:**
+     - test mode is off for everyone, whatever a flag says (the form, `/me`, the admin read);
+     - turning it on is refused;
+     - the tick removes every flag and clears any test entry still there.
+5. **Deleting an account (F5).** A new `fiftyToOne` step in `POST /api/account/delete` runs before Auth.
+   - **What goes, at once:**
+     - the entry's files;
+     - its identity record;
+     - its claim;
+     - its mail ledger.
+   - **What's left:** only `{ state: 'void', why: 'withdrawn' }` under its number.
+   - **The place:** a standing entry frees its place exactly once (a `place: 'owed'` marker makes a retry safe). The latch is untouched.
+   - **Before 8 April:** withdrawing the winner also clears the winner (logged).
+   - **From Thursday 8 April 2027:** the winner's manuscript and synopsis stay, and everything else still goes at once.
+   - **Cost:** an account with no entry pays 2 subrequests. The limits suite showed today's heaviest deletion already used **44 of its 45** in one call, so it now takes **two** calls. The page makes the second one itself, so the reader sees no difference. The test now caps it at two.
+6. **The bucket check.**
+   - It is `testIamPermissions` on `calvary-scribblings-fifty-to-one-entries`, read-only, run by the tick as each account:
+     - the live Functions' account, from `/api/fifty-to-one/tick`;
+     - the workflow's account, from the script.
+   - **Output:** the permissions granted and any missing, in the run's log and on the admin page ("The manuscripts bucket"). Nothing else is printed or recorded, and no part of `FIREBASE_SERVICE_ACCOUNT`, its address included.
+   - I never called it against production myself. Its first real answers come from the scheduled runs, below.
+
+### What the 8 May run deletes, and what is left afterwards
+
+| node or path | 8 May |
+|---|---|
+| `gs://calvary-scribblings-fifty-to-one-entries/entries/F2O-nnn/manuscript.*` and `synopsis.txt`, every entry but the winner | **deleted** |
+| `…/staging/*` named in the plan (normally none left by then: the sweep takes them at 24 hours) | **deleted** |
+| `…/test/*` (normally none: cleared on 5 January) | **deleted** if any remain |
+| the winner's `entries/F2O-nnn/manuscript.*` and `synopsis.txt` | **kept** |
+| any object that arrived after the plan | **left alone** |
+| `fifty_to_one/entries/*` (title, word count, received, country, file and synopsis pointers, consents, eligibility, state) | **left** (ruling: "alone for now"), pointing at deleted objects |
+| `fifty_to_one_identities/*` (uid, full name, pen name, email, original file name) | **left** |
+| `fifty_to_one/claims/*` (uid → entry number) | **left** |
+| `fifty_to_one/mail/*` (attempts, state, Resend id) | **left** |
+| `fifty_to_one/tally`, `control`, `keepers`, `access_log`, `winner` | **left** |
+| `fifty_to_one/housekeeping/*` (the plan, with object names, the deletion's state, the sweep, the bucket checks) | **left** |
+| `gs://calvary-scribblings-default-rtdb-backups/guard/fifty-to-one-housekeeping/…` (the guard's manifests and backups of the housekeeping paths) | **written** by the run; expire after 30 days |
+
+### For the privacy note: everything stored about an entrant
+
+Regions:
+- the database and its backups are in `europe-west1` (Belgium);
+- the manuscripts bucket is in `europe-west2` (London).
+
+| what | where (region) | who can see it | when it is deleted |
+|---|---|---|---|
+| Manuscript (the file's bytes) | `gs://calvary-scribblings-fifty-to-one-entries/entries/F2O-nnn/manuscript.{docx,pdf}` (London). No soft delete, no versioning, not in the vault | no client. The Functions' account; founders by a 60-second signed download | on 8 May 2027 (except the winner's), or **at once** on account deletion (the winner's kept from 8 April) |
+| Synopsis | `…/entries/F2O-nnn/synopsis.txt` (London), same | the same | the same |
+| The upload while it is checked | `…/staging/{uid}/{nonce}` (London) | no client; the Functions' account | at once when the entry finishes or fails; otherwise by the sweep after 24 hours |
+| Title, word count, time received, country, file pointer (object name, generation, MD5, size, type), synopsis pointer and word count, rules version, consents, eligibility (status, reason, note, who set it, when), state | `fifty_to_one/entries/F2O-nnn` (Belgium) | no client; founders and the names keeper through the admin list (no names) | on account deletion, replaced by a void marker. 8 May leaves it (ruling). Daily database backups keep it 30 days, and the vault's copy of them at least 30 (its maximum, 60 as set, is Ikenna's open ruling) |
+| Full name, pen name, email, account uid, original file name | `fifty_to_one_identities/F2O-nnn` (Belgium) | no client; **the names keeper only** (founders never), each view logged | **at once** on account deletion. 8 May leaves it (ruling). Database backups as above |
+| The account's claim (uid → entry number, when) | `fifty_to_one/claims/{uid}` (Belgium) | no client; the Functions | at once on account deletion. Database backups as above |
+| The confirmation's ledger (attempts, state, times, Resend's message id; no address) | `fifty_to_one/mail/F2O-nnn` (Belgium) | no client; the Functions | at once on account deletion. Database backups as above |
+| The confirmation email itself (address, number, title, file name, size) | sent through Resend | Resend; the writer | under Resend's own retention, which this repo doesn't set (not checked from here) |
+| Access log lines naming the entry number (eligibility changes, downloads, withdrawal) | `fifty_to_one/access_log` (Belgium), uids and times only | founders, on the admin page (uids cut to 6 characters) | not deleted yet (no ruling) |
+| A staged upload's name in the plan (carries the uid) | `fifty_to_one/housekeeping/plan` and the guard's manifest (Belgium) | founders see it only as "staging" | the manifest expires after 30 days; the plan node stays (no ruling) |
+| Test entries (founders only) | `fifty_to_one/test/*` and `…/test/T-nnn/*` | founders and the names keeper | **Clear test entries**, or the tick from 00:00 on 5 January 2027 |
+| The account itself (email, sign-in) | Firebase Auth, and the vault's encrypted account export | the site, as for any reader | on account deletion, as for any reader |
+
+Logs (Functions, Actions) carry outcome codes, counts and permission names only: no name, email,
+uid, title or file name. The browser stores nothing of an entry.
+
+### Tests
+
+**On the emulators under `demo-calvary-fto`, with Resend stubbed and the clock injected.**
+- **`test:fto:emulator`: 85, 21 of them new** (`tests/fifty-to-one/house.emulator.test.mjs`). They cover:
+  - Clear test entries;
+  - test mode at 00:00 on 5 January, either side;
+  - test entries never touching the tally;
+  - F5 before 8 April, including for the winner;
+  - F5 from 8 April, where the winner's files stay;
+  - an account with no entry;
+  - the winner: founders only, standing only, changed, then fixed;
+  - the dry run deleting nothing;
+  - the run: exactly the plan, once, with a manifest and no bytes in the backup bucket;
+  - every refusal: held, no winner (so no plan), plan holding the winner's files, a changed object;
+  - an object already gone;
+  - a dry run of the script writing nothing;
+  - the sweep's 24-hour edge;
+  - the guard's manifest-mode refusals;
+  - the bucket check as both accounts, with no address recorded or printed;
+  - nothing reaching outside.
+- **The pure decisions:** `tests/ci/fifty-to-one-housekeeping.test.mjs`, 9 tests, including the four dates in London time.
+- **The browser** (`test:fto:form`): 16 passed (1 opt-in screenshot test skipped), 3 of them new:
+  - recording the winner, holding the deletion, the bucket check and the log;
+  - the plan shown after the dry run, the winner fixed, and a refusal said in words;
+  - Clear test entries, and test mode showing as closed on 5 January.
+- **Under Node 22, all of these passed:**
+
+| suite | result |
+|---|---|
+| `test:ci` | 2025 |
+| lint | held at 218 |
+| `test:account` | 217 |
+| `test:account:emulator` | 33 |
+| guard emulator | 15 |
+| guard-wrapped | 25 + 27 |
+| `test:limits:emulator` | 17 |
+| `test:program` | 21 |
+| W3 money | 54 |
+| `next build` | passed |
+| page suite | 18 |
+
+### Live checks and runs
+
+- **Live:** `bc835c70` pushed at 00:00 London on 10 Dec (branch, then `main` by fast-forward). `build.json` showed `bc835c7031d2` at 00:06.
+- **GET and HEAD after the deploy:** every answer matched the before-snapshot except `GET /api/fifty-to-one/tick`, which went from 404 to 405, as expected (it takes POST only, like `mail-tick`). The status body is unchanged: `{"control":"auto","full":false,"rules":false}`.
+- **Runs on `bc835c70`:** all finished green. On push: reader tests ×2, rules and hygiene ×2, account scrub. Scheduled and ticker runs: proofs mail, account scrub, covers, index reconcile, edition, push announce, scheduled withdrawals, square horizon. Nothing was re-run, cancelled or dispatched by this round.
+- **The first housekeeping tick** (proofs mail, 00:07): the tick answered 200 in one call. Test mode is open, cleared 0 entries and 0 files. Swept 0, no plan, deletion waiting, deleted 0. The guard backed up and wrote one path (the bucket check's record).
+- **The bucket check:**
+
+  | account | granted | missing |
+  |---|---|---|
+  | live Functions | `storage.objects.create`, `delete`, `get`, `list` | none |
+  | workflow | `storage.objects.create`, `delete`, `get`, `list` | none |
+
+  The workflow's account also holds `create`, which housekeeping doesn't need. It is reported, not changed.
+- No rules deploy was needed.
+
+### Ikenna: the live trial
+
+The steps are in `docs/FIFTY-TO-ONE.md`, "The live trial (Ikenna, test mode)", and here:
+
+1. **Before 00:00 on 5 January,** sign in on your Mac and open **calvaryscribblings.co.uk/admin/fifty-to-one**. Press **Turn test mode on**. It says "On. The form shows for you on the live page…".
+2. Open **calvaryscribblings.co.uk/fifty-to-one** and press the button at the top. The form opens for you alone.
+3. Enter with a file saved from **Word**. You see **T-001** and "We’ve emailed…", and an email whose subject begins **[Test]** arrives.
+4. On the admin page press **Let me enter again**, then enter with a file downloaded from **Google Docs** (File → Download → Microsoft Word). You get **T-002**.
+5. **On your phone,** sign in, press **Let me enter again** on the admin page if the form says you've entered, and enter with a **Pages** export (File → Export To → Word). You get **T-003**.
+6. Back on the Mac, reload the admin page. Under **Test entries** you see T-001 to T-003, each marked **Test entry**, with no names.
+7. Press **Download manuscript** on T-002. It saves as `T-002-manuscript.docx`.
+8. In **The names keeper**, type her account's email and press **Grant access**.
+9. She signs in on her own device and opens the same page. She sees your three test entries **with** your name, pen name and email, and the eligibility controls, but no downloads and no switch.
+10. She (or you) marks T-003 **Ineligible**, picks a reason ("Other" needs a note), and presses **Save**. "Entries standing" stays at 0.
+11. Press **Show the access log**. You see the grant, her view, the eligibility change and your download.
+12. Press **Clear test entries** and confirm. It says "No test entries yet." Then press **Turn test mode off**. If you forget, it all happens by itself at 00:00 on 5 January.
+
+---
+
 ## FTO-2.4b — the admin list (9 Dec 2026)
 
 Live as `990bfd48` (18:23 London), built to Ikenna's rulings of 9 December. Contract:
