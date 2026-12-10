@@ -486,24 +486,76 @@ function activeInObjectStream(text, dict) {
   return activeName(text, starts, (s) => { const k = starts.indexOf(s); return k + 1 < starts.length ? starts[k + 1] : text.length; });
 }
 
+// ── FTO-3.3: THE PDF CHECK SCANS THE FILE'S BYTES IN PLACE ──────────────────────────────────
+// Until FTO-3.3 it turned the whole file into one string a character at a time, and a 10 MB PDF
+// peaked at 360–384 MB in the entry Function (Cloudflare allows 128 MB an isolate; FTO-3.2's report).
+// Now it never builds a whole-file string and never copies the file:
+//   · "/Encrypt" and the streams are found by searching the bytes where they lie;
+//   · the only strings are the STRUCTURE (the file with every stream's bytes cut out, as before), the
+//     2,048 characters before each stream (its dictionary, as before), and each object stream's
+//     inflated text, which is read, checked and dropped before the next is opened;
+//   · strings are made with String.fromCharCode over chunks, flat and one byte a character.
+// It decides exactly as before, byte for byte the same rules: tests/ci/fifty-to-one-pdf-check.test.mjs
+// runs this and the frozen FTO-3.2 check (tests/fifty-to-one/legacy/) on the same files and requires
+// identical answers. The inflation budget is unchanged (LIMITS.pdfInflated, 64 MB in all).
+
+/** Bytes to a string, one character a byte (as the old ascii() made them), without a char-by-char rope. */
+function latin1(u8, from = 0, to = u8.length) {
+  const parts = [];
+  for (let i = from; i < to; i += 0x2000) parts.push(String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + 0x2000, to))));
+  return parts.join('');
+}
+
+/** Where `pat` (bytes) next starts in `b` at or after `from`, or -1. */
+function bytesAt(b, pat, from) {
+  const first = pat[0];
+  for (let i = b.indexOf(first, from); i >= 0 && i <= b.length - pat.length; i = b.indexOf(first, i + 1)) {
+    let k = 1;
+    while (k < pat.length && b[i + k] === pat[k]) k++;
+    if (k === pat.length) return i;
+  }
+  return -1;
+}
+const BYTES = (t) => Uint8Array.from(t, (c) => c.charCodeAt(0));
+const ENCRYPT = BYTES('/Encrypt'), STREAM = BYTES('stream'), ENDSTREAM = BYTES('endstream');
+// What \s matches in a string made one character a byte: tab, LF, VT, FF, CR, space, and NBSP (0xA0).
+const isSpace = (c) => (c >= 9 && c <= 13) || c === 32 || c === 160;
+const isDigit = (c) => c >= 48 && c <= 57;
+
+/** /\/Encrypt\s*(\d+\s+\d+\s+R|<<)/ anywhere in the file, tested on the bytes. */
+function encrypted(b) {
+  for (let i = bytesAt(b, ENCRYPT, 0); i >= 0; i = bytesAt(b, ENCRYPT, i + 1)) {
+    let k = i + ENCRYPT.length;
+    while (k < b.length && isSpace(b[k])) k++;
+    if (b[k] === 0x3c && b[k + 1] === 0x3c) return true;               // <<
+    const run = (test) => { const s = k; while (k < b.length && test(b[k])) k++; return k > s; };
+    if (run(isDigit) && run(isSpace) && run(isDigit) && run(isSpace) && b[k] === 0x52) return true; // n g R
+  }
+  return false;
+}
+
 async function checkPdf(b) {
-  const raw = ascii(b, 0, b.length);
   // An encrypted PDF's objects cannot be read, so they cannot be checked; and a manuscript the
   // team cannot open is no entry. (Exporters write no encryption unless asked for a password.)
-  if (/\/Encrypt\s*(\d+\s+\d+\s+R|<<)/.test(raw)) return { ok: false, reason: 'encrypted' };
+  if (encrypted(b)) return { ok: false, reason: 'encrypted' };
   let budget = LIMITS.pdfInflated;
-  let skeleton = '';
+  const skeleton = [];                                     // the structure: the file less every stream's bytes
   let fonts = false;                                       // FTO-3.1: a font anywhere means text can be read
   let from = 0;
-  const streamRe = /stream\r?\n/g;
-  for (let m = streamRe.exec(raw); m; m = streamRe.exec(raw)) {
-    if (raw.slice(Math.max(0, m.index - 3), m.index) === 'end') continue; // "endstream"
-    const start = m.index + m[0].length;
-    const end = raw.indexOf('endstream', start);
+  // as /stream\r?\n/g: "stream", then LF or CR LF; a miss moves on one byte
+  for (let pos = 0; ;) {
+    const at = bytesAt(b, STREAM, pos);
+    if (at < 0) break;
+    const nl = b[at + 6] === 0x0a ? 1 : (b[at + 6] === 0x0d && b[at + 7] === 0x0a ? 2 : 0);
+    if (!nl) { pos = at + 1; continue; }
+    const matchEnd = at + 6 + nl;
+    if (at >= 3 && b[at - 3] === 0x65 && b[at - 2] === 0x6e && b[at - 1] === 0x64) { pos = matchEnd; continue; } // "endstream"
+    const start = matchEnd;
+    const end = bytesAt(b, ENDSTREAM, start);
     if (end < 0) break;
-    skeleton += raw.slice(from, start);
+    skeleton.push(latin1(b, from, start));
     from = end;
-    const head = raw.slice(Math.max(0, m.index - 2048), m.index);
+    const head = latin1(b, Math.max(0, at - 2048), at);
     const dict = head.slice(head.lastIndexOf('<<'));
     if (/\/Type\s*\/ObjStm\b/.test(dict)) {
       let body = b.subarray(start, end);
@@ -517,20 +569,21 @@ async function checkPdf(b) {
         // cannot be checked.
         if (error) return { ok: false, reason: error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
         budget -= out.length;
-        text = ascii(out, 0, out.length);
+        text = latin1(out);
       } else if (/\/Filter/.test(dict)) {
         return { ok: false, reason: 'pdf_unreadable' };                  // an object stream we cannot open
       } else {
-        text = ascii(body, 0, body.length);
+        text = latin1(body);
       }
       if (activeInObjectStream(text, dict)) return { ok: false, reason: 'pdf_active_content' };
       if (!fonts && /\/Type\s*\/Font\b/.test(text)) fonts = true;
     }
-    streamRe.lastIndex = end + 9;
+    pos = end + 9;
   }
-  skeleton += raw.slice(from);
-  if (activeInStructure(skeleton)) return { ok: false, reason: 'pdf_active_content' };
-  if (!fonts && !/\/Type\s*\/Font\b/.test(skeleton)) return { ok: false, reason: 'no_text' };
+  skeleton.push(latin1(b, from, b.length));
+  const structure = skeleton.join('');
+  if (activeInStructure(structure)) return { ok: false, reason: 'pdf_active_content' };
+  if (!fonts && !/\/Type\s*\/Font\b/.test(structure)) return { ok: false, reason: 'no_text' };
   return { ok: true, kind: 'pdf', ext: 'pdf', contentType: PDF_TYPE };
 }
 
