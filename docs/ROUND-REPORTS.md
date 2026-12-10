@@ -4,6 +4,158 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.5: the judges' emails, built to the approved mock, wording and all (10 Dec 2026)
+
+The five emails Ikenna approved on 10 December, word for word: the welcome; round one is open; an
+entry added (a third reading, a tie reading, or from another judge's pile); the reminder, automatic and
+by hand; round one is closed. Each is HTML and plain text with the same words, in the confirmation
+email's layout plus the mock's OPEN THE JUDGING ROOM button, from Calvary Scribblings, with replies to
+contact@calvaryscribblings.co.uk. Live at 12:51 (`8aa4255a`).
+
+**The deploy sent nothing to anyone, and no email went to any real judge from this round's checks.**
+A welcome needs the marker a grant now writes (or "Send the welcome"), and the round's other emails
+need the marker written when round one opens; nothing made before this deploy has either. The first
+mail tick on the new build planned nothing: `judges: planned=0 due=0 sent=0 failed=0 gaveUp=0 void=0 raced=0` (12:58). No rules deploy was needed (`fifty_to_one` is
+closed to every client; only the Functions write there).
+
+### What was built
+
+- **The words** (`app/lib/fiftyToOneJudgeMail.js`): every subject, heading and line from the mock's
+  five emails and part 6's table, and the four lines its header derives. Entries by number only: the
+  composer takes entry numbers and counts and nothing else, and checks every number against its
+  pattern, so a title or a writer's name can't reach an email. One to ten in words in sentences and
+  headings, 11 up in figures, the box in figures; no comma before "and"; in the HTML an entry number
+  never breaks across a line. Every due time is "23:59 London time" with the Nigeria line.
+- **When each goes** (`planJudgeMail`), from the round as it stands every time:
+  - the welcome when a founder grants access. A judge given access before this round gets it only
+    from the new **Send the welcome** beside them in the judges list, shown until one has gone (and
+    again if one is given up). A welcome sent once round one is open has no ROUND ONE OPENS row and no
+    "The room stays empty until then…" line;
+  - round one is open, to each judge with a pile, with their own count;
+  - an entry added: a third reading (due Tue 26 Jan); a tie reading (Wed 27 Jan); a step-aside (Sun
+    24 Jan); a founder's hand-over after the deadline (Tue 26 Jan). Entries that reach a judge
+    together go in one email;
+  - reminders: the first mail tick from 09:00 London on Thu 21 and Sun 24 Jan, to every judge with
+    round-one entries still to score; and from 09:00 on the day any other reading is due, to the judge
+    who still has it. **Remind those still reading** sends the same at once, at most once every 12
+    hours to each judge. The admin shows who it would reach now and when each judge was last reminded
+    (a new LAST REMINDED column). One email per judge per send, covering everything they still have
+    to score, each with its due date;
+  - round one is closed, once the result is final (after any tie readings), to every judge on the
+    panel.
+- **Sent once, safely** (`functions/api/fifty-to-one/_judgeMail.js`), on the entrant emails' path:
+  a key for each email, claimed create-only in a ledger (`fifty_to_one/judge_mail/`, the test round's
+  apart), Resend's idempotency key the same for every attempt, and the 15-minute mail tick's retry
+  (six attempts or 23 hours). The action that makes an email due sends it at once through `waitUntil`;
+  the tick sends what the clock made due and retries the rest. Nothing goes to a judge no longer on
+  the panel, or about an entry that has left the round or that the judge has already scored; a claimed
+  email that stops being due is closed. The address is read from the judge's account at send time;
+  the ledger keeps the uid. Logs print counts only.
+- **The pile shows the same due dates as the emails**, tie readings and hand-overs included, and the
+  reading view's top line shows the reading's own date.
+- **The test round:** the same emails to test judges only, "[Test] " first, the real round's dates,
+  the button's link opening the test room. No automatic reminders; the button works. Plain steps to
+  see every email on the live site are in `docs/FIFTY-TO-ONE.md` ("Seeing every email in the test
+  round").
+- **CLAUDE.md:** the freeze. Until 23:59 on Mon 11 Jan 2027 nothing changes the entry body's format or
+  what the entry Function accepts; a fix that needs such a change stops and asks first.
+
+### Cases the mock doesn't draw: for Ikenna
+
+No new sentence was written. Where a case needed one, it uses the nearest case's wording:
+
+1. **Several third readings reaching one judge at once.** A tie at 25th can send more than one to the
+   same judge. Subject "Fifty to One: two third readings for you", heading "Two third readings for
+   you.", first line "F2O-038 and F2O-040 need a third reading (rule 8.3). You’ll find them at the top
+   of your pile." (the tie reading's line, in the plural), then the sealed-scores line.
+2. **The box's plural label, ENTRIES,** wherever more than one entry number is listed.
+3. **A reminder covering more than one due date** (say, round-one entries and a third reading): the box
+   gives each date with its own entries (ENTRY or ENTRIES, then DUE), in place of the one SCORES DUE
+   row.
+4. **A reminder to a judge who has scored none yet** reads "You’ve scored none of your 20 entries —
+   thank you — and 20 are still to go." The mock never draws zero; you may prefer different words.
+5. **From another pile** drops the third reading's closing line ("The first two scores stay
+   sealed…"), which isn't true of such an entry. Nothing replaces it.
+6. **"One left"** uses part 6's first line exactly: "You’ve scored 19 of your 20 entries — thank you —
+   and one is still to go." It doesn't open with "A reminder that round one’s scores are due soon."
+7. **A step-aside after the deadline** is due Tuesday 26 January, as a hand-over is, not Sunday 24,
+   which has passed.
+8. **A step-aside on a third or tie reading** sends the new judge the third-reading email, since it is
+   their third reading, not "from another pile".
+9. **The 09:00 reminder steps aside** for a judge a founder reminded by hand since 09:00 that day, so
+   nobody gets two the same morning. The button's 12 hours counts every reminder, the automatic ones
+   included.
+10. **In the plain-text version** an entry number can't be held on one line (the reader's mail app
+    wraps it); the HTML holds it.
+11. **Words outside the emails** (admin and room only): "Send the welcome", "Welcome sent, …",
+    "Welcome on its way", "LAST REMINDED", "It would reach … . Each judge at most once every 12 hours.",
+    "Nobody to remind just now.", and on a pile card ". Due Tuesday 26 January." after an entry's state
+    when its date isn't the round's.
+
+**Found, not fixed (it was here before this round):** a founder's hand-over turns a judge's third or
+tie reading into an ordinary handed-over entry. A handed-over third reading still gets its third score,
+but **a handed-over tie reading is no longer counted as the tie's reading, so closing the round would
+wait on it for ever**, and it shows Tuesday 26 January rather than Wednesday 27. It matters only if a
+tie reading is still unscored when a founder hands that judge's entries over. A one-line fix is to keep
+the assignment's kind on a hand-over. I can make it on your yes.
+
+### Tests
+
+Everything under Node 22.
+
+| suite | result |
+|---|---|
+| `test:ci` | 2086: 2085 passed, 1 skipped (the opt-in big-file part, as before); 16 new in `tests/ci/fifty-to-one-judge-mail.test.mjs` |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 158 passed (147 + 11 new in `judge-mail.emulator.test.mjs`) |
+| `test:fto:form` (browser) | 32 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed, `/fifty-to-one/judging` exported (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| Pages Functions bundle (`wrangler pages functions build`) | compiled |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs` / `test:proofs:emulator` | 22 / 106 passed |
+| `test:program` (the program guard) / `test:store-webhook:emulator` | 21 / 28 passed |
+
+The new tests:
+- **The words** (`tests/ci/fifty-to-one-judge-mail.test.mjs`): every subject, heading and line of the
+  five emails and part 6, pinned word for word in both versions; the numbers rule; lists without a
+  comma before "and"; entry numbers held whole; the Nigeria line under every due time; "[Test] " and
+  the test room's link. Every non-number (a title, a name, markup, a short number) is refused, and
+  extra fields never reach an email.
+- **When each goes** (same file): no email without the new markers; the 09:00 London edges (08:59
+  none, 09:00 and a later tick that day yes, the next day none); 21 and 24 Jan to everyone; 26 and 27
+  Jan to the judge with a reading due; none in the test round or once closed; nothing for a removed
+  judge, an entry gone or already scored; entries grouped by when they came.
+- **For real against the emulators** (`tests/fifty-to-one/judge-mail.emulator.test.mjs`):
+  - every trigger through the Functions: a grant, "Send the welcome", opening, a third reading,
+    stepping aside, a hand-over (several in one email), a tie reading, closing, the 09:00 reminders,
+    the button and its 12 hours;
+  - once only: at once from the action, never again from the tick; a failed or timed-out send retried
+    with the same key and delivered once; given up after six attempts, which brings the welcome's
+    button back;
+  - a removed judge and an entry ruled out before its email goes;
+  - the test round;
+  - in every email sent: no title, no entry text and no judge's name. No address in the ledger or the
+    logs.
+
+### Live checks and runs
+
+- Pushed at 12:46 London; the site served `8aa4255a` from 12:51:15 (`/build.json`).
+- GET and HEAD only, before (`~/fto-live/before-fto35.txt`) and after (`~/fto-live/after-fto35.txt`):
+  identical apart from the build: every page and endpoint answers as before, the status body unchanged
+  (`{"control":"auto","full":false,"reopened":false,"rules":true}`), the sitemap still lists the rules
+  and the privacy note.
+- Every run on the new build watched to completion: **24 of 25 succeeded** (rules and hygiene ×2, reader
+  tests, push announce ×2, edition ×5, index reconcile ×2, account scrub ×3, covers apply and schedule
+  ×2, proofs mail ×4, square horizon, scheduled withdrawals). **One failed:** "reader tests" on the
+  branch push, in the Book Store door test (`tests/gateway/doors.spec.mjs`: "the shop never signalled
+  ready in 3 walks"). This round touched no store or gateway file; the same workflow on the same
+  commit (the push to `main`) passed; and run 48446384481, before this round, failed the same way. It
+  reads as an existing flaky test, not this round's. Not re-run.
+
+---
+
 ## FTO-3.4: entry day under load — one copy of each upload, a ceiling on unpacking, and every entry finished or undone (10 Dec 2026)
 
 Cloudflare's 128 MB is per isolate, shared by every request the isolate is handling, and on 5 January
