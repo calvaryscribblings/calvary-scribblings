@@ -2,7 +2,8 @@
 // Ruling 1 (Ikenna, 10 Dec 2026): it KEEPS paragraphs, chapter headings, italics, bold and scene
 // breaks, and DROPS fonts, images, headers, footers and page numbers, so every entry reads the same.
 //
-// Runs in the scheduled job under Node, never in a Function (item 0: a Function has 10 ms of CPU).
+// Runs in the scheduled job under Node, never in a Function: a copy takes as long as it needs there, and
+// pdf.js is Node code. (FTO-3.1 said "10 ms of CPU"; the account is on Workers Paid, 30 s, FTO-3.2.)
 // Pure apart from the PDF library: bytes in, a copy out. It never prints: the job's logs are public,
 // so pdf.js is silenced (verbosity 0) and every failure is a CODE, never a parser's own message.
 //

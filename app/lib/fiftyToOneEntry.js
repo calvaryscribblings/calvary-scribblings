@@ -298,7 +298,8 @@ async function remoteLink(b, entries) {
 }
 
 // ── FTO-3.1, ruling 5: THE DOOR CHECK. A file with no readable text is turned away at the form, decided
-// CHEAPLY from the file's structure, never by extracting its text (the entry Function has 10 ms of CPU):
+// CHEAPLY from the file's structure, never by extracting its text (a request's CPU and its 128 MB matter;
+// the account is on Workers Paid since 18 Nov 2026, 30 s of CPU a request, FTO-3.2):
 //   · Word: the main document part is inflated a chunk at a time only until TEXT_ENOUGH letters have
 //     been seen inside its <w:t> elements, and never past TEXT_HEAD bytes. A novel shows that many in its first
 //     few kilobytes. A part that ENDS with fewer is "no text" (pictures pasted into Word). A part

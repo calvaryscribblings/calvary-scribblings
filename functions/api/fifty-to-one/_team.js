@@ -52,6 +52,19 @@ export async function serviceTokenWithAuth(env) {
   return mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY, `${SCOPES} https://www.googleapis.com/auth/identitytoolkit`);
 }
 
+/** FTO-3.2 — the account with this email: { uid, emailVerified }, or null. The email is dropped. */
+export async function accountForEmail(authToken, email) {
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ email: [email] }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`lookup_${res.status}`);
+  const u = (await res.json())?.users?.[0];
+  return u?.localId && isId('uid', u.localId) ? { uid: u.localId, emailVerified: u.emailVerified === true } : null;
+}
+
 /** The uid of the account with this email, or null. The email is used for the lookup and dropped. */
 export async function uidForEmail(authToken, email) {
   const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup', {

@@ -1,4 +1,5 @@
-// FTO-3.1, item 0 — what one entry costs in CPU, against Cloudflare's free plan (10 ms a request).
+// FTO-3.1, item 0 — what one entry costs in CPU. (Measured against the free plan's 10 ms a request; FTO-3.2
+// corrected that: the account is on Workers Paid since 18 Nov 2026, 30 s of CPU a request by default.)
 //
 //   firebase emulators:exec --only auth,database,storage --project demo-calvary-fto \
 //     "node tests/fifty-to-one/cpu.measure.mjs <dir with the files>"

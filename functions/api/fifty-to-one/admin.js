@@ -34,6 +34,7 @@ import { MODES, json, patchRoot, putIfUnchanged, readPath, readState, removePath
 import { isId } from '../../../app/lib/ids.js';
 import { HOUSE_PATHS, testModeOpen, winnerChangeable } from '../../../app/lib/fiftyToOneHousekeeping.js';
 import { houseForAdmin, clearTestEntries } from './_house.js';
+import { ROUND_PATHS } from '../../../app/lib/fiftyToOneRounds.js';
 
 // `state` is what the page's button shows now, by the server's clock (never "open" while the
 // rules are unpublished). `testMode` is the calling founder's own.
@@ -138,6 +139,9 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
     try { uid = await uidForEmail(await serviceTokenWithAuth(env), email); } catch { return json({ error: 'Couldn’t look that account up just now.' }, 502); }
     if (!uid) return json({ error: 'No Calvary account uses that email address.', code: 'unknown' }, 404);
     if (founderUid(uid)) return json({ error: 'A founder can’t be the names keeper.', code: 'founder' }, 409);
+    // FTO-3.2 (rule 8.2): a judge can't be the names keeper, on the real panel or the test one
+    const [j, tj] = await Promise.all([readPath(env, token, ROUND_PATHS.judge(uid, false)), readPath(env, token, ROUND_PATHS.judge(uid, true))]);
+    if (j.value || tj.value) return json({ error: 'A judge can’t be the names keeper (rule 8.2).', code: 'judge' }, 409);
     await patchRoot(env, token, { [KEEPER_PATHS.keeper(uid)]: { grantedAt: now, grantedBy: me.localId } });
     await logAccess(env, token, { by: me.localId, action: 'grant', target: uid, at: now });
     return json({ ...view(state, now, testMode), keeper: { uidTail: uid.slice(-6), grantedAt: now } });
@@ -150,8 +154,11 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
   }
   if (action === 'accessLog') {
     const all = (await readPath(env, token, KEEPER_PATHS.log)).value || {};
+    // FTO-3.2: a judge's lines read as a judge's, not the keeper's
+    const [jr, jt] = await Promise.all([readPath(env, token, ROUND_PATHS.judges(false)), readPath(env, token, ROUND_PATHS.judges(true))]);
+    const judgeUids = new Set([...Object.keys(jr.value || {}), ...Object.keys(jt.value || {})]);
     const lines = Object.values(all).filter((l) => l && typeof l === 'object')
-      .map((l) => ({ at: Number(l.at) || 0, by: l.by === 'system' ? 'system' : founderUid(l.by) ? 'founder' : 'keeper', byTail: l.by === 'system' ? '' : String(l.by || '').slice(-6), action: String(l.action || ''), target: typeof l.target === 'string' ? (/^(F2O|T)-/.test(l.target) ? l.target : l.target.slice(-6)) : null }))
+      .map((l) => ({ at: Number(l.at) || 0, by: l.by === 'system' ? 'system' : founderUid(l.by) ? 'founder' : judgeUids.has(l.by) && !keepers[l.by] ? 'judge' : 'keeper', byTail: l.by === 'system' ? '' : String(l.by || '').slice(-6), action: String(l.action || ''), target: typeof l.target === 'string' ? (/^(F2O|T)-/.test(l.target) ? l.target : l.target.slice(-6)) : null }))
       .sort((a, b) => b.at - a.at).slice(0, 200);
     return json({ lines });
   }

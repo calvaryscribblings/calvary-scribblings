@@ -472,8 +472,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
 
 ### Reading copies (FTO-3.1)
 
-- **Made by the scheduled job, under Node, never in a Function** (a Function has 10 ms of CPU on the
-  free plan; item 0 of FTO-3.1's report has the numbers). `scripts/fifty-to-one/housekeeping.mjs`
+- **Made by the scheduled job, under Node, never in a Function**: the job can take as long as a copy
+  needs, a request can't, and the parsers (pdf.js) are Node code. (FTO-3.1 wrote "10 ms of CPU on the
+  free plan" here. That was wrong: **the Cloudflare account has been on Workers Paid since 18 November
+  2026**, with 30 seconds of CPU a request by default and 10,000 subrequests. FTO-3.1's timings are
+  well inside it. The 45-subrequest budgets of account deletion stay as they are. Memory is the limit
+  that bites: 128 MB an isolate on every plan; FTO-3.2's report has the numbers.) `scripts/fifty-to-one/housekeeping.mjs`
   runs `runReadingCopies` every 15 minutes, after the housekeeping: at most four copies a tick, for
   every real and test entry with none (or whose manuscript changed), never for a void (withdrawn) or
   ineligible one. Conversion: `scripts/fifty-to-one/reading-copy.mjs`.
@@ -536,6 +540,70 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   file's structure: a PDF whose structure and object streams name no `/Type /Font`; a Word document
   part with fewer than 100 letters in its `<w:t>` text, read a chunk at a time from its start and
   never past 256 KB (a part still going there passes).
+
+### Rulings for FTO-3.2 (Ikenna, 10 Dec 2026)
+
+| | ruling |
+|---|---|
+| — | **Round one opens** when a founder presses "Open round one": from 00:00 on Friday 15 January, and only once every standing entry is ruled eligible and its copy cleared. |
+| — | **A judge who hasn't scored their whole pile by the deadline:** a founder can hand what's left to the least busy judges. |
+| — | **The reading view blocks copying, printing and right-clicking**, on top of the judge's name across every page. |
+| — | **Judges never see each other's scores.** Once a round closes, founders see every judge's own scores, entry by entry, as well as the totals (Ikenna will use them to choose future judges). |
+| — | **The Cloudflare account is on Workers Paid since 18 November 2026** (30 s of CPU a request by default, 10,000 subrequests), not the free plan as FTO-3.1 wrote. The 45-subrequest budgets stay as they are. The limit that bites is **memory: 128 MB an isolate** on every plan (FTO-3.2's report). |
+
+### Round one (FTO-3.2; parts 1, 2 and 4 of the mock)
+
+Rules: `app/lib/fiftyToOneRounds.js`. The judges' Function: `functions/api/fifty-to-one/judging.js`;
+the founders': `functions/api/fifty-to-one/rounds.js`. The room: `/fifty-to-one/judging` (noindex); the
+founders' view: "Judging" on `/admin/fifty-to-one`.
+
+- **Judges:** a founder grants access by the email of a Calvary account with a confirmed email, and
+  types the name the panel uses (it goes across every page they read). Only the uid is kept:
+  `fifty_to_one/judges/{uid}` = `{ name, grantedAt, grantedBy }`. Founders can be judges; the names
+  keeper can't be one, and a judge can't be made names keeper (rule 8.2), either way round. Grants and
+  removals are logged; a judge holding entries still to score can't be removed (hand them over first).
+- **Opening** (founders): from 00:00 Fri 15 Jan, three judges at least, every standing entry eligible
+  and its judges' copy cleared and current. **The share-out:** each entry to two judges, spread over
+  every pair of judges as evenly as the count allows: the pair with the fewest entries so far, then the
+  lightest pair of judges, then the panel's order (granted order). 50 entries, five judges: ten pairs
+  of five, 20 entries each; 43: 17–18 each; 37: 14–15. Kept whole in `rounds/one/shareOut`.
+- **The pile** (part 1): third reads first (gold), then still to score ("Scored 7, not submitted yet",
+  "Opened, not scored yet", "Not opened yet"), then scored ("Your score: 8", "Look again"). Each judge
+  sees only their own pile, by entry number and title; anything else is refused (403 `not_yours`).
+- **Reading** (part 2): the judges' copy only, and only while it is cleared and current
+  (`copies.judges.version` = `names_check.version`); round one sends the synopsis and the paragraphs up
+  to the 5,000-word cut, never more, ending "The first 5,000 words end here.". The judge's name and
+  the entry number run faint across the page. **Blocked:** copying and cutting, the right-click menu,
+  selecting, dragging, and printing (a blank page).
+- **Scoring:** a whole number 1–10, saved as it's picked; the private note saved as it's typed
+  ("Saved at 21:14"), for the judge alone until the final; "Submit your score" locks both.
+  `rounds/one/scores/{no}/{uid}` = `{ score, note, savedAt, openedAt, submittedAt }`.
+- **"I recognise this entry"** (rule 8.7): before submitting; the assignment is marked `steppedAside`
+  (kept as the record) and the entry goes to the least busy judge who doesn't hold and never held it.
+  Logged.
+- **The least busy judge:** the fewest entries still to score, then the fewest in all, then the panel's
+  order.
+- **Third reads** (rule 8.3): when an entry's two first scores are in and five or more apart, the least
+  busy judge who hasn't read it gets it, at the top of their pile, due Tuesday 26 January (the mock's
+  date). A create-only lock (`rounds/one/thirds/{no}`) makes it once only.
+- **Sealed:** while the round is open the founders see only each judge's progress (scored, third reads
+  waiting or done, last in), never a score or a note. Judges never see another judge's score.
+- **After the deadline** (00:00 Mon 25 Jan) a founder can hand a judge's unscored entries to the least
+  busy judges not on them. Logged.
+- **An entry ruled ineligible or withdrawn** after the round opens leaves every pile, and its scores
+  don't count (the round reads "in the running" live: standing and not ineligible).
+- **Closing** (founders): from 00:00 Mon 25 Jan, once every score and third read is in. Each entry's
+  mark is the average of its two or three scores, compared exactly (as fractions); the 25 highest make
+  the longlist. **A tie at 25th** (rule 8.3): each tied entry with only two scores goes to the least busy
+  judge who hasn't read it (`kind: 'tie'`), the round shows "settling", and closing again once they are in
+  settles the cut; a tie still across it is marked **"Tie: panel votes"**. The result (`rounds/one/result`):
+  every entry's scores by judge, its mark, place ("22=") and result, the longlist and the panel tie; the
+  longlisted entries get `entries/{no}/result = { stage: 'longlist', published: false }` for round two
+  and the announcements. Founders see it all, with every judge's own scores; judges see none of it.
+- **The test round:** the same, under `fifty_to_one/test/` with test entries and test judges, no dates,
+  kept wholly apart. "Clear test entries" removes the test round (the test panel stays).
+- **Not built:** part 4's "Remind those still reading" (it would email the judges; no brief asked for
+  it), rounds two and three, the final. The note stays sealed: no one but its judge sees it yet.
 
 ## For the judging build (contract)
 

@@ -405,3 +405,18 @@ test('both pages: the same link card as /fifty-to-one, their own titles, and the
   expect(sitemap).toContain('<loc>https://calvaryscribblings.co.uk/fifty-to-one/rules</loc>');
   expect(sitemap).toContain('<loc>https://calvaryscribblings.co.uk/fifty-to-one/privacy</loc>');
 });
+
+// ── FTO-3.2: the judging room's built page ──────────────────────────────────────────────────
+// Its pile and reading views need a signed-in judge and the Functions, so they are checked against
+// parts 1, 2 and 4 in the browser suite (form.spec.mjs, at 390 px and at desktop width). Here: what
+// the static export ships.
+test('the judging room: never indexed, not in the sitemap, asks a signed-out visitor to sign in, no sideways scroll', async ({ page }) => {
+  await page.goto('/fifty-to-one/judging');
+  await page.waitForLoadState('domcontentloaded');
+  await expect(page).toHaveTitle('Fifty to One — Judging room');
+  expect(await page.locator('meta[name="robots"]').first().getAttribute('content')).toMatch(/noindex/);
+  await expect(page.locator('[data-judging]')).toContainText('Sign in to open the judging room.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const sitemap = await (await page.request.get('/sitemap.xml')).text();
+  expect(sitemap).not.toContain('/fifty-to-one/judging');
+});

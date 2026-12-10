@@ -47,6 +47,7 @@ export async function clearTestEntries(env, token) {
     [FTO_PATHS.testMailRoot]: null,
     [`${HOUSE_PATHS.testRoot}/ineligible_mail`]: null,   // FTO-2.7
     [COPY_PATHS.copiesRoot(true)]: null, [COPY_PATHS.checksRoot(true)]: null,   // FTO-3.1 (their objects are under test/)
+    [`${HOUSE_PATHS.testRoot}/rounds`]: null,   // FTO-3.2: the test round goes with its entries (the test judges stay)
   });
   return { entries, files: batch.length, more: false };
 }

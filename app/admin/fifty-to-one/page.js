@@ -19,6 +19,7 @@ import { isFounder } from '../../lib/founders';
 import { HERO_BUTTON } from '../../lib/fiftyToOne';
 import EntriesList from './EntriesList';
 import NamesCheck from './NamesCheck';
+import JudgingAdmin from './JudgingAdmin';
 import HouseCards from './HouseCards';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
@@ -50,6 +51,11 @@ const LOG_WORDS = {
   ineligible_mail: 'emailed the writer the reason for ineligibility of',
   // FTO-3.1: the names check
   view_names_check: 'opened the names check', read_copy: 'read the reading copy of',
+  // FTO-3.2: judging (test_ in front for the test round)
+  'judge:grant': 'made a judge of the account ending', 'judge:remove': 'removed from the panel the account ending',
+  'round:open': 'opened round one', 'round:close': 'closed round one', 'round:handover': 'handed on the unscored entries of the account ending',
+  'round:tie_reading': 'gave the tie at 25th place its third readings', 'round:third': 'gave a third read of',
+  'judge:read': 'read, as a judge,', 'judge:submit': 'submitted a score for', 'judge:step_aside': 'stepped aside on',
   'names_check:out': 'took a name out of', 'names_check:keep': 'kept a name (not the writer’s) in', 'names_check:undo': 'undid a names-check decision on',
   'names_check:passage': 'took a passage out of', 'names_check:passage_back': 'put a passage back in', 'names_check:clear': 'cleared for the judges', 'names_check:reopen': 'reopened',
   grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
@@ -60,7 +66,7 @@ const LOG_WORDS = {
   hold: 'held the 8 May deletion', 'hold:released': 'released the hold on the 8 May deletion', clear_tests: 'cleared the test entries',
   withdrawn: 'withdrew, on an account deletion,',
 };
-const BY_WORDS = (l) => (l.by === 'founder' ? 'A founder' : l.by === 'system' ? 'The site' : `The names keeper (…${l.byTail})`);
+const BY_WORDS = (l) => (l.by === 'founder' ? 'A founder' : l.by === 'system' ? 'The site' : l.by === 'judge' ? `A judge (…${l.byTail})` : `The names keeper (…${l.byTail})`);
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 async function post(user, path, body) {
@@ -217,11 +223,12 @@ function FounderView({ user }) {
                   <div style={S.row}><button type="button" style={S.ghost} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</button></div>
                   {log && (log.length
                     ? <ul style={S.log} data-access-log>{log.map((l, i) => (
-                      <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {(l.action === 'withdrawn' && l.by !== 'system' ? 'withdrew, at the writer’s request,' : LOG_WORDS[l.action]) || l.action}{l.target ? ` ${l.target}` : ''}</li>
+                      <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {(l.action === 'withdrawn' && l.by !== 'system' ? 'withdrew, at the writer’s request,' : LOG_WORDS[l.action] || (l.action.startsWith('test_') && LOG_WORDS[l.action.slice(5)] ? `${LOG_WORDS[l.action.slice(5)]} (test round)` : null)) || l.action}{l.target ? ` ${l.target}` : ''}</li>
                     ))}</ul>
                     : <p style={S.quiet}>Nothing logged yet.</p>)}
                 </section>
                 <HouseCards d={d} busy={busy} act={act} S={S} />
+                <JudgingAdmin user={user} />
                 {err && <p role="alert" style={S.err}>{err}</p>}
               </>
             );
