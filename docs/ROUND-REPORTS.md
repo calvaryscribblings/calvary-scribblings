@@ -97,6 +97,7 @@ The runbook in `docs/FIFTY-TO-ONE.md` gains one step and changes one:
   | workflow | `storage.objects.create`, `delete`, `get`, `list` | none |
 
 - **A fault of mine from FTO-2.5, fixed in a follow-up commit.** Every tick rewrote the workflow's bucket-check record through the guard, with a small backup, although nothing had changed. The database stores no empty list, so the recorded `missing: []` came back absent and never compared equal. It changed nothing else: the record holds permission names only, and the backups expire in 30 days. The fix compares the two normalised. A new emulator test fails on the old code and passes on the new; `test:fto:emulator` is 102 of 102.
+- **The follow-up, `c404c04a`** (pushed 01:37, live 01:41): all 24 runs on it green, both push runs included. Its housekeeping ticks wrote nothing: no guard write, no backup, the same permissions, nothing missing. The live GET and HEAD answers were unchanged.
 - No rules deploy was needed.
 
 ---
