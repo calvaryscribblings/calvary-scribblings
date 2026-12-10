@@ -4,6 +4,168 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-2.7 — the full rules go live: the rules page, the privacy note, the privacy box, the ineligibility email and RULES_VERSION (10 Dec 2026)
+
+Built to the mock Ikenna approved on 10 Dec, wording and all. The mock is not committed, and none of its samples ship (a test checks the email for them). His rulings of 10 Dec are recorded in
+`docs/FIFTY-TO-ONE.md`, "Rulings (Ikenna, 10 Dec 2026): the rules go live (FTO-2.7)". No rules
+deploy: the one new node (`fifty_to_one/ineligible_mail`) sits under `fifty_to_one`, closed to every
+client.
+
+### What shipped
+
+1. **`/fifty-to-one/rules`.** Part 6's text, character for character, kept in one data module
+   (`app/lib/fiftyToOneRules.js`), with the one change the mock asks for: 11.5 is the link to the
+   privacy note.
+   - **Text checks.** A pure test compares the module with a committed fixture of part 6
+     (`tests/fifty-to-one/rules-part6.txt`, the public rules text only). The page suite rebuilds the
+     text from the built page and compares it whole; one character off fails both.
+   - **Anchors.** Every clause keeps its number and has its own anchor (`#c-4-1`), unique on the
+     page; the contents link to `#s-1` … `#s-12`.
+   - **Layout.** As part 1: the contents beside the text on a computer and above it on a phone.
+     There is no sideways scroll, and each clause number sits on its text's first baseline (measured
+     within 0.5 px, at both widths).
+   - **"Last updated: 10 December 2026"** is drawn from `RULES_VERSION`, so the two can't disagree.
+2. **`/fifty-to-one/privacy`.** Part 2, word for word (`app/lib/fiftyToOnePrivacy.js`, held to its own
+   fixture), "Last updated: 10 December 2026".
+   - Both pages have the site's header and footer, the same link card as `/fifty-to-one`, their own
+     canonical address, and are listed in the sitemap.
+3. **The competition page.**
+   - The privacy box takes part 3's text and "Read the privacy note".
+   - Questions ends with "Read the full rules" and "Privacy note".
+   - In the form, "the rules" in "I agree to the rules" opens the rules page in a new tab. The link
+     now covers "the rules", where it was "rules" alone.
+4. **`RULES_VERSION = '2026-12-10'`** (the London date of the push).
+   - The status endpoint now says `rules: true`, and real entries open by the clock at 00:00 on
+     5 January. That is proved on the emulators with the shipped version, not an injected one.
+   - Every entry stores the version.
+   - Test mode is unchanged.
+   - When the status can't be read, the page now falls back to the build's own version, so a status
+     outage can't hide an open competition.
+5. **The ineligibility email** (parts 4 and 5).
+   - **On the admin list:** "Email the writer" on an entry ruled ineligible, for founders and the
+     names keeper. The confirm step shows the reason exactly as the writer will read it.
+   - **"Other":** the dialog asks for the rule (a clause number, checked against the rules) and says
+     the note goes to the writer word for word.
+   - **Each rule number** in the email links to its clause.
+   - **How it's sent:** from `FROM_EMAIL`, replies to contact@, with "[Test]" first on a test entry.
+   - **Once per eligibility decision:** a ledger plus a Resend idempotency key; a second press is
+     refused, and a new decision is a new email.
+   - **Retries:** a failed send is retried by the 15-minute mail tick. A send whose decision has
+     changed since is closed, not sent.
+   - **Refusals:** an entry that isn't ineligible is refused.
+   - **Address:** never logged, stored or returned.
+   - **The list** shows when it went.
+   - **Clean-up:** the ledger goes with a withdrawal, with "Clear test entries", and on 8 May.
+   - **The trial runbook** has a step for it (step 12).
+6. **The confirmation email.**
+   - "Entries are judged blind, so the judges don’t see your name unless your novel is a finalist."
+   - "the rules" in "check every entry against the rules" links to the rules page (in the HTML part;
+     the plain-text part keeps the same words).
+7. **The two failing proofs tests.** The test was wrong, not the code.
+   - **Cause:** on 28 Nov, QUIZ-1 made the quiz editor save through `splitQuiz`
+     (`app/lib/quizSplit.js`), but `tests/proofs/cms.emulator.mjs` runs that handler with a hand-built
+     scope that was never given the helper. Both handlers therefore threw, the test's do-nothing
+     `setError` swallowed the reason, and the test reported only "nothing was written".
+   - **Fix:** the scope now gets `splitQuiz` and `mergeQuiz`, and `setError` messages reach the
+     assertion, so a failure like this names its reason. Only the test's own invented story and
+     empty quiz were used.
+   - **Result:** 106 of 106, where it was 104 on unchanged `main`.
+
+### The editorial chat's two checks
+
+- **6.4's "up to 10 MB" matches the build:** `LIMITS.manuscriptBytes` is 10 × 1024 × 1024, checked
+  against the clause's text in `tests/ci/fifty-to-one-rules.test.mjs`; the entry Function's refusal
+  of a larger file was already tested in the entry suites.
+- **11.5 links to the privacy note:** `/fifty-to-one/privacy`, checked in the module test and on the
+  built page.
+
+### Tests (all under Node 22)
+
+| suite | result |
+|---|---|
+| `test:ci` | 2039 passed |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 115 passed |
+| `test:fto:form` (browser) | 23 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 32 passed (16 at 390 px, 16 at 1440 px) |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs:emulator` | 106 passed (104 before the fix) |
+| `test:program` / store webhook | 21 / 28 passed |
+
+New:
+- **`tests/ci/fifty-to-one-rules.test.mjs` (9).** Covers:
+  - the rules against part 6, character for character, with only the date line and 11.5 differing;
+  - the date and `RULES_VERSION` moving together;
+  - 54 clauses with unique anchors;
+  - every mark lying on words already in the text;
+  - the two editorial checks;
+  - the privacy note against part 2;
+  - no straight quotes;
+  - all twelve reasons as part 5 has them (a second, independent transcription), with their links;
+  - part 4's words and the "[Test]" subject.
+- **`tests/fifty-to-one/ineligible.emulator.test.mjs` (11).** Covers:
+  - all twelve reasons sent through the real endpoint;
+  - "Other" needing a real clause;
+  - the roles;
+  - no address anywhere;
+  - once per decision, with a new decision sending a new email;
+  - refused for pending, eligible and withdrawn entries;
+  - retried by the tick with the same key and delivered once;
+  - a superseded failure closed, not sent;
+  - the test prefix and clearing;
+  - the withdrawal taking the ledger;
+  - the confirmation's new line.
+- **`enter.emulator`:** entries open at 00:00 on 5 January with the shipped `RULES_VERSION`, and the
+  entry stores it.
+- **`functions.emulator`:** the status says the rules are published.
+- **Browser:**
+  - no form before 5 January with the rules published, and the form at 00:00 through the real status;
+  - the new-tab rules link, keeping a half-filled form;
+  - "Email the writer" for Other (rule asked, preview, sent once) and for a standard reason.
+- **Page suite:**
+  - both pages' text rebuilt from the DOM and compared whole;
+  - every anchor;
+  - the contents beside the text or above it;
+  - the baselines;
+  - the mock's colours and sizes;
+  - the link cards and the sitemap;
+  - the privacy box and the Questions links.
+
+### Ikenna: the live trial, what's new
+
+The runbook in `docs/FIFTY-TO-ONE.md` gains step 12, **Email the writer**:
+- On T-003 (marked ineligible in step 11), press **Email the writer**. The box shows the reason as
+  the writer will read it; for "Other", type the rule's number first.
+- Press **Send the email**. An email titled "[Test] About your Fifty to One entry: T-003" arrives,
+  and its rule number opens that clause of the rules.
+- The row then says when it went.
+
+Steps 13–15 are the old 12–14.
+
+### Live checks and runs
+
+- **Live:** `7dba429b` committed at 02:46 London and pushed at 02:47 on Thursday 10 December, the
+  same London date as `RULES_VERSION` and both pages' "Last updated". `build.json` showed
+  `7dba429bbc0d` at 02:50.
+- **GET and HEAD after the deploy** (the snapshots are in `~/fto-live/`). Against the
+  before-snapshot, exactly these changed:
+  - `/fifty-to-one/rules` and `/fifty-to-one/privacy`: 404 → 200 (GET and HEAD);
+  - the status body: `"rules":false` → `"rules":true`;
+  - the sitemap now lists both pages.
+
+  Every other answer is unchanged, including `GET /api/fifty-to-one/ineligible-mail`, which is 404
+  like the other POST-only endpoints.
+- **Runs on `7dba429b`, watched to the end:** all 27 green, both pairs of push runs included.
+  Nothing was re-run, cancelled or dispatched by me.
+- **The mail tick** prints its new half: confirmations and ineligibility emails both due 0.
+- **The housekeeping tick:** test mode open, cleared 0/0, both accounts holding the four
+  permissions with nothing missing, no guard write.
+- No rules deploy was needed.
+
+---
+
 ## FTO-2.6 — the entry system meets the full rules: downloads, Withdraw, the window, the reopen line, the reply address, the 8 May deletion's reach (10 Dec 2026)
 
 Ikenna's rulings of 10 Dec (all yes), and the two "as built" confirmations, are recorded in
