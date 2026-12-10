@@ -9,7 +9,7 @@ The plan and its reasoning are in `docs/ROUND-REPORTS.md` (FTO-2.0). Code: `app/
 
 | | ruling |
 |---|---|
-| F1 | The admin switch's "open" lifts the **clock**, never the cap. 50 standing entries is full, whatever the switch says; only "closed" outranks it. |
+| F1 | ~~The admin switch's "open" lifts the **clock**, never the cap.~~ **Superseded 10 Dec by rule 5.3** (below): there is no "open"; entries never open outside the window. |
 | F2 | The cap counts **standing** entries: one marked ineligible or withdrawn frees its place. |
 | — | **The latch.** Once the 50th entry is in, entries stay closed until Ikenna reopens them by hand, even if a place frees up. The entry Function sets `control.latched`; only the admin's reopen clears it. |
 | F3 | A number reserved by an entry whose write then fails is **voided** and never reused. The list can have gaps. |
@@ -23,23 +23,43 @@ The plan and its reasoning are in `docs/ROUND-REPORTS.md` (FTO-2.0). Code: `app/
 | F11 | Manuscripts are deleted on Saturday 8 May 2027 at 09:00 London, after a dry run on Monday 3 May; the winner's is kept. |
 | F12 | Writers from any country; the country comes from the house list (`app/lib/bookstore/countries.js`). |
 | F13 | A Word file carrying a binary OLE object is refused; a modern chart (an embedded clean `.xlsx`) passes. (8 Dec) |
-| — | **Names (9 Dec).** Writers' names go to ONE non-judging person, the **names keeper**, not the founders. A founder grants her by her account's email, and only founders grant or remove. Her name and email are never written into the repo, a report or a log. She sees the list with names and the eligibility controls; she can't work the switch or download. Every grant, removal and view of names is logged by uid and time. |
-| — | **Founders (9 Dec)** see the same list without names: number, title, word count, time received, country, the email's state, eligibility, and synopsis and manuscript downloads. |
+| — | **Names (9 Dec).** Writers' names go to ONE non-judging person, the **names keeper**, not the founders. A founder grants her by her account's email, and only founders grant or remove. Her name and email are never written into the repo, a report or a log. She sees the list with names and the eligibility controls; she can't work the switch. (She could not download either, until 10 Dec: now real entries download for her only, below.) Every grant, removal and view of names is logged by uid and time. |
+| — | **Founders (9 Dec)** see the same list without names: number, title, word count, time received, country, the email's state, eligibility, and synopsis and manuscript downloads (real entries' downloads moved to the keeper on 10 Dec). |
 | — | **Eligibility (9 Dec)** uses the 12 reasons in the form mock's header, in that order; "Other" needs a note. Ineligible frees the place (F2); reopening after the latch stays by hand. |
 | — | **Deletion (9 Dec).** The 8 May deletion may skip the guard's backup copy for the manuscripts bucket and keep a **manifest** (names, generations, MD5s) instead (FTO-2.5). |
 | — | **The full rules** go up by Friday 18 December; their page comes in its own round when the text arrives. |
 
+## Rulings (Ikenna, 10 Dec 2026): what the full rules change (FTO-2.6)
+
+All yes. The rules page, the privacy note, the page's privacy box and the ineligibility email come
+together in FTO-2.7, once their copy is approved.
+
+| rule | ruling |
+|---|---|
+| 8.2 | **Downloads.** Names come out before any judge sees an entry, and Ikenna judges. A **real** entry's manuscript and synopsis download for the **names keeper only**. Founders keep downloads of **test** entries and lose them for real ones. Same 60-second link and save-as names; every download logged. |
+| 4.4, 11.3 | **Withdraw.** A Withdraw action on each entry, for founders and the names keeper, until the winner is announced on 8 April 2027. It asks for the address the writer's request came from; the server compares it, ignoring case, with the entry's and never shows or returns the stored one. A match, after a confirm step, does what deleting the account does (FTO-2.5). A mismatch changes nothing and says "That isn’t the address this entry came from." Logged either way, with no address. Works on test entries. |
+| 5.3 | **The window.** Entries are open only from 00:00 Tue 5 Jan to 23:59:59 Mon 11 Jan 2027 London, and only when not full, not latched and not closed by the switch. The switch keeps "auto" and "closed"; **"open" is gone** and a stored "open" reads as "auto". Reopen clears the latch within the window only. From 00:00 Tue 12 Jan the page shows "closed" whatever the count. **Supersedes F1.** |
+| 5.3 | **The reopen line.** While entries are open after a reopen, the hero shows "Entries have reopened to fill places that freed up." under its button. The status endpoint carries a yes or no for it (`reopened`), never a count. |
+| 12.4 | **Replies** to the confirmation email go to contact@calvaryscribblings.co.uk, not admin@. |
+| — | **The 8 May deletion's reach.** For every entry except the winner's, the run also deletes its identity record, its claim, its mail ledger, and every detail of its entry record except its number, its outcome and its title if the results published it (longlist and beyond). It strips the entrants' account ids from the plan and the housekeeping records. The winner's files and records stay, as will the published results. The plan lists the database deletions as counts; the same refusals apply; they go through the guard with its usual backups. |
+| — | **After the run** the bucket is listed again, and the admin page shows what's left: the winner's two files, and anything else left behind, by count and entry number, never an account id. |
+| — | **As built, both confirmed:** founders keep the eligibility controls alongside the names keeper; the 8 May run counts an already-gone file as deleted (it doesn't refuse). |
+
 ## The window
 
 `heroState({ now, count, control, latched })` in `app/lib/fiftyToOne.js` is the one answer,
-for the page and the server alike. Its order:
+for the page and the server alike. Its order (FTO-2.6, rule 5.3):
 
 1. `control === 'closed'` → closed
-2. `count >= 50` → full (F1)
-3. `latched` → full (the latch)
-4. `control === 'open'` → open
-5. the clock: soon before 00:00 London on Tue 5 Jan 2027, open until 00:00 on Tue 12 Jan
-   (entries count until 23:59:59 on Mon 11 Jan, ruling 66), closed after.
+2. from 00:00 London on Tue 12 Jan 2027 → closed, **whatever the count** (so the full state's
+   "we may reopen" line never shows after the window)
+3. `count >= 50` → full
+4. `latched` → full (the latch)
+5. before 00:00 London on Tue 5 Jan → soon; otherwise open (entries count until 23:59:59 on
+   Mon 11 Jan, ruling 66).
+
+There is no "open" mode: a stored one reads as "auto" (`controlOf`). `inWindow(now)` is the same
+window for the admin's reopen, which is refused outside it.
 
 The entry Function calls it with its own clock and the database's tally and switch. Nothing a
 browser sends decides whether an entry is accepted.
@@ -52,7 +72,7 @@ Functions reach them, with the service account's token, which the rules do not b
 
 | path | holds |
 |---|---|
-| `fifty_to_one/control` | `{ mode: 'auto'\|'open'\|'closed', latched, changedAt, changedBy }` |
+| `fifty_to_one/control` | `{ mode: 'auto'\|'closed', latched, changedAt, changedBy, reopenedAt? }` (a stored `'open'` reads as `'auto'`) |
 | `fifty_to_one/tally` | `{ issued, standing }`: the last number given, and standing entries |
 | `fifty_to_one/claims/{uid}` | `{ state: 'pending'\|'entered', at, entryNo? }`, one per account |
 | `fifty_to_one/entries/{entryNo}` | the **anonymous** record: title, word count, received, country, file `{ object, generation, md5, size, type }`, synopsis `{ object, words }`, `rulesVersion`, consents, eligibility, state. **No uid, no name.** |
@@ -60,6 +80,7 @@ Functions reach them, with the service account's token, which the rules do not b
 | `fifty_to_one/test/…` | a founder's test entries, claims and identities (F10) |
 | `fifty_to_one_identities/{entryNo}` | `{ uid, fullName, penName, email }`: the **only** join of a person to an entry |
 | later: `fifty_to_one/judging/…` | allocations and scores, keyed by entry number (no migration) |
+| later: `fifty_to_one/entries/{entryNo}/result` | **the judging build fills this** (below, "For the judging build") |
 
 Entry numbers are an id kind (`app/lib/ids.js`): `entryNo` is `F2O-` and three digits,
 `testEntryNo` is `T-` and three digits. Every path built from one goes through `assertId`.
@@ -145,11 +166,13 @@ both is the proof still owed.
 
 ## The endpoints (FTO-2.2)
 
-- `GET /api/fifty-to-one/status` → `{ control: 'auto'|'open'|'closed', full }`, `no-store`;
+- `GET /api/fifty-to-one/status` → `{ control: 'auto'|'closed', full, rules, reopened }`, `no-store`;
   503 when it cannot read, and the button then follows the clock alone. Never a count (F9).
+  `reopened` (FTO-2.6) is true while entries are open, by the server's clock, after a reopen.
 - `POST /api/fifty-to-one/admin` (founders, by uid on the server): `read` (the standing count,
   numbers issued, the switch, the latch, and the button's state by the server's clock), `set` a
-  mode, `reopen` (clears the latch; refused while 50 stand). Writes are compare-and-swap on
+  mode (`auto` or `closed`), `reopen` (clears the latch and records `reopenedAt`; refused while 50
+  stand, and outside the window). Writes are compare-and-swap on
   `fifty_to_one/control`.
 - `/admin/fifty-to-one`: the count, the switch and the reopen button. The list, eligibility and
   downloads come in FTO-2.4.
@@ -222,7 +245,7 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
 (`/fifty-to-one-assets/*-email.png`, made by `make-images.mjs`); everything the writer typed is escaped.
 
 - **Sent by the entry Function**, after the entry is recorded, to the account's verified address,
-  from `Calvary Scribblings <FROM_EMAIL>`, `reply_to admin@`. Subject "Your Fifty to One entry:
+  from `Calvary Scribblings <FROM_EMAIL>`, `reply_to contact@calvaryscribblings.co.uk` (rule 12.4; admin@ until FTO-2.6). Subject "Your Fifty to One entry:
   F2O-nnn"; a founder's test entry gets "[Test] " first.
 - **Exactly once.** The ledger (`fifty_to_one/mail/{entryNo}`, `…/test/mail/{T-nnn}`) is claimed
   create-only before the first send and by compare-and-swap before each retry. Every attempt for
@@ -246,8 +269,8 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
 
 | who | sees | does |
 |---|---|---|
-| a founder | every entry **without names**: number, title, word count, received, country, the email's state, eligibility; test entries in their own section | the switch, test mode, eligibility, downloads, the names keeper, the access log |
-| the names keeper | the same list **with names**: full name, pen name, email | eligibility only |
+| a founder | every entry **without names**: number, title, word count, received, country, the email's state, eligibility; test entries in their own section | the switch, test mode, eligibility, **test entries'** downloads, Withdraw, the names keeper, the access log |
+| the names keeper | the same list **with names**: full name, pen name, email | eligibility, **every** download (rule 8.2), Withdraw |
 | anyone else | "This page is for the competition team." | nothing |
 
 - **`fifty_to_one/keepers/{uid}`** `{ grantedAt, grantedBy }`: one keeper at most.
@@ -256,7 +279,8 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
 - **`fifty_to_one/access_log/{push}`** `{ at, by, action, target? }`, recording:
   - `grant` and `remove` (the target is the keeper's uid);
   - `view_names`, on every list the keeper opens;
-  - `eligibility:*` and `download:*` (the target is the entry number).
+  - `eligibility:*` and `download:*` (the target is the entry number);
+  - `withdrawn` and `withdraw:mismatch` (FTO-2.6; the target is the entry number, never an address).
 
   Uids and times only. Founders see it with uids cut to their last six characters.
 - **`POST /api/fifty-to-one/list`:** a founder's answer is built without reading the identities at all.
@@ -265,9 +289,22 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
   - Back to pending or eligible takes it again (standing + 1), refused if 50 stand.
   - The latch is untouched.
   - Test entries never touch the tally.
-- **`POST /api/fifty-to-one/download`:** founders only.
+- **`POST /api/fifty-to-one/download`:** a real entry for the names keeper only (rule 8.2, FTO-2.6: a
+  founder gets 403 `keeper_only`); a test entry for founders and the keeper.
   - The object's generation must match the one recorded on arrival (409 if not).
   - A 60-second signed GCS URL whose `response-content-disposition` saves the file as `F2O-nnn-manuscript.docx` or `F2O-nnn-synopsis.txt`, never under the writer's own file name.
+- **`POST /api/fifty-to-one/withdraw`** `{ entryNo, email }` (FTO-2.6, rules 4.4 and 11.3): founders
+  and the names keeper, until 00:00 London on 8 April 2027 (then 409 `closed`).
+  - The address is compared, trimmed and ignoring case, with the identity record's. It is never
+    stored, logged or returned, and neither is the stored one.
+  - A mismatch: 409 `mismatch`, "That isn’t the address this entry came from.", nothing changed,
+    logged `withdraw:mismatch`.
+  - A match: `withdrawEntry` in `_house.js`, the account deletion's own step. The files,
+    identity and mail ledger go, the entry becomes `{ state: 'void', why: 'withdrawn' }`, a
+    standing entry frees its place once (`place: 'owed'` → `'returned'`), the latch is untouched.
+    Then the account's claim goes (found by its entry number). Logged `withdrawn`.
+  - A withdrawal that stopped part way (void, place still owed) is finished by the next press.
+  - The page's dialog asks for the address, then confirms ("Withdraw F2O-nnn?"), then calls once.
 
 ## Housekeeping (FTO-2.5)
 
@@ -284,7 +321,7 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
 | every tick | **bucket check**, read-only `testIamPermissions`, as the Functions' account and the workflow's | both; admin page |
 | 00:00 Thu 8 Apr 2027 | the winner is announced: an account deletion now **keeps** the winner's manuscript and synopsis | `_house.js` |
 | 09:00 Mon 3 May 2027 | **the dry run** writes the plan: every object that goes, and the winner's two that stay, each with its generation and MD5. Nothing is deleted. The winner is fixed from here. | the script; admin page |
-| 09:00 Sat 8 May 2027 | **the deletion**: exactly the plan, once, through the guard's manifest mode | the script |
+| 09:00 Sat 8 May 2027 | **the deletion**: exactly the plan, once, through the guard's manifest mode; then the records (FTO-2.6, below) through the guard's ordinary update; then the bucket listed again | the script |
 
 - **The 8 May run refuses**, writes why to `fifty_to_one/housekeeping/deletion`, and the admin
   page shows it, if:
@@ -307,15 +344,27 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
     - `adminBucket()` on this bucket.
   - **Who may ask for it:** only a script named in `EXEMPT` with reason `manifest-only`, which is `scripts/fifty-to-one/housekeeping.mjs` (CI checks it).
   - **Restoring:** `restore.mjs` refuses a manifest, because it holds no bytes to restore.
-- **What 8 May leaves, node by node:**
-  - **Deleted:** every object in the bucket except the winner's two.
-  - **Untouched, by the ruling ("leaves the identity and entry records alone for now"):**
-    - `fifty_to_one/entries/*`, now pointing at objects that are gone;
-    - `fifty_to_one_identities/*`;
-    - `fifty_to_one/claims/*`, `mail/*`, `tally`, `control`, `keepers`, `access_log`, `winner`;
-    - `housekeeping/*`, which holds the plan's object names, among them any staged upload's name, which carries a uid.
+- **What 8 May leaves, node by node** (FTO-2.6, ruled 10 Dec 2026; `planDatabase` in the library):
 
-  Removing them is a later round's ruling.
+  | node | after the run |
+  |---|---|
+  | the bucket | the winner's two objects, and anything that arrived after the plan (shown as left behind) |
+  | `fifty_to_one/entries/{no}` | every entry but the winner's becomes `{ outcome, title? }`: the number (its key), its outcome (`entered`, `ineligible`, `withdrawn`, `void`, or the judged stage) and its title **only** if `result.published` is true at `longlist` or beyond. The winner's record is untouched. |
+  | `fifty_to_one_identities/{no}` | deleted, except the winner's |
+  | `fifty_to_one/claims/{uid}` | deleted, except the winner's claim (pending claims go too) |
+  | `fifty_to_one/mail/{no}` | deleted, except the winner's |
+  | `fifty_to_one/housekeeping/plan` | rewritten without account ids (a staged upload's name becomes `staging/-/…`) |
+  | `fifty_to_one/housekeeping/deletion` | `{ state: 'done', deleted, gone, records: { entries, identities, claims, mail } }` |
+  | `fifty_to_one/housekeeping/leftover` | `{ at, winnerFiles, others, entries: [numbers], staging, unknown }`, refreshed every tick after |
+  | `tally`, `control`, `keepers`, `access_log`, `winner`, `test/*` | untouched (the access log holds uids of founders and the keeper, never an entrant's) |
+
+  - **The plan** (3 May) counts the records too (`plan.records`), and the admin page shows them.
+  - **The same refusals** apply: a held, changed, winnerless or winner-including run deletes no file
+    and no record. The records' update also refuses if it would name the winner's records.
+  - **Order:** the files, then `deletion.state = 'files_done'`, then the records, then `done`. A run
+    that stops between the two finishes the records on the next tick without judging the files again.
+  - **Backups:** the records go through the guard's ordinary update, so the paths are backed up to
+    the backups bucket first (30-day lifecycle), as every guarded write is.
 - **An account deletion (F5)** is a step of `POST /api/account/delete` (`fiftyToOne`, before
   Auth).
   - **What goes:** the claim, the entry's files, its identity, its mail ledger, and the claim itself. The entry becomes `{ state: 'void', why: 'withdrawn' }`.
@@ -332,6 +381,16 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
   or prints any part of the service account, its address included.
   - **The Functions need:** list, get, create, delete.
   - **The workflow needs:** list, get, delete.
+
+## For the judging build (contract)
+
+- **`fifty_to_one/entries/{entryNo}/result`** = `{ stage: 'longlist'|'shortlist'|'final'|'winner', published: boolean }`.
+  The judging build fills it. `published` is true once the results naming that stage are public.
+  Until the field exists, the 8 May run treats every title as unpublished and keeps none.
+- **Ties** (rule 8.3): a tie at 25th goes to a **third reading**; the panel **votes** on any tie that
+  leaves, and on ties at 10th and 5th.
+- Judges never see a name: names come out before any judge sees an entry (rule 8.2), and real
+  entries' files download for the names keeper only.
 
 ## The live trial (Ikenna, test mode)
 
@@ -364,19 +423,26 @@ Export To → Word), and one downloaded from **Google Docs** (File → Download 
 9. **Grant the names keeper**: in **The names keeper**, type her Calvary account's email and
    press **Grant access**. It says "Access granted on …, to the account ending …".
 10. **Her view**: she signs in on her own device and opens **/admin/fifty-to-one**. She sees
-    T-001 to T-003 **with** your full name, pen name and email, and the eligibility controls, but
-    no downloads and no switch.
+    T-001 to T-003 **with** your full name, pen name and email, the eligibility controls and the
+    download buttons, but no switch. (On real entries, from 5 January, only she can download:
+    the founders' list shows no download button on them.)
 11. **Mark one ineligible**: she (or you) sets T-003 to **Ineligible**, chooses a reason (for
     "Other", type a note), and presses **Save**. The row then says "Ineligible —" and the reason.
     "Entries standing" stays at 0: test entries never count.
-12. Press **Show the access log**. It lists the grant, her view, the eligibility change and your
-    download, with times, and no email address.
-13. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+12. **Withdraw one**: on T-002, press **Withdraw**. Type a *different* address first, press
+    **Next**, then **Withdraw T-002**. It says "That isn’t the address this entry came from." and
+    nothing changes. Now type the address you entered with (capitals don't matter), **Next**, and
+    **Withdraw T-002**. The row turns grey: "Withdrawn: its files and the writer’s details are deleted…".
+13. Press **Show the access log**. It lists the grant, her view, the eligibility change, your
+    download, the address that didn't match and the withdrawal, with times, and no email address.
+14. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
     says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
     by itself at 00:00 on 5 January.)
 
 ## Owed before the rounds that need them
 
 - **Built in FTO-2.5:** the guard's manifest mode for this bucket (above, "Housekeeping").
-- **Later, by ruling:** what happens to the entry and identity records after 8 May.
+- **Ruled 10 Dec, built in FTO-2.6:** what happens to the entry and identity records after 8 May (above).
+- **FTO-2.7:** the rules page, the privacy note, the page's privacy box and the ineligibility email, once their copy is approved.
+- **The judging build:** fills `entries/{no}/result` (above).
 - **When the rules are published:** `RULES_VERSION` takes their date, `/fifty-to-one/rules` and "Read the full rules" arrive.

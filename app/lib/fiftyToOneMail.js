@@ -21,7 +21,7 @@ export const EMAIL_LOGOS = Object.freeze({
 
 export const SITE = 'https://calvaryscribblings.co.uk';
 export const MAIL_SENDER_NAME = 'Calvary Scribblings';
-export const MAIL_REPLY_TO = 'admin@calvaryscribblings.co.uk';
+export const MAIL_REPLY_TO = 'contact@calvaryscribblings.co.uk';   // FTO-2.6, rule 12.4
 
 const SERIF = "'Cormorant Garamond', Georgia, 'Times New Roman', serif";
 const CAPS = "'Cinzel', Georgia, 'Times New Roman', serif";

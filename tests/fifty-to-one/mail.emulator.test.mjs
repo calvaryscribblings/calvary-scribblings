@@ -46,7 +46,7 @@ test('an entry is confirmed by email, once, to the account’s verified address,
   const m = sent[0];
   assert.match(m.to[0], /@example\.test$/);
   assert.equal(m.from, `Calvary Scribblings <${ENV.FROM_EMAIL}>`);
-  assert.equal(m.reply_to, 'admin@calvaryscribblings.co.uk');
+  assert.equal(m.reply_to, 'contact@calvaryscribblings.co.uk');
   assert.equal(m.subject, 'Your Fifty to One entry: F2O-001');
   assert.equal(m.idempotencyKey, idempotencyKey('F2O-001'));
   for (const s of ['F2O-001', 'The Long Road', 'the-long-road.docx']) { assert.ok(m.html.includes(s), s); assert.ok(m.text.includes(s), s); }

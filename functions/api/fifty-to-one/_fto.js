@@ -7,9 +7,10 @@
 
 import { dbBase, mintAccessToken, FIREBASE_TIMEOUT_MS, SCOPES } from '../bookstore/_lib.js';
 import { ENTRIES_BUCKET, FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
-import { CAP } from '../../../app/lib/fiftyToOne.js';
+import { CAP, entryState } from '../../../app/lib/fiftyToOne.js';
 
-export const MODES = Object.freeze(['auto', 'open', 'closed']);
+// FTO-2.6 (rule 5.3): 'open' is gone. A stored 'open' reads as 'auto' (controlOf).
+export const MODES = Object.freeze(['auto', 'closed']);
 
 export function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -53,6 +54,7 @@ export function controlOf(value) {
     mode: MODES.includes(v.mode) ? v.mode : 'auto',
     latched: v.latched === true,
     changedAt: Number.isFinite(v.changedAt) ? v.changedAt : null,
+    reopenedAt: Number.isFinite(v.reopenedAt) ? v.reopenedAt : null,
   };
 }
 
@@ -72,10 +74,16 @@ export async function readState(env, token) {
   return { control: controlOf(control.value), controlEtag: control.etag, rawControl: control.value, tally: tallyOf(tally.value) };
 }
 
-/** What the public may know (ruling F9): the switch, and whether entries are full. Never a count. */
-export const publicState = ({ control, tally }) => ({
+/**
+ * What the public may know (ruling F9): the switch, and whether entries are full. Never a count.
+ * FTO-2.6: `reopened`, a yes or no: entries are open NOW (by this clock, the rules published) and
+ * the latch was cleared by a reopen. The hero shows REOPENED_LINE under its button while it holds.
+ */
+export const publicState = ({ control, tally }, { now = Date.now(), rulesPublished = false } = {}) => ({
   control: control.mode,
   full: tally.standing >= CAP || control.latched,
+  reopened: control.reopenedAt !== null
+    && entryState({ now, count: tally.standing, control: control.mode, latched: control.latched, rulesPublished }) === 'open',
 });
 
 // ── FTO-2.3: the entries bucket (ruling F6) ─────────────────────────────────────────────────

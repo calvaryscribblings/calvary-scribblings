@@ -89,7 +89,7 @@ test('founders see every entry without names: no name, pen name, email or file n
   assert.equal(r.status, 200);
   assert.equal(r.body.role, 'founder');
   const row = r.body.entries[0];
-  assert.deepEqual(Object.keys(row).sort(), ['country', 'eligibility', 'entryNo', 'mail', 'receivedAt', 'state', 'test', 'title', 'wordCount']);
+  assert.deepEqual(Object.keys(row).sort(), ['country', 'eligibility', 'entryNo', 'mail', 'receivedAt', 'state', 'test', 'title', 'withdrawn', 'wordCount']);
   assert.equal(row.mail, 'sent');
   const flat = JSON.stringify(r.body);
   for (const s of ['Ada Q. Writer', 'A. Quill', reader.email, 'a-test-writer-novel']) assert.ok(!flat.includes(s), s);
@@ -116,11 +116,10 @@ test('a reader sees nothing', async () => {
   assert.equal((await list(null)).status, 401);
 });
 
-test('the keeper can’t work the switch or download', async () => {
+test('the keeper can’t work the switch; a reader can’t download', async () => {
   await enter(reader);
   await grant();
   assert.equal((await admin(keeper.idToken, { action: 'set', mode: 'closed' })).status, 403);
-  assert.equal((await download(keeper.idToken, { entryNo: 'F2O-001', what: 'manuscript' })).status, 403);
   assert.equal((await download(reader.idToken, { entryNo: 'F2O-001', what: 'manuscript' })).status, 403);
 });
 
@@ -193,9 +192,37 @@ test('a test entry’s eligibility never touches the real tally', async () => {
 });
 
 // ── downloads ──────────────────────────────────────────────────────────────────────────────
-test('a founder downloads by a signed, 60-second URL that saves under the entry number, never the writer’s file name', async () => {
+test('FTO-2.6 (rule 8.2): a REAL entry downloads for the names keeper only; founders get 403 and nothing is logged', async () => {
   const no = await enter(reader);
-  const r = await download(founder.idToken, { entryNo: no, what: 'manuscript' });
+  for (const what of ['manuscript', 'synopsis']) {
+    const r = await download(founder.idToken, { entryNo: no, what });
+    assert.equal(r.status, 403);
+    assert.equal(r.body.code, 'keeper_only');
+    assert.equal(r.body.url, undefined);
+  }
+  assert.ok(!(await logLines()).some((l) => l.action.startsWith('download')));
+  await grant();
+  assert.equal((await download(keeper.idToken, { entryNo: no, what: 'manuscript' })).status, 200);
+  assert.equal((await download(keeper.idToken, { entryNo: no, what: 'synopsis' })).status, 200);
+  assert.deepEqual((await logLines()).filter((l) => l.action.startsWith('download')).map((l) => `${l.action} ${l.by === keeper.uid ? 'keeper' : '?'} ${l.target}`).sort(),
+    [`download:manuscript keeper ${no}`, `download:synopsis keeper ${no}`]);
+});
+
+test('FTO-2.6: founders keep downloads of TEST entries, and so does the keeper', async () => {
+  await admin(founder.idToken, { action: 'testMode', on: true }, { now: BEFORE_TEST_END });
+  await enter(founder, goodFields(), BEFORE_TEST_END);
+  const f = await download(founder.idToken, { entryNo: 'T-001', what: 'manuscript' });
+  assert.equal(f.status, 200);
+  assert.equal(new URL(f.body.url).searchParams.get('response-content-disposition'), 'attachment; filename="T-001-manuscript.docx"');
+  await grant();
+  assert.equal((await download(keeper.idToken, { entryNo: 'T-001', what: 'synopsis' })).status, 200);
+  assert.equal((await logLines()).filter((l) => l.action.startsWith('download')).length, 2);
+});
+
+test('the keeper downloads by a signed, 60-second URL that saves under the entry number, never the writer’s file name', async () => {
+  const no = await enter(reader);
+  await grant();
+  const r = await download(keeper.idToken, { entryNo: no, what: 'manuscript' });
   assert.equal(r.status, 200);
   const u = new URL(r.body.url);
   assert.equal(u.hostname, 'storage.googleapis.com');
@@ -204,15 +231,16 @@ test('a founder downloads by a signed, 60-second URL that saves under the entry 
   assert.equal(u.searchParams.get('response-content-disposition'), `attachment; filename="${no}-manuscript.docx"`);
   assert.match(u.searchParams.get('X-Goog-Signature'), /^[0-9a-f]{512}$/);
   assert.ok(!r.body.url.includes('a-test-writer'));
-  const s = await download(founder.idToken, { entryNo: no, what: 'synopsis' });
+  const s = await download(keeper.idToken, { entryNo: no, what: 'synopsis' });
   assert.equal(new URL(s.body.url).searchParams.get('response-content-disposition'), `attachment; filename="${no}-synopsis.txt"`);
-  assert.ok((await logLines()).some((l) => l.action === 'download:manuscript' && l.by === founder.uid && l.target === no));
+  assert.ok((await logLines()).some((l) => l.action === 'download:manuscript' && l.by === keeper.uid && l.target === no));
 });
 
 test('a manuscript replaced underneath is not handed out', async () => {
   const no = await enter(reader);
+  await grant();
   await put(`${FTO_PATHS.entry(no)}/file/generation`, '1');
-  assert.equal((await download(founder.idToken, { entryNo: no, what: 'manuscript' })).body.code, 'changed');
+  assert.equal((await download(keeper.idToken, { entryNo: no, what: 'manuscript' })).body.code, 'changed');
 });
 
 test('the access log, for founders, carries uids’ tails and entry numbers, never an email', async () => {

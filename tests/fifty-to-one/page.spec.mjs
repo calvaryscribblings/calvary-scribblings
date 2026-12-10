@@ -160,9 +160,11 @@ test('the switch and the cap, from the status', async ({ page }) => {
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
+  // FTO-2.6 (rule 5.3): the switch's 'open' is gone; an old answer's 'open' reads as 'auto', so it
+  // no longer lifts the clock
   await withStatus(page, { ...RULES_OUT, control: 'open' });
   await open(page, ANNOUNCEMENT);
-  await expect(btn).toHaveText('Enter your novel');
+  await expect(btn).toHaveText('Entries open Tuesday 5 January');
 
   // the switch open, but the rules unpublished: still not open
   await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -170,6 +172,51 @@ test('the switch and the cap, from the status', async ({ page }) => {
   await withStatus(page, { control: 'open', full: false, rules: false });
   await open(page, OPEN_AT);
   await expect(btn).toHaveText('Entries open Tuesday 5 January');
+});
+
+test('FTO-2.6 (rule 5.3): from 00:00 on 12 January the page reads closed, whatever the count', async ({ page }) => {
+  const btn = page.locator('.fto-hero [data-state]');
+  await withStatus(page, { ...RULES_OUT, full: true });
+  await open(page, LAST_MINUTE);
+  await expect(btn).toHaveText('All 50 places are taken');
+  await open(page, CLOSED_AT);
+  await expect(btn).toHaveText('Entries are closed');
+  await expect(page.locator('[data-section="enter"]')).not.toContainText('reopen');
+});
+
+test('FTO-2.6: the reopen line sits under the button, in the hero’s small text, centred on it — only while open after a reopen', async ({ page }) => {
+  const btn = page.locator('.fto-hero [data-state]');
+  const line = page.locator('.fto-hero [data-reopened]');
+  await withStatus(page, { ...RULES_OUT, reopened: true });
+  await open(page, OPEN_AT);
+  await expect(btn).toHaveText('Enter your novel');
+  await expect(line).toHaveText('Entries have reopened to fill places that freed up.');
+  // the hero's existing small text (the "Free to enter" line), and centred on the button
+  const style = (loc) => loc.evaluate((el) => { const c = getComputedStyle(el); return [c.fontSize, c.fontStyle, c.fontWeight, c.color, c.fontFamily, c.lineHeight]; });
+  expect(await style(line)).toEqual(await style(page.locator('.fto-free')));
+  expect(await line.evaluate((el) => getComputedStyle(el).textAlign)).toBe('center');
+  const b = await btn.boundingBox(), l = await line.boundingBox();
+  expect(Math.abs((b.x + b.width / 2) - (l.x + l.width / 2))).toBeLessThanOrEqual(1);
+  expect(l.y).toBeGreaterThanOrEqual(b.y + b.height);
+  // inside the page at every width: no sideways scroll
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(l.x).toBeGreaterThanOrEqual(0);
+  expect(l.x + l.width).toBeLessThanOrEqual(page.viewportSize().width);
+
+  // never when the status says no, nor when the page isn't open
+  for (const [answer, when, state] of [
+    [{ ...RULES_OUT, reopened: false }, OPEN_AT, 'open'],
+    [{ ...RULES_OUT, reopened: true, full: true }, OPEN_AT, 'full'],
+    [{ ...RULES_OUT, reopened: true }, CLOSED_AT, 'closed'],
+    [{ control: 'auto', full: false, rules: false, reopened: true }, OPEN_AT, 'soon'],
+  ]) {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.route('**/*', (route) => (ALLOWED.has(new URL(route.request().url()).hostname) ? route.continue() : route.abort()));
+    await withStatus(page, answer);
+    await open(page, when);
+    await expect(btn).toHaveAttribute('data-state', state);
+    await expect(line).toHaveCount(0);
+  }
 });
 
 test('when the status cannot be read, the clock alone decides, and the rules count as unpublished', async ({ page }) => {

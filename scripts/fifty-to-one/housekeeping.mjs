@@ -16,6 +16,13 @@
 //   5. THE DELETION, from 09:00 London on Saturday 8 May 2027: exactly the plan, once. It refuses,
 //      and the admin page says why, if a founder holds it, no winner is recorded, there is no plan,
 //      the plan includes the winner's files, or any object changed since the plan.
+//      FTO-2.6 (ruled 10 Dec 2026): it then deletes, for every entry but the winner's, the identity
+//      record, the claim, the mail ledger and every detail of the entry record except its number,
+//      its outcome and its title if the results published it (planDatabase). The plan counts these
+//      too. They go through the guard's ordinary update, with its usual backups. The plan is then
+//      rewritten without the entrants' account ids (a staged upload's name carries one).
+//   6. AFTER THE RUN (FTO-2.6): the bucket is listed again and what's left recorded for the admin
+//      page: the winner's two files, and anything else, by count and entry number (leftoverOf).
 //
 // 3 and 5 delete through the guard in MANIFEST MODE (Ikenna's ruling, 9 Dec 2026): the guard keeps
 // names, generations and MD5s, never a manuscript's bytes, and deletes each object only at the
@@ -27,7 +34,9 @@ import { openGuard, endpoints } from '../safety/guard.mjs';
 import { ENTRIES_BUCKET } from '../../app/lib/fiftyToOneEntry.js';
 import {
   HOUSE_PATHS, PLAN_AT_MS, BUCKET_PERMISSIONS, judgePermissions, buildPlan, judgeDeletion, sweepable,
+  planDatabase, touchesWinner, stripAccountIds, leftoverOf,
 } from '../../app/lib/fiftyToOneHousekeeping.js';
+import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
 
 export const NAME = 'fifty-to-one-housekeeping';
 const enc = encodeURIComponent;
@@ -89,10 +98,24 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
   const [winner, hold, plan, deletion] = await Promise.all([
     guard.get(HOUSE_PATHS.winner), guard.get(HOUSE_PATHS.hold), guard.get(HOUSE_PATHS.plan), guard.get(HOUSE_PATHS.deletion),
   ]);
-  if (deletion?.state === 'done') { out.plan = 'written'; out.deletion = 'done'; return out; }
+  // 6. after the run: what's left, recorded when it changes
+  const recordLeftover = async () => {
+    const left = leftoverOf(await list(''), winner);
+    const before = await guard.get(HOUSE_PATHS.leftover);
+    const cmp = (l) => ({ winnerFiles: l?.winnerFiles ?? null, others: l?.others ?? null, entries: l?.entries ?? [], staging: l?.staging ?? null, unknown: l?.unknown ?? null });
+    if (!same(cmp(before), cmp(left))) await guard.update({ [HOUSE_PATHS.leftover]: { at: now, ...left } });
+    out.leftover = left.others;
+  };
+  if (deletion?.state === 'done') { out.plan = 'written'; out.deletion = 'done'; await recordLeftover(); return out; }
   const setDeletion = async (next) => {
     const cmp = (d) => ({ state: d?.state, reason: d?.reason ?? null, changed: d?.changed ?? null });
     if (!same(cmp(deletion), cmp(next))) await guard.update({ [HOUSE_PATHS.deletion]: { ...next, at: now } });
+  };
+  const readRecords = async () => {
+    const [entries, identities, claims, mail] = await Promise.all([
+      guard.get('fifty_to_one/entries'), guard.get('fifty_to_one_identities'), guard.get('fifty_to_one/claims'), guard.get(FTO_PATHS.mailRoot),
+    ]);
+    return { entries, identities, claims, mail };
   };
 
   // 4. the dry run: the plan, once there is a winner. Nothing is deleted here.
@@ -104,31 +127,59 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
       await setDeletion({ state: 'refused', reason: built.reason });
       return out;
     }
-    thePlan = built.plan;
+    thePlan = { ...built.plan, records: planDatabase({ ...(await readRecords()), winnerNo: winner.entryNo }).counts };
     await guard.update({ [HOUSE_PATHS.plan]: thePlan });
-    log(`[fifty-to-one-housekeeping] plan written: ${thePlan.count} object(s) go, ${thePlan.keeps.length} stay`);
+    log(`[fifty-to-one-housekeeping] plan written: ${thePlan.count} object(s) go, ${thePlan.keeps.length} stay; records ${recordsLine(thePlan.records)}`);
   }
   out.plan = 'written';
 
-  // 5. the deletion
-  const verdict = judgeDeletion({ now, plan: thePlan, winner, hold, current: await list(''), done: false });
-  if (verdict.action === 'wait') { await setDeletion({ state: 'waiting' }); return out; }
-  if (verdict.action === 'refuse') {
+  // 5. the deletion: the files, then the records. A run that stops between the two is marked
+  // 'files_done' and the next tick finishes the records without judging the files again.
+  let files = deletion?.state === 'files_done' ? { deleted: deletion.deleted ?? 0, gone: deletion.gone ?? 0 } : null;
+  if (!files) {
+    const verdict = judgeDeletion({ now, plan: thePlan, winner, hold, current: await list(''), done: false });
+    if (verdict.action === 'wait') { await setDeletion({ state: 'waiting' }); return out; }
+    if (verdict.action === 'refuse') {
+      out.deletion = 'refused';
+      await setDeletion({ state: 'refused', reason: verdict.reason, ...(verdict.changed ? { changed: verdict.changed } : {}) });
+      return out;
+    }
+    if (verdict.deletes.length) await del(verdict.deletes, 'the 8 May deletion');
+    files = { deleted: verdict.deletes.length, gone: verdict.gone };
+  } else if (hold) {
     out.deletion = 'refused';
-    await setDeletion({ state: 'refused', reason: verdict.reason, ...(verdict.changed ? { changed: verdict.changed } : {}) });
+    await setDeletion({ state: 'refused', reason: 'held' });
     return out;
   }
-  if (verdict.deletes.length) await del(verdict.deletes, 'the 8 May deletion');
-  if (!guard.apply) { out.deletion = 'would_delete'; out.deleted = verdict.deletes.length; out.gone = verdict.gone; return out; }
-  await guard.update({ [HOUSE_PATHS.deletion]: { state: 'done', at: now, deleted: verdict.deletes.length, gone: verdict.gone } });
-  out.deletion = 'done'; out.deleted = verdict.deletes.length; out.gone = verdict.gone;
+  const records = await readRecords();
+  const winnerClaim = Object.entries(records.claims || {}).find(([, c]) => c?.entryNo === winner?.entryNo)?.[0] || null;
+  const db = planDatabase({ ...records, winnerNo: winner.entryNo });
+  if (touchesWinner(db.updates, winner.entryNo, winnerClaim)) {
+    out.deletion = 'refused';
+    await setDeletion({ state: 'refused', reason: 'plan_has_winner' });
+    return out;
+  }
+  out.deleted = files.deleted; out.gone = files.gone; out.records = db.counts;
+  if (!guard.apply) { out.deletion = 'would_delete'; return out; }
+  await guard.update({ [HOUSE_PATHS.deletion]: { state: 'files_done', at: now, ...files } });
+  if (Object.keys(db.updates).length) await guard.update(db.updates, { label: 'the 8 May deletion: the records' });
+  await guard.update({
+    [HOUSE_PATHS.plan]: stripAccountIds(thePlan),
+    [HOUSE_PATHS.deletion]: { state: 'done', at: now, ...files, records: db.counts },
+  });
+  out.deletion = 'done';
+  await recordLeftover();
   return out;
 }
+
+const recordsLine = (r) => (r ? `entries=${r.entries} identities=${r.identities} claims=${r.claims} mail=${r.mail}` : 'none');
 
 export const countsLine = (o) => [
   `granted=${o.granted.length ? o.granted.join(',') : 'none'}`,
   `missing=${o.missing === null ? 'unknown' : o.missing.length ? o.missing.join(',') : 'none'}`,
   `swept=${o.swept}`, `plan=${o.plan}`, `deletion=${o.deletion}`, `deleted=${o.deleted}`, `gone=${o.gone}`,
+  ...(o.records ? [`records: ${recordsLine(o.records)}`] : []),
+  ...(o.leftover !== undefined ? [`left=${o.leftover}`] : []),
 ].join(' ');
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

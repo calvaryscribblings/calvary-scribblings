@@ -35,6 +35,7 @@ export const HOUSE_PATHS = Object.freeze({
   bucketCheck: (who) => `${FTO_ROOT}/housekeeping/bucket_check/${who}`, // { at, granted: [..], missing: [..] }
   bucketCheckRoot: `${FTO_ROOT}/housekeeping/bucket_check`,
   testRoot: `${FTO_ROOT}/test`,
+  leftover: `${FTO_ROOT}/housekeeping/leftover`,        // FTO-2.6: what the bucket holds after the run
 });
 
 // ── the bucket check ────────────────────────────────────────────────────────────────────────
@@ -110,6 +111,104 @@ export const REFUSALS = Object.freeze({
   winner_files_missing: 'The winner’s files aren’t in the bucket.',
 });
 
+// ── FTO-2.6: the run's reach into the database (ruled 10 Dec 2026) ─────────────────────────
+// Besides the files, the run deletes, for every entry EXCEPT the winner's: its identity record, its
+// claim, its mail ledger, and every detail of its entry record except its number (the key), its
+// result and its title IF the results published it (longlist and beyond). The winner's records stay.
+//
+// THE JUDGING BUILD'S FIELD (docs/FIFTY-TO-ONE.md, "For the judging build"):
+//   fifty_to_one/entries/{no}/result = { stage: 'longlist'|'shortlist'|'final'|'winner', published: boolean }
+// `published` is true once the results naming that stage are public. Until the judging build
+// writes it, every title counts as unpublished, so none is kept.
+export const RESULT_STAGES = Object.freeze(['longlist', 'shortlist', 'final', 'winner']);
+export const OUTCOMES = Object.freeze(['entered', 'ineligible', 'withdrawn', 'void', ...RESULT_STAGES]);
+
+/** How far an entry got: a judged stage, or 'ineligible', 'withdrawn', 'void' or 'entered'. */
+export function outcomeOf(rec) {
+  const r = rec && typeof rec === 'object' ? rec : {};
+  if (OUTCOMES.includes(r.outcome)) return r.outcome;                 // already stripped
+  if (RESULT_STAGES.includes(r.result?.stage)) return r.result.stage;
+  if (r.state === 'void') return r.why === 'withdrawn' ? 'withdrawn' : 'void';
+  if (r.state === 'ineligible' || r.eligibility?.status === 'ineligible') return 'ineligible';
+  return 'entered';
+}
+
+/** What is left of an entry record after the run: { outcome, title? }. Nothing else. */
+export function strippedRecord(rec) {
+  const r = rec && typeof rec === 'object' ? rec : {};
+  const outcome = outcomeOf(r);
+  const published = RESULT_STAGES.includes(outcome)
+    && (r.outcome ? typeof r.title === 'string' : r.result?.published === true);
+  return published && typeof r.title === 'string' ? { outcome, title: r.title } : { outcome };
+}
+
+/**
+ * The database half of the run, from the four nodes as they stand. → { updates, counts }, where
+ * `updates` is ONE multi-path update for the guard and never names the winner's records.
+ *   entries     fifty_to_one/entries          every record but the winner's is stripped
+ *   identities  fifty_to_one_identities       every one but the winner's goes
+ *   claims      fifty_to_one/claims           every one but the winner's claim goes
+ *   mail        fifty_to_one/mail             every ledger but the winner's goes
+ */
+export function planDatabase({ entries, identities, claims, mail, winnerNo }) {
+  const updates = {};
+  const counts = { entries: 0, identities: 0, claims: 0, mail: 0 };
+  const isNo = (k) => /^F2O-\d{3}$/.test(k);
+  for (const [no, rec] of Object.entries(entries || {})) {
+    if (!isNo(no) || no === winnerNo) continue;
+    const next = strippedRecord(rec);
+    if (JSON.stringify(next) === JSON.stringify(rec)) continue;
+    updates[`${FTO_ROOT}/entries/${no}`] = next; counts.entries++;
+  }
+  for (const no of Object.keys(identities || {})) {
+    if (!isNo(no) || no === winnerNo) continue;
+    updates[`fifty_to_one_identities/${no}`] = null; counts.identities++;
+  }
+  for (const [uid, c] of Object.entries(claims || {})) {
+    if (!/^[A-Za-z0-9]{1,128}$/.test(uid) || c?.entryNo === winnerNo) continue;
+    updates[`${FTO_ROOT}/claims/${uid}`] = null; counts.claims++;
+  }
+  for (const no of Object.keys(mail || {})) {
+    if (!isNo(no) || no === winnerNo) continue;
+    updates[`${FTO_ROOT}/mail/${no}`] = null; counts.mail++;
+  }
+  return { updates, counts };
+}
+
+/** Does a database update touch the winner's records? (The run refuses if so: plan_has_winner.) */
+export function touchesWinner(updates, winnerNo, winnerClaimUid = null) {
+  return Object.keys(updates).some((p) => p.split('/').includes(winnerNo)
+    || (winnerClaimUid && p === `${FTO_ROOT}/claims/${winnerClaimUid}`));
+}
+
+/** The plan with the entrants' account ids taken out (a staged upload's name carries one). */
+export function stripAccountIds(plan) {
+  if (!plan) return plan;
+  const strip = (o) => (o.name.startsWith('staging/') ? { ...o, name: `staging/-/${o.name.split('/').slice(2).join('/')}` } : o);
+  return { ...plan, deletes: (plan.deletes || []).map(strip), keeps: (plan.keeps || []).map(strip) };
+}
+
+/**
+ * FTO-2.6 — what the bucket holds after the run, for the admin page: the winner's two files, and
+ * anything else flagged as left behind (an object that arrived after the plan, say), by count and
+ * entry number, never an account id.
+ */
+export function leftoverOf(objects, winner) {
+  const keep = new Set(winnerKeeps(winner));
+  const out = { winnerFiles: 0, others: 0, entries: [], staging: 0, unknown: 0 };
+  const nos = new Set();
+  for (const o of objects) {
+    if (keep.has(o.name)) { out.winnerFiles++; continue; }
+    out.others++;
+    const m = /^(?:entries|test)\/((?:F2O|T)-\d{3})\//.exec(o.name);
+    if (m) nos.add(m[1]);
+    else if (o.name.startsWith('staging/')) out.staging++;
+    else out.unknown++;
+  }
+  out.entries = [...nos].sort();
+  return out;
+}
+
 /**
  * Decide the run. `current` is the bucket as listed now. → one of
  *   { action: 'wait' }                       before 8 May 09:00
@@ -152,7 +251,7 @@ export function planForPage(plan) {
   if (!plan) return null;
   const label = (n) => (n.startsWith('staging/') ? 'staging (an upload that never finished)' : n);
   return {
-    at: plan.at, winner: plan.winner, count: plan.count, bytes: plan.bytes,
+    at: plan.at, winner: plan.winner, count: plan.count, bytes: plan.bytes, records: plan.records || null,
     deletes: (plan.deletes || []).map((o) => label(o.name)),
     keeps: (plan.keeps || []).map((o) => o.name),
   };

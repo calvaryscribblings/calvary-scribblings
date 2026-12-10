@@ -1,4 +1,8 @@
-// FTO-2.4b — POST /api/fifty-to-one/download: a manuscript or synopsis, for FOUNDERS only.
+// FTO-2.4b — POST /api/fifty-to-one/download: a manuscript or synopsis.
+//
+// FTO-2.6 (rule 8.2: names come out before any judge sees an entry, and Ikenna judges): a REAL
+// entry's files download for the NAMES KEEPER only. Founders keep downloads of TEST entries (so the
+// trial still works) and lose them for real ones (403). The keeper may download both.
 //
 //   { entryNo, what: 'manuscript' | 'synopsis' }  →  200 { url, expiresAt }     no-store
 //
@@ -6,7 +10,7 @@
 // the entries bucket's own rules: the object's current generation must match the one recorded on
 // the entry when it arrived (a manuscript replaced underneath is refused, 409); the URL lives 60
 // seconds; and it saves the file as "F2O-007-manuscript.docx" or "F2O-007-synopsis.txt", never
-// under the writer's own file name. The names keeper can't download (403). Logged by uid.
+// under the writer's own file name. Every download is logged by uid.
 
 import { isId } from '../../../app/lib/ids.js';
 import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
@@ -22,7 +26,7 @@ export async function handleDownload({ request, env }, { now = Date.now() } = {}
     return json({ error: 'Couldn’t check who you are just now.' }, 503);
   }
   if (!who) return json({ error: 'Sign in again.' }, 401);
-  if (who.role !== 'founder') return json({ error: 'Downloads are for the founders.' }, 403);
+  if (who.role !== 'founder' && who.role !== 'keeper') return json({ error: 'This is for the competition team.' }, 403);
 
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Invalid request.' }, 400); }
@@ -30,6 +34,7 @@ export async function handleDownload({ request, env }, { now = Date.now() } = {}
   const test = isId('testEntryNo', no);
   if (!test && !isId('entryNo', no)) return json({ error: 'Invalid entry number.' }, 400);
   if (!['manuscript', 'synopsis'].includes(body?.what)) return json({ error: 'Invalid request.' }, 400);
+  if (!test && who.role !== 'keeper') return json({ error: 'Real entries download for the names keeper only: the names come out before a judge reads them.', code: 'keeper_only' }, 403);
 
   try {
     const rec = (await readPath(env, token, test ? FTO_PATHS.testEntry(no) : FTO_PATHS.entry(no))).value;

@@ -18,6 +18,7 @@ import { handleList } from '../../functions/api/fifty-to-one/list.js';
 import { handleEligibility } from '../../functions/api/fifty-to-one/eligibility.js';
 import { handleDownload } from '../../functions/api/fifty-to-one/download.js';
 import { handleTick } from '../../functions/api/fifty-to-one/tick.js';
+import { handleWithdraw } from '../../functions/api/fifty-to-one/withdraw.js';
 import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -67,6 +68,7 @@ async function wire(page, { now, rulesVersion = null, statusOverride = null } = 
   await page.route('**/api/fifty-to-one/list', hand(handleList, { now }));
   await page.route('**/api/fifty-to-one/eligibility', hand(handleEligibility, { now }));
   await page.route('**/api/fifty-to-one/download', hand(handleDownload, { now }));
+  await page.route('**/api/fifty-to-one/withdraw', hand(handleWithdraw, { now }));
   const mail = [];
   await page.route('**/api/auth/send-verification', (route) => { mail.push(1); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
   await page.clock.setFixedTime(new Date(now));
@@ -281,7 +283,7 @@ test('the admin list: a founder sees entries without names; the names keeper, gr
   await expect(page.locator('[data-keeper="granted"]')).toContainText(`account ending ${k.uid.slice(-6)}`);
   await expect(page.locator('[data-keeper="granted"]')).not.toContainText(k.email);
 
-  // the keeper's own view: names, eligibility, no downloads, no switch
+  // the keeper's own view: names, eligibility, downloads (FTO-2.6), no switch
   const ctx = await browser.newContext();
   const kp = await ctx.newPage();
   await wire(kp, { now: BEFORE });
@@ -290,7 +292,7 @@ test('the admin list: a founder sees entries without names; the names keeper, gr
   const krow = kp.locator('[data-entry-row="T-001"]');
   await expect(krow.locator('[data-names]')).toContainText('A. Test Writer');
   await expect(krow.locator('[data-names]')).toContainText(/@example\.test/);
-  await expect(krow.getByRole('button', { name: 'Download manuscript' })).toHaveCount(0);
+  await expect(krow.getByRole('button', { name: 'Download manuscript' })).toBeVisible();
   await expect(kp.getByRole('button', { name: 'Follow the clock' })).toHaveCount(0);
   await krow.getByLabel('Eligibility of T-001').selectOption('ineligible');
   await krow.getByLabel('Reason for T-001').selectOption('other');
@@ -406,6 +408,97 @@ test('the admin: ‘Clear test entries’ empties the test section; from 00:00 o
 
 // Opt-in: FTO_SHOTS=<folder> saves the form, a refused file and the sent screen, for comparing
 // with the mock by eye. Never runs in CI.
+// ── FTO-2.6: the keeper's downloads, and Withdraw ───────────────────────────────────────────
+async function keeperFor(f) {
+  const k = await tokenFor();
+  const r = await asFounder(f, { action: 'grantKeeper', email: k.email }, IN_WINDOW);
+  expect(r.status).toBe(200);
+  return k;
+}
+
+test('FTO-2.6: a real entry downloads for the names keeper only; the founder sees no download on it', async ({ page, browser }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  const writer = await tokenFor();
+  const no = await enterDirect(writer, IN_WINDOW);
+  expect(no).toBe('F2O-001');
+  const k = await keeperFor(f);
+
+  await wire(page, { now: IN_WINDOW + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  const frow = page.locator('[data-entry-row="F2O-001"]');
+  await expect(frow).toContainText('The Long Road');
+  await expect(frow.getByRole('button', { name: 'Download manuscript' })).toHaveCount(0);
+  await expect(frow.getByRole('button', { name: 'Withdraw' })).toBeVisible();
+  await expect(page.locator('[data-role="founder"]')).toContainText('rule 8.2');
+
+  const ctx = await browser.newContext();
+  const kp = await ctx.newPage();
+  await wire(kp, { now: IN_WINDOW + 60_000 });
+  await kp.goto('/admin/fifty-to-one'); await signIn(kp, k.uid);
+  const krow = kp.locator('[data-entry-row="F2O-001"]');
+  await expect(krow.locator('[data-names]')).toContainText(writer.email);
+  // the page goes straight to the signed link (the harness stops it there): catch that request
+  const answer = kp.waitForResponse((r) => r.url().includes('/api/fifty-to-one/download'));
+  const signed = kp.waitForRequest((r) => new URL(r.url()).hostname === 'storage.googleapis.com');
+  await krow.getByRole('button', { name: 'Download manuscript' }).click();
+  expect((await answer).status()).toBe(200);
+  const url = new URL((await signed).url());
+  expect(url.pathname).toBe('/calvary-scribblings-fifty-to-one-entries/entries/F2O-001/manuscript.docx');
+  expect(url.searchParams.get('response-content-disposition')).toBe('attachment; filename="F2O-001-manuscript.docx"');
+  expect(url.searchParams.get('X-Goog-Expires')).toBe('60');
+  await ctx.close();
+  const log = Object.values((await get('fifty_to_one/access_log')) || {});
+  expect(log.filter((l) => l.action === 'download:manuscript').map((l) => [l.by, l.target])).toEqual([[k.uid, 'F2O-001']]);
+});
+
+test('FTO-2.6: Withdraw asks for the address, says a mismatch in words, confirms, then withdraws the entry', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  const writer = await tokenFor();
+  const other = await tokenFor();
+  expect(await enterDirect(writer, IN_WINDOW)).toBe('F2O-001');
+  const k = await keeperFor(f);
+
+  const w = await wire(page, { now: IN_WINDOW + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, k.uid);
+  const row = page.locator('[data-entry-row="F2O-001"]');
+  await row.getByRole('button', { name: 'Withdraw' }).click();
+  const dialog = page.locator('[data-withdraw="F2O-001"]');
+  await expect(dialog).toHaveAttribute('data-step', 'address');
+  await dialog.getByLabel('The address the request for F2O-001 came from').fill(other.email);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await expect(dialog).toHaveAttribute('data-step', 'confirm');
+  await expect(dialog).toContainText('Withdraw F2O-001?');
+  await dialog.getByRole('button', { name: 'Withdraw F2O-001' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('That isn’t the address this entry came from.');
+  await expect(dialog).toHaveAttribute('data-step', 'address');
+  expect((await get(FTO_PATHS.entry('F2O-001'))).state).toBe('standing');
+  expect((await listObjects('entries/F2O-001/')).length).toBe(2);
+
+  await dialog.getByLabel('The address the request for F2O-001 came from').fill(writer.email.toUpperCase());
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByRole('button', { name: 'Withdraw F2O-001' }).click();
+  await expect(row).toHaveAttribute('data-state', 'void');
+  await expect(row.locator('[data-void="withdrawn"]')).toContainText('Withdrawn');
+  await expect(page.locator('[data-withdraw="F2O-001"]')).toHaveCount(0);
+  expect(await listObjects('entries/F2O-001/')).toEqual([]);
+  expect(await get(FTO_PATHS.identity('F2O-001'))).toBe(null);
+  expect((await get(FTO_PATHS.tally)).standing).toBe(0);
+  const flat = JSON.stringify(await get('fifty_to_one/access_log'));
+  expect(flat).toContain('withdraw:mismatch');
+  expect(flat).toContain('withdrawn');
+  expect(flat.includes('@')).toBe(false);
+  expectLocalOnly(w.finished);
+});
+
+test('FTO-2.6: from 8 April there is no Withdraw', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  expect(await enterDirect(await tokenFor(), IN_WINDOW)).toBe('F2O-001');
+  await wire(page, { now: Date.UTC(2027, 3, 8, 12) });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  await expect(page.locator('[data-entry-row="F2O-001"]')).toContainText('The Long Road');
+  await expect(page.getByRole('button', { name: 'Withdraw' })).toHaveCount(0);
+});
+
 test('screenshots for the eye (FTO_SHOTS only)', async ({ page }) => {
   test.skip(!process.env.FTO_SHOTS, 'FTO_SHOTS not set');
   const dir = process.env.FTO_SHOTS;

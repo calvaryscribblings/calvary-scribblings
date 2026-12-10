@@ -40,17 +40,17 @@ const S = {
 };
 
 const MODE_WORDS = {
-  auto: ['Follow the clock', 'Open from 00:00 on Tuesday 5 January to 23:59 on Monday 11 January.'],
-  open: ['Open', 'Open now, whatever the clock says. The cap of 50 still holds.'],
+  auto: ['Follow the clock', 'Open from 00:00 on Tuesday 5 January to 23:59 on Monday 11 January, while places are free. Entries never reopen after that (rule 5.3).'],
   closed: ['Closed', 'Closed now, whatever the clock says.'],
 };
 
 const LOG_WORDS = {
+  'withdraw:mismatch': 'tried to withdraw, but the address didn’t match',
   grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
   view_names: 'viewed the list with names', 'eligibility:eligible': 'marked eligible', 'eligibility:ineligible': 'marked ineligible',
   'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',
   // FTO-2.5
-  winner: 'recorded the winner:', 'winner:changed': 'changed the winner to', 'winner:cleared': 'cleared the winner, because its writer deleted their account:',
+  winner: 'recorded the winner:', 'winner:changed': 'changed the winner to', 'winner:cleared': 'cleared the winner, because the entry was withdrawn:',
   hold: 'held the 8 May deletion', 'hold:released': 'released the hold on the 8 May deletion', clear_tests: 'cleared the test entries',
   withdrawn: 'withdrew, on an account deletion,',
 };
@@ -96,12 +96,12 @@ function KeeperView({ user }) {
                 <p style={S.sub}>The entries with their writers’ names, for checking eligibility. The judges never see these names. Each time this list opens, it is logged.</p>
                 <p style={S.quiet}>{d.standing} of {d.cap} entries stand.</p>
                 <h2 style={S.h2}>Entries</h2>
-                <EntriesList user={user} role="keeper" rows={d.entries} onChanged={list.retry} emptyLine="No entries yet." />
+                <EntriesList user={user} role="keeper" rows={d.entries} onChanged={list.retry} emptyLine="No entries yet." withdrawOpen={d.withdrawOpen} />
                 {d.tests.length > 0 && (
                   <>
                     <h2 style={S.h2}>Test entries</h2>
                     <p style={S.quiet}>The founders’ trial entries. They never count towards the 50.</p>
-                    <EntriesList user={user} role="keeper" rows={d.tests} onChanged={list.retry} emptyLine="" />
+                    <EntriesList user={user} role="keeper" rows={d.tests} onChanged={list.retry} emptyLine="" withdrawOpen={d.withdrawOpen} />
                   </>
                 )}
               </div>
@@ -156,7 +156,7 @@ function FounderView({ user }) {
                         onClick={() => act({ action: 'set', mode })}>{label}</button>
                     ))}
                   </div>
-                  <p style={S.quiet}>{MODE_WORDS[d.mode][1]}</p>
+                  <p style={S.quiet}>{(MODE_WORDS[d.mode] || MODE_WORDS.auto)[1]}</p>
                 </section>
                 {!d.rulesPublished && (
                   <section style={S.card} data-rules="unpublished">
@@ -184,9 +184,11 @@ function FounderView({ user }) {
                     <div style={S.kind}>Held closed</div>
                     <p style={S.quiet}>The 50th entry arrived, so entries are closed until you reopen them, even if a place frees up.</p>
                     <div style={S.row}>
-                      <button type="button" disabled={busy || d.standing >= d.cap} style={S.ghost} onClick={() => act({ action: 'reopen' })}>Reopen entries</button>
+                      <button type="button" disabled={busy || d.standing >= d.cap || !d.inWindow} style={S.ghost} onClick={() => act({ action: 'reopen' })}>Reopen entries</button>
                     </div>
                     {d.standing >= d.cap && <p style={S.quiet}>Fifty entries still stand. Mark one ineligible first.</p>}
+                    {!d.inWindow && <p style={S.quiet} data-reopen-outside="">Entries can only be reopened between 00:00 on Tuesday 5 January and 23:59 on Monday 11 January.</p>}
+                    {d.inWindow && <p style={S.quiet}>Once reopened, the page says so under its button: “Entries have reopened to fill places that freed up.”</p>}
                   </section>
                 )}
                 <section style={S.card} data-keeper={d.keeper ? 'granted' : 'none'}>
@@ -208,7 +210,7 @@ function FounderView({ user }) {
                   <div style={S.row}><button type="button" style={S.ghost} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</button></div>
                   {log && (log.length
                     ? <ul style={S.log} data-access-log>{log.map((l, i) => (
-                      <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {LOG_WORDS[l.action] || l.action}{l.target ? ` ${l.target}` : ''}</li>
+                      <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {(l.action === 'withdrawn' && l.by !== 'system' ? 'withdrew, at the writer’s request,' : LOG_WORDS[l.action]) || l.action}{l.target ? ` ${l.target}` : ''}</li>
                     ))}</ul>
                     : <p style={S.quiet}>Nothing logged yet.</p>)}
                 </section>
@@ -222,11 +224,11 @@ function FounderView({ user }) {
           {(l) => (
             <>
               <h2 style={S.h2}>Entries</h2>
-              <p style={S.quiet}>Without names: those are for the names keeper only.</p>
-              <EntriesList user={user} role="founder" rows={l.entries} onChanged={() => { list.retry(); load.retry(); }} emptyLine="No entries yet." />
+              <p style={S.quiet}>Without names: those are for the names keeper only. So are real entries’ manuscripts and synopses (rule 8.2: the names come out before a judge reads them). You can download your test entries.</p>
+              <EntriesList user={user} role="founder" rows={l.entries} onChanged={() => { list.retry(); load.retry(); }} emptyLine="No entries yet." withdrawOpen={l.withdrawOpen} />
               <h2 style={S.h2}>Test entries</h2>
               <p style={S.quiet}>Your trial entries, marked as tests. They never count towards the 50.</p>
-              <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." />
+              <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." withdrawOpen={l.withdrawOpen} />
               {l.tests.length > 0 && (
                 <div style={S.row}>
                   <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Clear every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act({ action: 'clearTests' }); }}>Clear test entries</button>

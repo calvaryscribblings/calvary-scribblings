@@ -329,6 +329,95 @@ test('an object the plan names that is already gone (an account deletion took it
   assert.deepEqual(await listObjects(''), ['entries/F2O-002/manuscript.docx', 'entries/F2O-002/synopsis.txt']);
 });
 
+// ── FTO-2.6: the run's reach into the database, and what's left after it (ruled 10 Dec 2026) ──
+const markIneligible = (no, now) => handleEligibility({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/eligibility', { method: 'POST', headers: { authorization: `Bearer ${founder.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ entryNo: no, status: 'ineligible', reason: 'has_agent' }) }) }, { now });
+const recordsOf = async (no, w) => ({ entry: await get(FTO_PATHS.entry(no)), identity: await get(FTO_PATHS.identity(no)), claim: await get(FTO_PATHS.claim(w.uid)), mail: await get(FTO_PATHS.mail(no)) });
+
+test('FTO-2.6: the run deletes every entrant’s identity, claim and mail ledger and cuts each record to number, outcome and published title — except the winner’s', async () => {
+  await threeEntriesAndAWinner();
+  assert.equal((await markIneligible('F2O-003', IN_WINDOW + 2000)).status, 200);
+  // the judging build's field: F2O-001 reached the longlist, and the results named it
+  await put(`${FTO_PATHS.entry('F2O-001')}/result`, { stage: 'longlist', published: true });
+  const title = goodFields().title;
+  const winnerBefore = await recordsOf('F2O-002', writers[1]);
+  assert.ok(winnerBefore.identity && winnerBefore.claim && winnerBefore.entry.title);
+
+  await house(PLAN_AT_MS);
+  const plan = await get(HOUSE_PATHS.plan);
+  assert.deepEqual(Object.keys(plan.records).sort(), ['claims', 'entries', 'identities', 'mail']);
+  assert.equal(plan.records.entries, 2);
+  assert.equal(plan.records.identities, 2);
+  assert.equal(plan.records.claims, 2);
+  const shown = (await admin(founder.idToken, { action: 'read' }, PLAN_AT_MS + 1)).body.house;
+  assert.deepEqual(shown.plan.records, plan.records, 'the admin page lists the database deletions as counts');
+  // the dry run deleted no record either
+  assert.ok(await get(FTO_PATHS.identity('F2O-001')));
+  // as if a staged upload had been planned: its name carries an account id
+  plan.deletes.push({ name: `staging/${writers[0].uid}/abc`, generation: '1', md5: null, size: 1 });
+  await put(HOUSE_PATHS.plan, plan);
+  await upload('entries/F2O-004/synopsis.txt', 'arrived after the plan');
+
+  const o = await house(DELETE_AT_MS);
+  assert.equal(o.deletion, 'done');
+  assert.deepEqual(o.records, plan.records);
+  assert.deepEqual(await get(FTO_PATHS.entry('F2O-001')), { outcome: 'longlist', title });
+  assert.deepEqual(await get(FTO_PATHS.entry('F2O-003')), { outcome: 'ineligible' });
+  for (const [no, w] of [['F2O-001', writers[0]], ['F2O-003', writers[2]]]) {
+    assert.equal(await get(FTO_PATHS.identity(no)), null, no);
+    assert.equal(await get(FTO_PATHS.claim(w.uid)), null, no);
+    assert.equal(await get(FTO_PATHS.mail(no)), null, no);
+  }
+  assert.deepEqual(await recordsOf('F2O-002', writers[1]), winnerBefore, 'the winner’s records stay, untouched');
+  assert.ok(await get(HOUSE_PATHS.winner));
+  assert.deepEqual((await get(HOUSE_PATHS.deletion)).records, plan.records);
+
+  // no entrant's account id is left in the plan or the housekeeping records
+  const flat = JSON.stringify(await get('fifty_to_one/housekeeping'));
+  for (const w of writers) assert.equal(flat.includes(w.uid), false, 'an account id survived');
+
+  // 7. after the run: the bucket listed again — the winner's two, and the late one by entry number
+  const left = await get(HOUSE_PATHS.leftover);
+  assert.deepEqual([left.winnerFiles, left.others, left.entries, left.staging, left.unknown], [2, 1, ['F2O-004'], 0, 0]);
+  const after = (await admin(founder.idToken, { action: 'read' }, DELETE_AT_MS + 1)).body.house;
+  assert.deepEqual([after.leftover.winnerFiles, after.leftover.others, after.leftover.entries], [2, 1, ['F2O-004']]);
+  assert.deepEqual(after.deletion.records, plan.records);
+  for (const w of writers) assert.equal(JSON.stringify(after).includes(w.uid), false);
+  // the records went through the guard with its usual backups
+  assert.ok((await backups()).length >= 2);
+});
+
+test('FTO-2.6: every refusal holds for the records too — held, changed, no winner — and a dry run deletes none', async () => {
+  await threeEntriesAndAWinner();
+  await house(PLAN_AT_MS);
+  const snapshot = async () => ({ ids: await get('fifty_to_one_identities'), claims: await get('fifty_to_one/claims'), entries: await get('fifty_to_one/entries'), mail: await get(FTO_PATHS.mailRoot) });
+  const before = await snapshot();
+  const dry = await house(DELETE_AT_MS, { apply: false });
+  assert.equal(dry.deletion, 'would_delete');
+  assert.equal(dry.records.identities, 2);
+  assert.deepEqual(await snapshot(), before, 'a dry run deletes no record');
+  await admin(founder.idToken, { action: 'hold', on: true }, DELETE_AT_MS);
+  assert.equal((await house(DELETE_AT_MS + 1)).deletion, 'refused');
+  assert.deepEqual(await snapshot(), before, 'held');
+  await admin(founder.idToken, { action: 'hold', on: false }, DELETE_AT_MS + 2);
+  await upload('entries/F2O-003/synopsis.txt', 'replaced after the plan');
+  assert.equal((await house(DELETE_AT_MS + 3)).deletion, 'refused');
+  assert.deepEqual(await snapshot(), before, 'changed');
+  await put(HOUSE_PATHS.winner, null);
+  assert.equal((await house(DELETE_AT_MS + 4)).deletion, 'refused');
+  assert.deepEqual(await snapshot(), before, 'no winner');
+  assert.equal(await get(HOUSE_PATHS.leftover), null, 'nothing is listed as left until the run has deleted');
+});
+
+test('FTO-2.6: a run that stopped after the files finishes the records on the next tick', async () => {
+  await threeEntriesAndAWinner();
+  await house(PLAN_AT_MS);
+  await put(HOUSE_PATHS.deletion, { state: 'files_done', at: DELETE_AT_MS, deleted: 4, gone: 0 });
+  const o = await house(DELETE_AT_MS + 15 * 60_000);
+  assert.deepEqual([o.deletion, o.deleted, o.gone], ['done', 4, 0]);
+  assert.equal(await get(FTO_PATHS.identity('F2O-001')), null);
+  assert.ok(await get(FTO_PATHS.identity('F2O-002')));
+});
+
 test('a dry run of the script writes nothing at all', async () => {
   await threeEntriesAndAWinner();
   const before = await listObjects('');

@@ -154,10 +154,26 @@ test('closed before 00:00 on 5 January and from 00:00 on 12 January; the switch 
   assert.equal((await enter(w.idToken, {}, { now: CLOSES_MS })).body.code, 'closed');
   await put(FTO_PATHS.control, { mode: 'closed' });
   assert.equal((await enter(w.idToken)).body.code, 'closed');
+  // FTO-2.6 (rule 5.3): a stored 'open' reads as 'auto'. It no longer lifts the clock at either end.
   await put(FTO_PATHS.control, { mode: 'open' });
-  assert.equal((await enter(w.idToken, {}, { now: CLOSES_MS + 1 })).body.entryNo, 'F2O-001');
-  await nothingKept.call(null).catch(() => {}); // objects exist for the one entry; nothing staged:
-  assert.deepEqual(await listObjects('staging/'), []);
+  assert.equal((await enter(w.idToken, {}, { now: CLOSES_MS + 1 })).body.code, 'closed');
+  assert.equal((await enter(w.idToken, {}, { now: OPENS_MS - 1 })).body.code, 'closed');
+  assert.deepEqual(await listObjects(''), []);
+});
+
+test('FTO-2.6: the window by the Function’s own clock — 00:00 on 5 January, 23:59:59 on 11 January, 00:00 on 12 January', async () => {
+  const a = await tokenFor(), b = await tokenFor(), c = await tokenFor();
+  assert.equal((await enter(a.idToken, {}, { now: OPENS_MS })).body.entryNo, 'F2O-001');
+  assert.equal((await enter(b.idToken, {}, { now: CLOSES_MS - 1 })).body.entryNo, 'F2O-002');
+  const late = await enter(c.idToken, {}, { now: CLOSES_MS });
+  assert.equal(late.status, 409);
+  assert.equal(late.body.code, 'closed');
+  // after the window, "closed" whatever the count: a free place and no latch don't reopen it
+  await put(FTO_PATHS.tally, { issued: 50, standing: 49 });
+  await put(FTO_PATHS.control, { mode: 'auto', latched: false, reopenedAt: CLOSES_MS - 60_000 });
+  assert.equal((await enter(c.idToken, {}, { now: CLOSES_MS + 60_000 })).body.code, 'closed');
+  await put(FTO_PATHS.tally, { issued: 50, standing: 50 });
+  assert.equal((await enter(c.idToken, {}, { now: CLOSES_MS + 60_000 })).body.code, 'closed', 'closed, not full, after the window');
 });
 
 test('full at 50 standing; the latch holds after a place frees up', async () => {
@@ -167,7 +183,7 @@ test('full at 50 standing; the latch holds after a place frees up', async () => 
   await put(FTO_PATHS.tally, { issued: 50, standing: 49 });
   await put(FTO_PATHS.control, { mode: 'auto', latched: true });
   assert.equal((await enter(w.idToken)).body.code, 'full');
-  await put(FTO_PATHS.control, { mode: 'open', latched: true });
+  await put(FTO_PATHS.control, { mode: 'open', latched: true });   // a stored 'open' is 'auto'
   assert.equal((await enter(w.idToken)).body.code, 'full');
   assert.deepEqual(await listObjects(''), []);
 });

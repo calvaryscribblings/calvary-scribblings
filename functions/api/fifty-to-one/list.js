@@ -1,7 +1,8 @@
 // FTO-2.4b — POST /api/fifty-to-one/list: the entries, for founders (without names) and for the
 // names keeper (with names). Rulings and roles: ./_team.js. Contract: docs/FIFTY-TO-ONE.md.
 //
-//   → 200 { role, cap, standing, latched, entries: [row], tests: [row] }     no-store
+//   → 200 { role, cap, standing, latched, withdrawOpen, entries: [row], tests: [row] }     no-store
+//   FTO-2.6: `withdrawOpen` is true until the winner is announced (8 April 2027): the Withdraw action.
 //   row: { entryNo, title, wordCount, receivedAt, country, mail, eligibility, state, test,
 //          names?: { fullName, penName, email } }        `names` only ever for the keeper
 //
@@ -15,6 +16,7 @@ import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
 import { CAP } from '../../../app/lib/fiftyToOne.js';
 import { json, readPath, serviceToken, tallyOf, controlOf } from './_fto.js';
 import { whoIsAsking, logAccess } from './_team.js';
+import { WINNER_ANNOUNCED_MS } from '../../../app/lib/fiftyToOneHousekeeping.js';
 
 const rowsOf = (entries, mail, identities, test) => Object.entries(entries || {})
   .filter(([no]) => (test ? isId('testEntryNo', no) : isId('entryNo', no)))
@@ -31,6 +33,7 @@ const rowsOf = (entries, mail, identities, test) => Object.entries(entries || {}
         ? { status: rec.eligibility.status || 'pending', reason: rec.eligibility.reason || null, note: rec.eligibility.note || null, at: rec.eligibility.at || null }
         : { status: 'pending', reason: null, note: null, at: null },
       state: rec.state === 'void' ? 'void' : rec.eligibility?.status === 'ineligible' ? 'ineligible' : 'standing',
+      withdrawn: rec.state === 'void' && rec.why === 'withdrawn',   // FTO-2.6
       test,
     };
     if (identities && rec.state !== 'void') {
@@ -66,6 +69,7 @@ export async function handleList({ request, env }, { now = Date.now() } = {}) {
       cap: CAP,
       standing: tallyOf(tally.value).standing,
       latched: controlOf(control.value).latched,
+      withdrawOpen: now < WINNER_ANNOUNCED_MS,
       entries: rowsOf(entries.value, mail.value, keeper ? ids.value || {} : null, false),
       tests: rowsOf(testEntries.value, testMail.value, keeper ? testIds.value || {} : null, true),
     });

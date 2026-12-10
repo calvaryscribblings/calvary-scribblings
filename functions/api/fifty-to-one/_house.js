@@ -2,6 +2,7 @@
 //
 //   · clearTestEntries   'Clear test entries' (founders), and the tick from 00:00 London on 5 Jan 2027
 //   · withdrawForDeletion  an account deletion withdraws the writer's entry and deletes it AT ONCE (F5)
+//   · withdrawEntry      one entry, by number: the account deletion's step, and the team's Withdraw (FTO-2.6)
 //   · checkBucket        testIamPermissions on the entries bucket, as the Functions' own account
 //   · houseForAdmin      what the admin page shows of all of it
 //
@@ -88,42 +89,60 @@ export async function withdrawForDeletion(env, token, uid, { now = Date.now(), c
     const no = claim.entryNo;
     if (claim.state === 'entered' && (test ? isId('testEntryNo', no) : isId('entryNo', no))) {
       charge(ENTRY_COST);   // before anything is written: a pause here leaves nothing half done
-      const entryPath = test ? FTO_PATHS.testEntry(no) : FTO_PATHS.entry(no);
-      let rec = (await readPath(env, token, entryPath)).value || {};
-      if (rec.state !== 'void') {
-        const updates = {};
-        let keep = false;
-        if (!test) {
-          const winner = (await readPath(env, token, HOUSE_PATHS.winner)).value;
-          if (winner?.entryNo === no) {
-            if (now >= WINNER_ANNOUNCED_MS) keep = true;
-            else { updates[HOUSE_PATHS.winner] = null; out.winnerCleared = true; logs.push({ action: 'winner:cleared', target: no }); }
-          }
-        }
-        if (!keep) {
-          for (const o of await listObjects(token, `${test ? 'test' : 'entries'}/${no}/`)) { await deleteObjectOrThrow(token, o.name); out.files++; }
-        }
-        out.winnerKept = out.winnerKept || keep;
-        const owed = !test && rec.state === 'standing';
-        rec = { state: 'void', at: now, why: 'withdrawn', ...(keep ? { kept: 'winner' } : {}), ...(owed ? { place: 'owed' } : {}) };
-        Object.assign(updates, {
-          [entryPath]: rec,
-          [test ? FTO_PATHS.testIdentity(no) : FTO_PATHS.identity(no)]: null,
-          [test ? `${FTO_PATHS.testMailRoot}/${no}` : FTO_PATHS.mail(no)]: null,
-        });
-        await patchRoot(env, token, updates);
-        out.entries++;
-        logs.push({ action: 'withdrawn', target: no });
-      }
-      if (rec.place === 'owed') {
-        await incrementPath(env, token, `${FTO_PATHS.tally}/standing`, -1);
-        await patchRoot(env, token, { [`${entryPath}/place`]: 'returned' });
-        out.placesReturned++;
-      }
+      add(out, await withdrawEntry(env, token, { no, test, now, logs }));
     }
     await removePath(env, token, claimPath);
   }
   for (const l of logs) await logAccess(env, token, { by: 'system', ...l, at: now }).catch(() => {});
+  return out;
+}
+
+function add(out, r) {
+  out.entries += r.entries; out.files += r.files; out.placesReturned += r.placesReturned;
+  out.winnerKept = out.winnerKept || r.winnerKept; out.winnerCleared = out.winnerCleared || r.winnerCleared;
+}
+
+/**
+ * One entry, withdrawn and deleted at once: what an account deletion does to it (F5), and what the
+ * team's Withdraw does (FTO-2.6, rules 4.4 and 11.3). Its files, identity and mail ledger go; a void
+ * marker stays under the number; a standing entry gives its place back, once; the latch is not
+ * touched. The winner: cleared before 8 April 2027, its files kept from then. The CLAIM is the
+ * caller's to remove (it goes last). `logs` collects the lines; the caller writes them.
+ */
+export async function withdrawEntry(env, token, { no, test, now = Date.now(), logs = [] }) {
+  const out = { entries: 0, files: 0, placesReturned: 0, winnerKept: false, winnerCleared: false };
+  const entryPath = test ? FTO_PATHS.testEntry(no) : FTO_PATHS.entry(no);
+  let rec = (await readPath(env, token, entryPath)).value || {};
+  if (rec.state !== 'void') {
+    const updates = {};
+    let keep = false;
+    if (!test) {
+      const winner = (await readPath(env, token, HOUSE_PATHS.winner)).value;
+      if (winner?.entryNo === no) {
+        if (now >= WINNER_ANNOUNCED_MS) keep = true;
+        else { updates[HOUSE_PATHS.winner] = null; out.winnerCleared = true; logs.push({ action: 'winner:cleared', target: no }); }
+      }
+    }
+    if (!keep) {
+      for (const o of await listObjects(token, `${test ? 'test' : 'entries'}/${no}/`)) { await deleteObjectOrThrow(token, o.name); out.files++; }
+    }
+    out.winnerKept = keep;
+    const owed = !test && rec.state === 'standing';
+    rec = { state: 'void', at: now, why: 'withdrawn', ...(keep ? { kept: 'winner' } : {}), ...(owed ? { place: 'owed' } : {}) };
+    Object.assign(updates, {
+      [entryPath]: rec,
+      [test ? FTO_PATHS.testIdentity(no) : FTO_PATHS.identity(no)]: null,
+      [test ? `${FTO_PATHS.testMailRoot}/${no}` : FTO_PATHS.mail(no)]: null,
+    });
+    await patchRoot(env, token, updates);
+    out.entries++;
+    logs.push({ action: 'withdrawn', target: no });
+  }
+  if (rec.place === 'owed') {
+    await incrementPath(env, token, `${FTO_PATHS.tally}/standing`, -1);
+    await patchRoot(env, token, { [`${entryPath}/place`]: 'returned' });
+    out.placesReturned++;
+  }
   return out;
 }
 
@@ -144,9 +163,9 @@ export async function checkBucket(env, token, now) {
 // ── what the admin page shows ───────────────────────────────────────────────────────────────
 export async function houseForAdmin(env, token, now) {
   const read = async (p) => (await readPath(env, token, p)).value;
-  const [winner, hold, plan, deletion, sweep, checks] = await Promise.all([
+  const [winner, hold, plan, deletion, sweep, checks, leftover] = await Promise.all([
     read(HOUSE_PATHS.winner), read(HOUSE_PATHS.hold), read(HOUSE_PATHS.plan), read(HOUSE_PATHS.deletion),
-    read(HOUSE_PATHS.sweep), read(HOUSE_PATHS.bucketCheckRoot),
+    read(HOUSE_PATHS.sweep), read(HOUSE_PATHS.bucketCheckRoot), read(HOUSE_PATHS.leftover),
   ]);
   return {
     dates: { testModeEnds: TEST_MODE_ENDS_MS, winnerAnnounced: WINNER_ANNOUNCED_MS, planAt: PLAN_AT_MS, deleteAt: DELETE_AT_MS },
@@ -158,6 +177,12 @@ export async function houseForAdmin(env, token, now) {
       state: deletion.state, at: deletion.at || null, reason: deletion.reason || null,
       words: deletion.reason ? REFUSALS[deletion.reason] || null : null,
       deleted: deletion.deleted ?? null, gone: deletion.gone ?? null, changed: deletion.changed ?? null,
+      records: deletion.records || null,
+    } : null,
+    // FTO-2.6: what the bucket holds after the run, by count and entry number, never an account id
+    leftover: leftover ? {
+      at: leftover.at || null, winnerFiles: leftover.winnerFiles ?? 0, others: leftover.others ?? 0,
+      entries: Array.isArray(leftover.entries) ? leftover.entries : [], staging: leftover.staging ?? 0, unknown: leftover.unknown ?? 0,
     } : null,
     sweep: sweep ? { at: sweep.at || null, swept: sweep.swept ?? 0 } : null,
     bucketCheck: {

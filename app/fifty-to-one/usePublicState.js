@@ -19,7 +19,7 @@ import { entryState } from '../lib/fiftyToOne.js';
 const STATUS_URL = '/api/fifty-to-one/status';
 const STATUS_EVERY_MS = 5 * 60_000;
 
-let status = null;            // { control, full, rules } once read; null means "the clock alone"
+let status = null;            // { control, full, rules, reopened } once read; null means "the clock alone"
 const listeners = new Set();
 let statusTimer = null;
 
@@ -29,8 +29,9 @@ async function askStatus() {
     if (!res.ok) return;
     const j = await res.json();
     if (!j || !['auto', 'open', 'closed'].includes(j.control) || typeof j.full !== 'boolean') return;
-    const next = { control: j.control, full: j.full, rules: j.rules === true };
-    if (status && status.control === next.control && status.full === next.full && status.rules === next.rules) return;
+    // FTO-2.6: 'open' is gone from the switch (rule 5.3); an old answer's 'open' reads as 'auto'.
+    const next = { control: j.control === 'closed' ? 'closed' : 'auto', full: j.full, rules: j.rules === true, reopened: j.reopened === true };
+    if (status && status.control === next.control && status.full === next.full && status.rules === next.rules && status.reopened === next.reopened) return;
     status = next;
     for (const l of listeners) l();
   } catch {
@@ -75,6 +76,15 @@ export function usePublicState(initial) {
     () => entryState({ now: Date.now(), control: s?.control ?? null, latched: s?.full === true, rulesPublished: s?.rules === true }),
     () => initial,
   );
+}
+
+/**
+ * FTO-2.6 — true while entries are open after a reopen (rule 5.3), from the status's yes or no.
+ * The hero shows REOPENED_LINE only when this AND its own state say open.
+ */
+export function useReopened() {
+  const s = useSyncExternalStore(subscribeStatus, statusSnapshot, noStatus);
+  return s?.reopened === true;
 }
 
 /** The window has opened by the clock (the closed card says "closed at 23:59 on 11 January"). */

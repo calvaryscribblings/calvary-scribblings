@@ -195,6 +195,7 @@ const CSS = `
 .fto a.fto-btn-open,.fto a.fto-btn-open:hover{background:#5B23A0;border-color:#5B23A0;color:#FFFFFF;box-shadow:0 6px 16px rgba(42,11,79,.22)}
 .fto-btn-closed,.fto-btn-full{background:#DCD5E4;border-color:#DCD5E4;color:#4B4458}
 .fto-free{margin:14px 0 0;font-size:18px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
+.fto-reopened{margin:14px 0 0;max-width:30ch;text-align:center;font-size:18px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
 
 .fto-prize{position:relative;background:#E9E0F2;padding:clamp(44px,8vw,104px) 24px;overflow:hidden}
 .fto-watermark{position:absolute;left:0;right:0;top:18px;display:flex;flex-direction:column;gap:6px;font-family:'Cinzel',Georgia,serif;font-size:15px;font-weight:700;letter-spacing:3px;line-height:16px;color:#6B2FAD;opacity:.1;white-space:nowrap}

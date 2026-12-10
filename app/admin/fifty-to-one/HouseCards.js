@@ -14,8 +14,13 @@ const kb = (n) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed
 
 const STATE_WORDS = {
   waiting: 'The plan is written. Nothing has been deleted.',
+  files_done: 'The files are deleted; the records go on the next tick.',
   done: 'Done.',
 };
+// FTO-2.6: the records the run deletes, as counts (ruled 10 Dec 2026)
+const recordsWords = (r) => (r
+  ? `${r.entries} entry record${r.entries === 1 ? '' : 's'} cut to number, outcome and any published title; ${r.identities} identity record${r.identities === 1 ? '' : 's'}, ${r.claims} claim${r.claims === 1 ? '' : 's'} and ${r.mail} mail ledger${r.mail === 1 ? '' : 's'} deleted`
+  : '');
 
 export default function HouseCards({ d, busy, act, S }) {
   const h = d.house;
@@ -53,10 +58,11 @@ export default function HouseCards({ d, busy, act, S }) {
 
       <section style={S.card} data-deletion-state={del?.state || 'none'} data-hold={h.hold ? 'on' : 'off'}>
         <div style={S.kind}>The 8 May deletion</div>
-        <p style={S.quiet}>On {day(h.dates.planAt)} a dry run writes the plan: every file that goes, and the winner’s two that stay. On {day(h.dates.deleteAt)} exactly that plan is deleted, once. No copy of any manuscript is kept anywhere, only a list of what went.</p>
+        <p style={S.quiet}>On {day(h.dates.planAt)} a dry run writes the plan: every file that goes, and the winner’s two that stay. On {day(h.dates.deleteAt)} exactly that plan is deleted, once. No copy of any manuscript is kept anywhere, only a list of what went. For every entry but the winner’s, the run also deletes the writer’s details, the claim and the mail record, and cuts the entry to its number, its outcome and its title if the results published it.</p>
         {h.plan ? (
           <div data-plan>
             <p style={{ ...S.quiet, color: '#f0ece4' }}>Plan written {when(h.plan.at)}, around the winner {h.plan.winner}: {h.plan.count} file{h.plan.count === 1 ? '' : 's'} go ({kb(h.plan.bytes)}), and {h.plan.keeps.length} stay.</p>
+            {h.plan.records && <p style={S.quiet} data-plan-records>In the database: {recordsWords(h.plan.records)}. The winner’s records stay.</p>}
             <details style={S.quiet}>
               <summary style={{ cursor: 'pointer' }}>The files</summary>
               <ul style={S.log}>
@@ -70,7 +76,21 @@ export default function HouseCards({ d, busy, act, S }) {
           <p style={del.state === 'refused' ? S.err : { ...S.quiet, color: '#f0ece4' }} data-deletion-words>
             {del.state === 'refused' ? `It won’t run: ${del.words || del.reason}` : STATE_WORDS[del.state] || del.state}
             {del.state === 'done' ? ` ${del.deleted} file${del.deleted === 1 ? '' : 's'} deleted on ${when(del.at)}${del.gone ? `; ${del.gone} had already gone` : ''}.` : ''}
+            {del.state === 'done' && del.records ? ` ${recordsWords(del.records)}.` : ''}
           </p>
+        )}
+        {h.leftover && (
+          <div data-leftover={h.leftover.others}>
+            <p style={{ ...S.quiet, color: '#f0ece4' }}>In the bucket now ({when(h.leftover.at)}): the winner’s {h.leftover.winnerFiles} file{h.leftover.winnerFiles === 1 ? '' : 's'}{h.leftover.others ? `, and ${h.leftover.others} other${h.leftover.others === 1 ? '' : 's'} left behind` : ', and nothing else'}.</p>
+            {h.leftover.others > 0 && (
+              <p style={S.err} data-leftover-detail>
+                {h.leftover.entries.length ? `Under entries ${h.leftover.entries.join(', ')}. ` : ''}
+                {h.leftover.staging ? `${h.leftover.staging} unfinished upload${h.leftover.staging === 1 ? '' : 's'}. ` : ''}
+                {h.leftover.unknown ? `${h.leftover.unknown} elsewhere in the bucket. ` : ''}
+                Arrived after the plan, so the run left them alone.
+              </p>
+            )}
+          </div>
         )}
         {del?.state !== 'done' && (
           <div style={S.row}>

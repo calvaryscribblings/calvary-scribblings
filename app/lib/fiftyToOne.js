@@ -11,16 +11,21 @@
 // 12 January. Both instants go through londonWallToUtcMs, so the rule holds whatever the clocks
 // do (January is GMT, so today they are also the UTC instants).
 //
-// PRECEDENCE: the admin switch, then the count, then the clock. The switch can open as well as
-// close, so a place freed by an ineligible entry can be reopened (the mock's part 2 note).
+// PRECEDENCE: the switch's "closed", then the clock's end, then the count and the latch, then the
+// clock's start.
 //
 // FTO-2.1, Ikenna's rulings on the FTO-2.0 plan:
-//   · F1: the switch's "open" lifts the CLOCK, never the cap. 50 standing entries is full, open
-//     or not; only "closed" outranks it.
 //   · F2: `count` is STANDING entries (an ineligible or withdrawn one frees its place).
 //   · THE LATCH (Ikenna, 8 Dec): once the 50th entry is in, entries stay closed until he reopens
 //     them by hand, even if a place frees up. The entry Function sets the latch when standing
-//     reaches 50; only the admin's reopen clears it. So a latched "full" outranks "open" too.
+//     reaches 50; only the admin's reopen clears it.
+//
+// FTO-2.6, the full rules (rule 5.3, ruled 10 Dec 2026), SUPERSEDING F1's "open lifts the clock":
+//   · entries are open ONLY from 00:00 Tuesday 5 January to 23:59:59 Monday 11 January London, and
+//     only when not full, not latched and not closed by the switch. Nothing reopens them after.
+//   · the switch keeps 'auto' and 'closed'. 'open' is gone; a stored 'open' reads as 'auto'.
+//   · from 00:00 Tuesday 12 January the state is 'closed' whatever the count, so the full state's
+//     "we may reopen" line never shows after the window.
 
 import { londonWallToUtcMs } from './londonTime.js';
 
@@ -36,24 +41,28 @@ export const HERO_BUTTON = Object.freeze({
   full: Object.freeze({ label: 'All 50 places are taken', href: null }),
 });
 
+/** FTO-2.6 — under the hero button while entries are open after a reopen (rule 5.3; Ikenna's words, 10 Dec). */
+export const REOPENED_LINE = 'Entries have reopened to fill places that freed up.';
+
 /**
  * 'soon' | 'open' | 'closed' | 'full'.
  *   now      epoch ms
  *   count    STANDING entries (F2); null/undefined while unknown (always, on the FTO-1 page)
- *   control  the admin switch: 'open' | 'closed'; anything else (absent, 'auto') leaves it to
- *            the count and the clock
+ *   control  the admin switch: 'closed' closes; anything else ('auto', absent, a stored 'open')
+ *            leaves it to the clock, the count and the latch
  *   latched  true once the 50th entry has arrived and the admin has not reopened since
  */
 export function heroState({ now, count = null, control = null, latched = false } = {}) {
   if (control === 'closed') return 'closed';
-  if (Number.isFinite(count) && count >= CAP) return 'full';   // F1: "open" never lifts the cap
-  if (latched === true) return 'full';                          // the latch: reopened by hand only
-  if (control === 'open') return 'open';
-  if (!Number.isFinite(now)) return 'soon';
-  if (now < OPENS_MS) return 'soon';
-  if (now >= CLOSES_MS) return 'closed';
+  if (Number.isFinite(now) && now >= CLOSES_MS) return 'closed';   // rule 5.3: never reopens after
+  if (Number.isFinite(count) && count >= CAP) return 'full';
+  if (latched === true) return 'full';                              // the latch: reopened by hand only
+  if (!Number.isFinite(now) || now < OPENS_MS) return 'soon';
   return 'open';
 }
+
+/** FTO-2.6 — is `now` inside the entry window (00:00 5 Jan to 23:59:59 11 Jan London)? */
+export const inWindow = (now) => Number.isFinite(now) && now >= OPENS_MS && now < CLOSES_MS;
 
 /**
  * FTO-2.3 — the state the PUBLIC sees: heroState, except that entries never read "open" while the

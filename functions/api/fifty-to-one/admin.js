@@ -3,7 +3,7 @@
 //   Authorization: Bearer <Firebase ID token>, and isFounder(uid) on the server (no email path).
 //
 //   { action: 'read' }                         → { mode, latched, standing, issued, cap, full }
-//   { action: 'set', mode: 'auto'|'open'|'closed' }
+//   { action: 'set', mode: 'auto'|'closed' }    FTO-2.6 (rule 5.3): 'open' is gone; a stored one reads 'auto'
 //   { action: 'testMode', on: boolean }        FTO-2.3: this founder's test mode (F10)
 //   { action: 'clearMyTest' }                   FTO-2.3: forget this founder's test entry, so the
 //                                               form can be tried again (the entry itself stays)
@@ -17,7 +17,8 @@
 //   { action: 'reopen' }                        clears the latch (Ikenna's rule: after the 50th
 //                                               entry, closed until reopened by hand). Refused while
 //                                               50 entries still stand (F1: the cap is above the
-//                                               switch), and when nothing is latched.
+//                                               switch), and when nothing is latched. FTO-2.6: and
+//                                               outside the window (rule 5.3: never after 11 Jan).
 //
 // Writes are compare-and-swap on fifty_to_one/control (RTDB ETag), so a change made in between,
 // by another founder or by the entry Function setting the latch, is never overwritten: the call
@@ -28,7 +29,7 @@ import { isFounder } from '../../../app/lib/founders.js';
 import { FTO_PATHS, RULES_VERSION, KEEPER_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
 import { isFounder as founderUid } from '../../../app/lib/founders.js';
 import { serviceTokenWithAuth, uidForEmail, logAccess } from './_team.js';
-import { CAP, entryState } from '../../../app/lib/fiftyToOne.js';
+import { CAP, entryState, inWindow } from '../../../app/lib/fiftyToOne.js';
 import { MODES, json, patchRoot, putIfUnchanged, readPath, readState, removePath, serviceToken, serviceTokenWithStorage } from './_fto.js';
 import { isId } from '../../../app/lib/ids.js';
 import { HOUSE_PATHS, testModeOpen, winnerChangeable } from '../../../app/lib/fiftyToOneHousekeeping.js';
@@ -40,6 +41,7 @@ const view = ({ control, tally }, now, testMode = false) => ({
   state: entryState({ now, count: tally.standing, control: control.mode, latched: control.latched, rulesPublished: RULES_VERSION !== null }),
   rulesPublished: RULES_VERSION !== null,
   testMode,
+  inWindow: inWindow(now),
   mode: control.mode,
   latched: control.latched,
   standing: tally.standing,
@@ -174,6 +176,7 @@ export async function handleAdmin({ request, env }, { now = Date.now() } = {}) {
     next = { ...(state.rawControl || {}), mode: body.mode, latched: state.control.latched, changedAt: now, changedBy: me.localId };
   } else {
     if (!state.control.latched) return json({ error: 'Entries aren’t held closed, so there’s nothing to reopen.' }, 409);
+    if (!inWindow(now)) return json({ error: 'Entries can only be reopened between 00:00 on Tuesday 5 January and 23:59 on Monday 11 January.', code: 'outside_window' }, 409);
     if (state.tally.standing >= CAP) return json({ error: 'Fifty entries still stand. Mark one ineligible before reopening.' }, 409);
     next = { ...(state.rawControl || {}), mode: state.control.mode, latched: false, changedAt: now, changedBy: me.localId, reopenedAt: now };
   }
