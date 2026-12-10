@@ -24,6 +24,12 @@ export const STORAGE = `http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST || '
 /** FTO-2.5: what the permission check answers. */
 export const iam = { granted: null, calls: 0 };
 export const faults = { copy: false, upload: false, resend: null };   // resend: an HTTP status to answer with, or 'timeout'
+/**
+ * FTO-3.4: `hooks.before(url, init)` sees every outbound call first (init as the code passed it, its
+ * abort signal included). It may return a Response to answer in its place, or a promise that never
+ * settles to cut the caller off (as a runtime that stops an invocation would).
+ */
+export const hooks = { before: null };
 
 /** Google's storage addresses, on the storage emulator (its copyTo lives at /b/…, not /storage/v1/b/…). */
 function storageTarget(url) {
@@ -54,6 +60,7 @@ export function install() {
   realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input);
+    if (hooks.before) { const r = await hooks.before(url, init); if (r instanceof Response) return r; }
     const { signal, ...rest } = init;
     if (url.startsWith('https://oauth2.googleapis.com/token')) {
       return new Response(JSON.stringify({ access_token: 'owner', expires_in: 3600 }), { status: 200, headers: { 'Content-Type': 'application/json' } });

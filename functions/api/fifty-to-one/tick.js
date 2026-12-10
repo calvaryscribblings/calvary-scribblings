@@ -4,14 +4,16 @@
 // with the ops service token, in a loop while it answers more: true. Takes no input. It:
 //   · from 00:00 London on 5 January 2027, turns test mode off and clears every test entry (F10);
 //   · runs the bucket check AS THE FUNCTIONS' OWN ACCOUNT (testIamPermissions, read-only), and
-//     records the permissions granted for the admin page.
+//     records the permissions granted for the admin page;
+//   · FTO-3.4: the backstop (_house.js, returnStrandedPlaces): gives back any place no entry holds.
 // The 8 May deletion and the staging sweep are the script's, through the guard. Counts and
 // permission names only: never an account's address, a uid or a file name.
-//   → 200 { testMode: 'open'|'closed', cleared: { entries, files }, granted: [..], missing: [..], more }
+//   → 200 { testMode: 'open'|'closed', cleared: { entries, files }, granted: [..], missing: [..], more,
+//           backstop: { state, stranded, voided, placesReturned, claimsReleased, latchCleared } }
 
 import { authoriseOps } from '../ops/_opsAuth.js';
 import { json, serviceToken } from './_fto.js';
-import { closeTestMode, checkBucket } from './_house.js';
+import { closeTestMode, checkBucket, returnStrandedPlaces } from './_house.js';
 
 export async function handleTick({ request, env }, { now = Date.now(), authorise = authoriseOps } = {}) {
   const who = await authorise(request, env);
@@ -20,11 +22,14 @@ export async function handleTick({ request, env }, { now = Date.now(), authorise
     const token = await serviceToken(env);
     const closed = await closeTestMode(env, token, now);
     const bucket = await checkBucket(env, token, now);
+    let backstop;
+    try { backstop = await returnStrandedPlaces(env, token, now); } catch (e) { backstop = { state: 'failed' }; console.error(`[fifty-to-one/tick] backstop failed (${e?.name || 'Error'})`); }
     return json({
       testMode: closed.closed ? 'closed' : 'open',
       cleared: { entries: closed.entries, files: closed.files },
       granted: bucket.granted, missing: bucket.missing, checkFailed: Boolean(bucket.error),
       more: closed.more === true,
+      backstop,
     });
   } catch (e) {
     console.error(`[fifty-to-one/tick] failed (${e?.name || 'Error'}: ${String(e?.message || '').slice(0, 60)})`);

@@ -31,7 +31,7 @@ export const idempotencyKey = (entryNo) => `fifty-to-one-${entryNo}`;
 const ledgerPath = (entryNo, test) => (test ? `${FTO_PATHS.testMailRoot}/${entryNo}` : FTO_PATHS.mail(entryNo));
 
 /** One send through Resend. { sent: true, emailId } or { sent: false, why }. Never throws. */
-export async function sendConfirmation(env, to, entry) {
+export async function sendConfirmation(env, to, entry, { within } = {}) {
   if (!env.RESEND_API_KEY || !env.FROM_EMAIL) return { sent: false, why: 'mail_not_configured' };
   if (typeof to !== 'string' || !to.includes('@')) return { sent: false, why: 'no_address' };
   const m = composeConfirmation(entry);
@@ -40,7 +40,7 @@ export async function sendConfirmation(env, to, entry) {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey(entry.entryNo) },
       body: JSON.stringify({ from: `${MAIL_SENDER_NAME} <${env.FROM_EMAIL}>`, to: [to], reply_to: MAIL_REPLY_TO, subject: m.subject, html: m.html, text: m.text }),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, Number.isFinite(within) ? within : 10_000))),
     });
     if (!res.ok) return { sent: false, why: `resend_${res.status}` };
     const j = await res.json().catch(() => ({}));
@@ -54,17 +54,22 @@ const outcome = (r, base, now) => (r.sent
   ? { ...base, state: 'sent', at: now, sentAt: now, emailId: r.emailId ?? null }
   : { ...base, state: 'failed', at: now, why: r.why });
 
-/** The first send, from the entry Function, after the entry is recorded. Never throws. */
-export async function claimAndSend(env, token, { to, entry, now }) {
+/**
+ * The first send, from the entry Function, after the entry is recorded. Never throws. FTO-3.4:
+ * `within` (ms) is the time the entry has left; a send cut short is the mail tick's to finish.
+ */
+export async function claimAndSend(env, token, { to, entry, now, within }) {
   const path = ledgerPath(entry.entryNo, entry.test);
   const base = { firstAt: now, attempts: 1 };
+  const started = Date.now();
+  const left = () => (Number.isFinite(within) ? Math.max(1, within - (Date.now() - started)) : undefined);
   try {
-    if (!(await putIfAbsent(env, token, path, { ...base, state: 'sending', at: now }))) return { sent: false, why: 'claimed' };
+    if (!(await putIfAbsent(env, token, path, { ...base, state: 'sending', at: now }, { within: left() }))) return { sent: false, why: 'claimed' };
   } catch {
-    return { sent: false, why: 'ledger_unavailable' };   // nothing claimed and nothing sent; the tick can't see it (no ledger)
+    return { sent: false, why: 'ledger_unavailable' };   // nothing claimed and nothing sent; the tick finds an entry with no ledger
   }
-  const r = await sendConfirmation(env, to, entry);
-  try { await patchRoot(env, token, { [path]: outcome(r, base, now) }); } catch { /* the tick will find it "sending" and retry */ }
+  const r = await sendConfirmation(env, to, entry, { within: left() });
+  try { await patchRoot(env, token, { [path]: outcome(r, base, now) }, { within: left() }); } catch { /* the tick will find it "sending" and retry */ }
   return r;
 }
 

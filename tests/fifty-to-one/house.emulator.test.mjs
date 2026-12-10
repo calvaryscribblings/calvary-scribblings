@@ -28,6 +28,7 @@ import { openGuard, BACKUP_BUCKET, GuardRefusal } from '../../scripts/safety/gua
 import { runHousekeeping, listBucket, NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
 import { ENV, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, listObjects, iam, readObject } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const DECEMBER = OPENS_MS - 10 * 86_400_000;
@@ -48,9 +49,7 @@ const admin = async (token, body, now) => {
   return { status: res.status, body: await res.json() };
 };
 async function enter(w, now = IN_WINDOW) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  const form = entryBlob(goodFields(), docx(), 'novel.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion: '2026-12-20' });
   return { status: res.status, body: await res.json() };
 }
@@ -122,9 +121,7 @@ test('test mode closes at 00:00 on 5 January: off for the form, refused for the 
   assert.equal(refusedOn.status, 409);
   assert.equal(refusedOn.body.code, 'test_closed');
   // a founder's entry from 00:00 is a real one: the rules aren't published in this test, so it is closed
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([docx()], 'n.docx', { type: DOCX }));
+  const form = entryBlob(goodFields(), docx(), 'n.docx', DOCX);
   const real = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${founder.idToken}` }, body: form }) }, { now: TEST_MODE_ENDS_MS, rulesVersion: null });
   assert.equal((await real.json()).code, 'closed');
 

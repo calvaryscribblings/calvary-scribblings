@@ -6,14 +6,21 @@
 //     names inside strings and comments, encryption in every spelling, broken and unopenable object
 //     streams, a stream with no end, odd line ends, an indirect length, the inflation budget, a scan
 //   · a 10 MB file of each kind
+//   · FTO-3.4 (object streams read in pieces): names, strings, comments, "<<" and object starts split
+//     across the boundary between two pieces, headers longer than a piece, long and odd header
+//     numbers, objects said to start inside the header, and streams that inflate to just under,
+//     exactly at and just over the inflation budget
 // The FTO-3.2 check is frozen in tests/fifty-to-one/legacy/fiftyToOneEntry.fto32.mjs.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir, totalmem } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { checkManuscript, LIMITS } from '../../app/lib/fiftyToOneEntry.js';
+import { checkManuscript, LIMITS, HeaderNumber } from '../../app/lib/fiftyToOneEntry.js';
 import { checkManuscript as checkBefore } from '../fifty-to-one/legacy/fiftyToOneEntry.fto32.mjs';
 import { linesPdf } from '../fifty-to-one/fixtures.mjs';
 
@@ -140,5 +147,224 @@ test('a 10 MB file of each kind: the same answers', async () => {
     const bytes = tenMb(kind);
     assert.ok(bytes.length <= LIMITS.manuscriptBytes && bytes.length > LIMITS.manuscriptBytes - 100_000, `${kind}: ${bytes.length} bytes`);
     assert.equal((await same(kind, bytes)).reason || 'accepted', expected, kind);
+  }
+});
+
+// ── FTO-3.4: object streams are read in pieces ───────────────────────────────────────────────
+const PIECE = 16384;                                     // DecompressionStream's pieces here (asserted below)
+const objStmOf = (text, n, first, { filter = true } = {}) => {
+  const data = filter ? deflateSync(B(text)) : B(text);
+  return Buffer.concat([B(`3 0 obj\n<< /Type /ObjStm /N ${n} /First ${first}${filter ? ' /Filter /FlateDecode' : ''} /Length ${data.length} >>\nstream\n`), data, B('\nendstream\nendobj\n')]);
+};
+/** Where each piece of a deflated stream's text ends, as the check reads it. */
+async function pieceEnds(text) {
+  const r = new Blob([deflateSync(B(text))]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+  const ends = new Set();
+  for (let at = 0; ;) { const { value, done } = await r.read(); if (done) break; at += value.length; ends.add(at); }
+  return ends;
+}
+/** Two objects; `prefix + inner + suffix` is the second, with `inner` starting at text position `at`. */
+function placed(prefix, inner, suffix, at) {
+  for (let pad = 0; pad < at; pad++) {
+    const obj0 = `<< /P${' '.repeat(pad)}>>\n`;
+    const header = `10 0 11 ${obj0.length}\n`;
+    if (header.length + obj0.length + prefix.length === at) return { text: header + obj0 + prefix + inner + suffix, n: 2, first: header.length };
+  }
+  throw new Error(`can't place at ${at}`);
+}
+
+test('FTO-3.4: names split across two pieces, in every setting: the same answers', async () => {
+  const names = ['/JavaScript', '/JS', '/Java#53cript', '/Launch', '/EmbeddedFiles', '/XFA', '/JSX', '/Ja#76aScript#20'];
+  const settings = { name: ['<< /S ', ' >>\n'], string: ['<< /T (see ', ') >>\n'], hex: ['<< /K <', '> >>\n'], comment: ['<< /A 1 % ', '\n>>\n'] };
+  let cases = 0, refused = 0;
+  for (const name of names) {
+    for (const [setting, [prefix, suffix]] of Object.entries(settings)) {
+      for (let k = 0; k <= name.length; k++) {
+        const o = placed(prefix, name, suffix, PIECE - k);
+        if (k === 1) assert.ok((await pieceEnds(o.text)).has(PIECE), 'the stream is read in 16 KB pieces');
+        const answer = await same(`${name} in a ${setting}, ${k} before the boundary`, pdf(FONT, objStmOf(o.text, o.n, o.first)));
+        cases++; if (answer.reason === 'pdf_active_content') refused++;
+      }
+    }
+  }
+  assert.ok(cases > 300 && refused > 50 && refused < cases, `${cases} cases, ${refused} refused`);
+});
+
+test('FTO-3.4: strings, <hex>, comments, "<<" and object starts split across two pieces: the same answers', async () => {
+  const want = {};
+  const at = (text, n, first) => pdf(FONT, objStmOf(text, n, first));
+  const filler = (len) => 'w '.repeat(Math.ceil(len / 2)).slice(0, len);
+  const one = (body) => { const h = '10 0\n'; return { text: h + body, first: h.length, n: 1 }; };
+  const c = {};
+  const lead = (text, upTo) => text + filler(upTo - text.length);
+  // a string opened before the boundary and still open after it
+  { const o = one(''); const b = lead(`<< /T (a long string ${'('}`, PIECE - o.first - 10); c['a string open across the boundary'] = one(`${b}${filler(20)} /JavaScript ) >>\n`); }
+  // "\" the last character of a piece, escaping the ")" that opens the next
+  { const o = one(''); const b = lead('<< /T (escaped ', PIECE - o.first - 1); c['"\\" last in a piece, escaping ")"'] = one(`${b}\\) /JavaScript ) >>\n`); }
+  // "<" last in a piece: "<<" across it, then a name (a dictionary: refused)
+  { const o = one(''); const b = lead('<< /A ', PIECE - o.first - 1); c['"<" last in a piece, "<" first in the next'] = one(`${b}<< /JavaScript 1 >> >>\n`); }
+  // "<" last in a piece, then a name: a <hex> string
+  { const o = one(''); const b = lead('<< /A ', PIECE - o.first - 1); c['"<" last in a piece, then a name (a hex string)'] = one(`${b}</JavaScript> >>\n`); }
+  // a comment across the boundary; a name in it; and a name on the next line
+  { const o = one(''); const b = lead('<< /A 1 % comment ', PIECE - o.first - 3); c['a comment across the boundary, a name in it'] = one(`${b}xxxxx /JavaScript\n>>\n`); }
+  { const o = one(''); const b = lead('<< /A 1 % comment ', PIECE - o.first - 3); c['a comment ending after the boundary, then a name'] = one(`${b}xxx\r/JavaScript >>\n`); }
+  // an object starting exactly at the boundary, after one whose string never closed
+  {
+    let header = '';
+    for (let first = 10; first < 30; first++) { const h = `10 0 11 ${PIECE - first}\n`; if (h.length === first) header = h; }
+    const first = header.length;
+    assert.ok(first > 0);
+    const obj0 = lead('<< /T (never closed ', PIECE);
+    const text = header + obj0.slice(0, PIECE - first) + '/JavaScript >>\n';             // object 11 starts at PIECE, on the name
+    c['an object starting exactly at the boundary, after an unclosed string'] = { text, n: 2, first };
+    const text2 = header + obj0.slice(0, PIECE - first) + '(x /JavaScript) >>\n';
+    c['an object starting exactly at the boundary, its name in a string'] = { text: text2, n: 2, first };
+  }
+  // a font marker split at every point, and one with a long run of spaces in it
+  for (let k = 0; k <= 11; k++) { const o = placed('<< ', '/Type /Font', ' >>\n', PIECE - k); want[`/Type /Font split ${k} before`] = pdf(objStmOf(o.text, o.n, o.first)); }
+  for (let k = 0; k <= 12; k++) { const o = placed('<< ', '/Type /Fonts', ' >>\n', PIECE - k); want[`/Type /Fonts split ${k} before`] = pdf(objStmOf(o.text, o.n, o.first)); }
+  { const o = placed('<< ', `/Type${' '.repeat(40000)}/Font`, ' >>\n', PIECE - 3); want['/Type, 40,000 spaces, /Font'] = pdf(objStmOf(o.text, o.n, o.first)); }
+  { const o = placed('<< ', '/Type /Type /Font', ' >>\n', PIECE - 7); want['/Type /Type /Font across the boundary'] = pdf(objStmOf(o.text, o.n, o.first)); }
+  // not inflated: the file's own bytes in 64 KB pieces
+  { const o = placed('<< /S ', '/JavaScript', ' >>\n', 65536 - 4); want['no filter: a name split at 64 KB'] = pdf(FONT, objStmOf(o.text, o.n, o.first, { filter: false })); }
+  { const o = placed('<< /T (', '/JavaScript', ') >>\n', 65536 - 4); want['no filter: a name in a string, split at 64 KB'] = pdf(FONT, objStmOf(o.text, o.n, o.first, { filter: false })); }
+  for (const [name, o] of Object.entries(c)) want[name] = at(o.text, o.n, o.first);
+  const answers = {};
+  for (const [name, bytes] of Object.entries(want)) answers[name] = (await same(name, bytes)).reason || 'accepted';
+  assert.equal(answers['a string open across the boundary'], 'accepted');
+  assert.equal(answers['"<" last in a piece, "<" first in the next'], 'pdf_active_content');
+  assert.equal(answers['"<" last in a piece, then a name (a hex string)'], 'accepted');
+  assert.equal(answers['a comment ending after the boundary, then a name'], 'pdf_active_content');
+  assert.equal(answers['an object starting exactly at the boundary, after an unclosed string'], 'pdf_active_content');
+  assert.equal(answers['/Type /Font split 5 before'], 'accepted');
+  assert.equal(answers['/Type /Fonts split 5 before'], 'no_text');
+  assert.equal(answers['/Type, 40,000 spaces, /Font'], 'accepted');
+  assert.equal(answers['no filter: a name split at 64 KB'], 'pdf_active_content');
+});
+
+test('FTO-3.4: object-stream headers — longer than a piece, long and odd numbers, objects starting inside the header: the same answers', async () => {
+  const want = {};
+  // 2,000 objects: the header alone is longer than a piece, its numbers split across the boundary
+  const many = (inner) => {
+    const objs = Array.from({ length: 2000 }, (_, i) => (i === 1500 ? inner : `<< /N ${i} >>`));
+    let body = ''; const pairs = [];
+    objs.forEach((o, i) => { pairs.push(`${10 + i} ${body.length}`); body += `${o}\n`; });
+    const header = `${pairs.join(' ')}\n`;
+    return pdf(FONT, objStmOf(header + body, objs.length, header.length));
+  };
+  want['2,000 objects, a name in a string'] = many('<< /T (see /JavaScript) >>');
+  want['2,000 objects, a name'] = many('<< /S /JavaScript >>');
+  // one header token longer than any piece of reading would keep whole
+  const tok = (t, inner = '<< /T (see /JavaScript) >>') => {
+    const header = `10 0 11 ${t}\n`;
+    return pdf(FONT, objStmOf(`${header}<< /A 1 >>\n${' '.repeat(20)}${inner}\n`, 2, header.length));
+  };
+  const Z = '0'.repeat(120);
+  const odd = {
+    'leading zeros': `${Z}11`, 'a long fraction of zeros': `11.${Z}`, 'a fraction that is not whole': `${Z}11.5`, 'a fraction lost to rounding': `11.${Z}1`,
+    'rounded to a whole number': `9007199254740993.${'0'.repeat(80)}1`, 'a long exponent': `1.1e${Z}1`,
+    'a tiny exponent': `11e-${Z}1`, 'too large': `1${'0'.repeat(400)}`, 'a point far along': `0.${'0'.repeat(300)}11e302`,
+    'hex with leading zeros': `0x${Z}b`, 'a signed hex': `-0x${Z}b`, 'octal': `0o${Z}13`, 'binary': `0b${Z}1011`,
+    'a plus sign': `+${Z}11`, 'a minus sign': `-${Z}11`, 'a lone point': `.${Z}`, 'an exponent with no digits': `${Z}11e`,
+    'an underscore': `1_1${Z}`, 'a long string of nines': '9'.repeat(900), 'a long hex': `0x${'f'.repeat(300)}`,
+  };
+  for (const [name, t] of Object.entries(odd)) {
+    want[`header token: ${name}`] = tok(t);
+    want[`header token: ${name}, a name outside a string`] = tok(t, '<< /S /JavaScript >>');
+  }
+  // a long token straddling the first piece's end
+  { const pad = '0'.repeat(PIECE); want['header token straddling the boundary'] = tok(`${pad}11`); }
+  // where objects start: inside the header (read a second time), at 0, before 0, twins, past the end
+  const starts = (pairs, body) => { const header = `${pairs}\n`; return pdf(FONT, objStmOf(header + body, pairs.split(' ').length / 2, header.length)); };
+  want['an object starting inside the header'] = starts('10 -4 11 11', '<< /A 1 >> (x /JavaScript) >>\n');
+  want['an object starting inside the header, a name outside'] = starts('10 -4 11 11', '<< /A 1 >> /JavaScript >>\n');
+  want['an object starting at 0'] = starts('10 -12 11 11', '<< /A 1 >> (x /JavaScript) >>\n');
+  want['an object starting before 0'] = starts('10 -99 11 11', '<< /A 1 >> (x /JavaScript) >>\n');
+  want['twin starts'] = starts('10 3 11 3', '<< /T (x /JavaScript) >>\n');
+  want['an object past the end'] = starts('10 0 11 99999', '<< /T (x /JavaScript) >>\n');
+  want['/N larger than the header'] = pdf(FONT, objStmOf('10 0\n<< /A 1 >>\n', 5, 5));
+  want['/First past the end'] = pdf(FONT, objStmOf('10 0\n<< /A 1 >>\n', 1, 999));
+  want['/First 0, /N 0'] = pdf(FONT, objStmOf('<< /A 1 >>\n', 0, 0));
+  want['/First 0, /N 0, a name'] = pdf(FONT, objStmOf('<< /S /JS >>\n', 0, 0));
+  want['a header of spaces'] = pdf(FONT, objStmOf('     << /A 1 >>\n', 0, 5));
+  want['a name in the header, cut by /First'] = pdf(FONT, objStmOf('10 0 /JSX\n<< >>\n', 1, 8));
+  const answers = {};
+  for (const [name, bytes] of Object.entries(want)) answers[name] = (await same(name, bytes)).reason || 'accepted';
+  assert.equal(answers['2,000 objects, a name in a string'], 'accepted');
+  assert.equal(answers['2,000 objects, a name'], 'pdf_active_content');
+  assert.equal(answers['header token: leading zeros'], 'accepted');
+  assert.equal(answers['header token: a fraction that is not whole'], 'pdf_active_content');
+  assert.equal(answers['an object starting inside the header'], 'accepted');
+  assert.equal(answers['twin starts'], 'pdf_active_content');
+});
+
+test('FTO-3.4: header numbers read in pieces equal Number()', () => {
+  let seed2 = 11;
+  const rnd = (n) => { seed2 = (seed2 * 1103515245 + 12345) & 0x7fffffff; return seed2 % n; };
+  const alphabet = '0000000123456789+-.eExXoObBI_nfity';
+  const samples = [];
+  for (let i = 0; i < 4000; i++) { let t = ''; const len = 1 + rnd(140); for (let k = 0; k < len; k++) t += alphabet[rnd(alphabet.length)]; samples.push(t); }
+  for (let i = 0; i < 2000; i++) {
+    const d = (n) => Array.from({ length: n }, () => '0123456789'[rnd(10)]).join('');
+    samples.push(`${['', '+', '-'][rnd(3)]}${'0'.repeat(rnd(90))}${d(rnd(900))}${rnd(2) ? `.${d(rnd(900))}` : ''}${rnd(2) ? `e${['', '+', '-'][rnd(3)]}${'0'.repeat(rnd(80))}${d(1 + rnd(4))}` : ''}`);
+    samples.push(`0${'xob'[rnd(3)]}${'0'.repeat(rnd(90))}${d(rnd(200)).replace(/[89]/g, '1')}`);
+  }
+  samples.push('Infinity', '-Infinity', '+Infinity', `${'0'.repeat(70)}`, `-${'0'.repeat(70)}`, `0x${'0'.repeat(70)}`, `${'1'.repeat(70)}.`, `.${'5'.repeat(70)}`);
+  for (const t of samples) {
+    const h = new HeaderNumber();
+    for (let i = 0; i < t.length;) { const k = 1 + rnd(40); h.feed(t.slice(i, i + k)); i += k; }
+    assert.ok(Object.is(h.value(), Number(t)), `${t.slice(0, 60)}… (${t.length})`);
+  }
+});
+
+// The frozen FTO-3.2 check needs about 2.4 GB and 8 seconds for each of these files, so it runs only
+// when FTO_BUDGET_LEGACY is set (as the full-size files' part runs only with FTO_BIG_FILES); every
+// run checks today's answers, which that comparison showed to be the frozen check's.
+const WITH_LEGACY = Boolean(process.env.FTO_BUDGET_LEGACY) && totalmem() >= 6 * 1024 ** 3;
+test(`FTO-3.4: a stream that inflates to just under, exactly at and just over the budget: ${WITH_LEGACY ? 'the same answers as the frozen check' : 'the answers (the frozen check’s comparison: FTO_BUDGET_LEGACY=1)'}`, async () => {
+  const budget = LIMITS.pdfInflated;
+  const file = (size, tail = '') => {
+    const header = '10 0\n';
+    const obj = '<< /Type /Page >>';
+    const text = Buffer.concat([B(header + obj), Buffer.alloc(size - header.length - obj.length - tail.length, 0x20), B(tail)]);
+    assert.equal(text.length, size);
+    return pdf(FONT, objStmOf(text.toString('latin1'), 1, header.length));
+  };
+  const files = {
+    'just under the budget': file(budget - 1),
+    'exactly at the budget': file(budget),
+    'exactly at the budget, a refused name as its last bytes': file(budget, ' /JavaScript'),
+    'exactly at the budget, a name in a string at its end': file(budget, ' (/JavaScript)'),
+    'just over the budget': file(budget + 1),
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'fto34-budget-'));
+  try {
+    for (const [name, bytes] of Object.entries(files)) writeFileSync(join(dir, `${name}.pdf`), bytes);
+    // the frozen check builds the whole text as one string: it runs in its own process, with room
+    const legacy = fileURLToPath(new URL('../fifty-to-one/legacy/fiftyToOneEntry.fto32.mjs', import.meta.url));
+    const code = `import { readFileSync } from 'node:fs'; const { checkManuscript } = await import(${JSON.stringify(legacy)}); const out = {};
+      for (const n of ${JSON.stringify(Object.keys(files))}) out[n] = await checkManuscript(new Uint8Array(readFileSync(${JSON.stringify(dir)} + '/' + n + '.pdf')));
+      console.log(JSON.stringify(out));`;
+    let before = null;
+    if (WITH_LEGACY) {
+      const run = spawnSync(process.execPath, ['--max-old-space-size=6144', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 600_000, maxBuffer: 1 << 20 });
+      assert.equal(run.status, 0, `the frozen check's process: status ${run.status}, signal ${run.signal}; ${run.stderr.slice(-300)}`);
+      before = JSON.parse(run.stdout.trim().split('\n').pop());
+    }
+    const answers = {};
+    for (const [name, bytes] of Object.entries(files)) {
+      const after = await checkManuscript(bytes);
+      if (before) assert.deepEqual(after, before[name], name);
+      answers[name] = after.reason || 'accepted';
+    }
+    assert.deepEqual(answers, {
+      'just under the budget': 'accepted',
+      'exactly at the budget': 'accepted',
+      'exactly at the budget, a refused name as its last bytes': 'pdf_active_content',
+      'exactly at the budget, a name in a string at its end': 'accepted',
+      'just over the budget': 'too_large_unpacked',
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

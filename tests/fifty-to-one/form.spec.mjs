@@ -36,6 +36,7 @@ import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, PROJECT, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
 import { docx, REFUSED, DOCX, goodFields, linesPdf } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE = OPENS_MS - 5 * 86_400_000;
@@ -272,6 +273,50 @@ test('the window closes while the form is open: the writer is told, and the file
   expect(await listObjects('')).toEqual([]);
 });
 
+// ── FTO-3.4: the page's messages (Ikenna's rulings, 10 Dec 2026) ───────────────────────────
+const enterFromPage = (route, opts = { now: IN_WINDOW, rulesVersion: '2026-12-20' }) => {
+  const req = route.request();
+  return handleEnter({ request: new Request(req.url(), { method: 'POST', headers: new Headers(req.headers()), body: req.postDataBuffer() }), env: ENV }, opts);
+};
+test('FTO-3.4: the connection drops after the entry is saved: the page says it may have arrived — and it did, with its email', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  await fill(page);
+  await page.unroute('**/api/fifty-to-one/enter');
+  await page.route('**/api/fifty-to-one/enter', async (route) => { await (await enterFromPage(route)).text(); return route.abort('connectionreset'); });
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toHaveText('The connection dropped before we could confirm your entry. It may still have arrived — if it did, an email with your entry number is on its way, so check your inbox before you send it again.');
+  expect(await get(FTO_PATHS.tally)).toEqual({ issued: 1, standing: 1 });
+  expect(sent.at(-1).subject).toBe('Your Fifty to One entry: F2O-001');
+});
+
+test('FTO-3.4: an entry from the same account still being saved: the page says so; a failed reservation keeps “failed”', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  await fill(page);
+  await put(FTO_PATHS.claim(u.uid), { state: 'pending', at: IN_WINDOW - 60_000 });   // the first send, a minute ago, still going
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toHaveText('Your entry from a moment ago is still being saved. If no email with your entry number arrives within 15 minutes, send it again.');
+  expect(await get(FTO_PATHS.tally)).toBeNull();
+  await page.unroute('**/api/fifty-to-one/enter');
+  await page.route('**/api/fifty-to-one/enter', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'busy' }) }));
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toHaveText('Your entry didn’t arrive. Check your connection and send it again.');
+});
+
+test('FTO-3.4: already entered: the page says the number is in the email', async ({ page }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  await fill(page);
+  // the account's state as the page first read it, kept, so the form stays to show the message
+  const notYet = await (await handleMe({ request: new Request('https://x.test/api/fifty-to-one/me', { method: 'POST', headers: { authorization: `Bearer ${u.idToken}` } }), env: ENV })).text();
+  await page.unroute('**/api/fifty-to-one/me');
+  await page.route('**/api/fifty-to-one/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: notYet }));
+  await put(FTO_PATHS.claim(u.uid), { state: 'entered', at: IN_WINDOW - 60_000, entryNo: 'F2O-007' });
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toHaveText('This account has already entered Fifty to One — your entry number is in the email we sent you. It’s one entry per account.');
+});
+
 test('closed: the card, once the window has closed', async ({ page }) => {
   await open(page, await wire(page, { ...OPEN, now: CLOSES_MS + 60_000 }));
   await expect(page.locator('[data-entry="closed"]')).toContainText('Fifty to One closed at 23:59 on Monday 11 January.');
@@ -357,9 +402,7 @@ test('a reader who opens the admin page sees only that it is for the competition
 // ── FTO-2.5: the winner, the 8 May deletion, the bucket check, clearing the tests ───────────
 const asFounder = async (f, body, now) => handleAdmin({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/admin', { method: 'POST', headers: { authorization: `Bearer ${f.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }, { now });
 async function enterDirect(w, now, rulesVersion = '2026-12-20') {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  const form = entryBlob(goodFields(), docx(), 'novel.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion });
   return (await res.json()).entryNo;
 }
@@ -587,9 +630,7 @@ test('FTO-2.7: a standard reason, previewed in the writer’s words, for a found
 // ── FTO-3.1: the names check, the word counts and the door check ───────────────────────────
 const NOVEL = readFileSync(new URL('./files/salt-road.pandoc.docx', import.meta.url));
 async function enterNovel(w) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields({ fullName: 'Ada Q. Nwosu', title: 'The Salt Road', synopsis: 'A synopsis, by Ada Nwosu, of a road.' })));
-  form.set('manuscript', new File([NOVEL], 'salt-road.docx', { type: DOCX }));
+  const form = entryBlob(goodFields({ fullName: 'Ada Q. Nwosu', title: 'The Salt Road', synopsis: 'A synopsis, by Ada Nwosu, of a road.' }), NOVEL, 'salt-road.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now: IN_WINDOW });
   return (await res.json()).entryNo;
 }

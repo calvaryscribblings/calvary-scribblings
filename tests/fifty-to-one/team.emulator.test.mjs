@@ -20,6 +20,7 @@ import { OPENS_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE_TEST_END = OPENS_MS - 86_400_000;   // FTO-2.5: test mode ends when entries open
@@ -44,9 +45,7 @@ const eligibility = call(handleEligibility, 'eligibility');
 const download = call(handleDownload, 'download');
 
 async function enter(w, fields = goodFields(), now = IN_WINDOW) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(fields));
-  form.set('manuscript', new File([docx()], 'a-test-writer-novel.docx', { type: DOCX }));
+  const form = entryBlob(fields, docx(), 'a-test-writer-novel.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion: '2026-12-20' });
   return (await res.json()).entryNo;
 }

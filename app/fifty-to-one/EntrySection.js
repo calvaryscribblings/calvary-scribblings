@@ -22,9 +22,9 @@ import { postAuthMail } from '../lib/authMail';
 import AuthModal from '../components/AuthModal';
 import GrowTextarea from '../components/GrowTextarea';
 import { OPENS_MS } from '../lib/fiftyToOne.js';
-import { CONSENTS, LIMITS, RULES_VERSION, checkManuscript, countWords, validateEntryFields, MANUSCRIPT_REASONS } from '../lib/fiftyToOneEntry.js';
+import { CONSENTS, LIMITS, RULES_VERSION, checkManuscript, countWords, validateEntryFields, MANUSCRIPT_REASONS, encodeEntryBody } from '../lib/fiftyToOneEntry.js';
 import { COUNTRY_NAMES } from '../lib/bookstore/countries.js';
-import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize } from '../lib/fiftyToOneCopy.js';
+import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize, sendMessage } from '../lib/fiftyToOneCopy.js';
 import { usePublicState, useWindowOpened } from './usePublicState.js';
 
 const COUNTRIES = Object.entries(COUNTRY_NAMES).sort((a, b) => a[1].localeCompare(b[1], 'en-GB'));
@@ -177,16 +177,16 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
       document.getElementById(first === 'consents' ? 'f-consents' : `f-${first}`)?.focus?.();
       return;
     }
-    const form = new FormData();
-    form.set('entry', JSON.stringify({ ...f, wordCount: wc, consents: ticks }));
-    form.set('manuscript', file.file);
+    // FTO-3.4: one body, a line of the fields then the file as it is (encodeEntryBody)
+    const body = encodeEntryBody({ fields: { ...f, wordCount: wc, consents: ticks }, file: { name: file.file.name, type: file.file.type } }, file.file);
     setProgress(0);
     user.getIdToken().then((token) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/fifty-to-one/enter');
       xhr.setRequestHeader('Authorization', `Bearer ${token}`);
       xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) setProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100))); };
-      xhr.onerror = () => { setProgress(null); setSendError(SEND_MESSAGES.failed); };
+      // the connection dropped before the page heard back: the entry may still have arrived (FTO-3.4)
+      xhr.onerror = () => { setProgress(null); setSendError(SEND_MESSAGES.dropped); };
       xhr.onload = () => {
         setProgress(null);
         let j = null;
@@ -202,9 +202,9 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
         if (code === 'manuscript') { setErrors({ manuscript: manuscriptMessage(j.reason) }); setFile((x) => (x ? { ...x, ok: false, reason: j.reason } : x)); return; }
         if (code === 'email_unverified') postAuthMail('send-verification', user, user.displayName?.split(' ')[0]).catch(() => {});
         if (code === 'already_entered') onAlready();
-        setSendError(SEND_MESSAGES[code] || SEND_MESSAGES.failed);
+        setSendError(sendMessage(xhr.status, code));
       };
-      xhr.send(form);
+      xhr.send(body);
     }).catch(() => { setProgress(null); setSendError(SEND_MESSAGES.failed); });
   };
 

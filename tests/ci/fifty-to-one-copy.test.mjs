@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize } from '../../app/lib/fiftyToOneCopy.js';
+import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize, sendMessage } from '../../app/lib/fiftyToOneCopy.js';
 import { MANUSCRIPT_REASONS, CONSENTS, validateEntryFields } from '../../app/lib/fiftyToOneEntry.js';
 
 const strings = (o) => Object.values(o).flatMap((v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v : v && typeof v === 'object' ? strings(v) : []));
@@ -16,7 +16,7 @@ test('every reason the manuscript check gives has a message', () => {
 });
 
 test('every refusal the entry Function sends has a message', () => {
-  for (const code of ['closed', 'full', 'already_entered', 'email_unverified', 'failed']) assert.ok(SEND_MESSAGES[code], code);
+  for (const code of ['closed', 'full', 'already_entered', 'email_unverified', 'busy', 'dropped', 'failed']) assert.ok(SEND_MESSAGES[code], code);
 });
 
 test('every field error has a message', () => {
@@ -55,4 +55,15 @@ test('the time received, in London, and file sizes', () => {
   assert.equal(londonReceived(Date.UTC(2027, 0, 5, 9, 41), { year: true }), 'Tuesday 5 January 2027, 09:41 London time');
   assert.equal(fileSize(1.4 * 1024 * 1024), '1.4 MB');
   assert.equal(fileSize(800 * 1024), '800 KB');
+});
+
+test('FTO-3.4: the three messages, word for word as ruled (10 Dec), and which answer gets which', () => {
+  assert.equal(SEND_MESSAGES.dropped, 'The connection dropped before we could confirm your entry. It may still have arrived — if it did, an email with your entry number is on its way, so check your inbox before you send it again.');
+  assert.equal(SEND_MESSAGES.busy, 'Your entry from a moment ago is still being saved. If no email with your entry number arrives within 15 minutes, send it again.');
+  assert.equal(SEND_MESSAGES.already_entered, 'This account has already entered Fifty to One — your entry number is in the email we sent you. It’s one entry per account.');
+  assert.equal(sendMessage(409, 'busy'), SEND_MESSAGES.busy, 'an entry from the same account still being saved');
+  assert.equal(sendMessage(503, 'busy'), SEND_MESSAGES.failed, 'a failed reservation keeps "failed"');
+  assert.equal(sendMessage(409, 'already_entered'), SEND_MESSAGES.already_entered);
+  assert.equal(sendMessage(409, 'full'), SEND_MESSAGES.full);
+  for (const [status, code] of [[502, 'failed'], [503, 'unavailable'], [400, 'bad_request'], [500, undefined], [502, 'dropped'], [400, 'toString']]) assert.equal(sendMessage(status, code), SEND_MESSAGES.failed, `${status} ${code}`);
 });

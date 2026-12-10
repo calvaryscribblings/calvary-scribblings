@@ -20,6 +20,7 @@ import { HOUSE_PATHS, WINNER_ANNOUNCED_MS } from '../../app/lib/fiftyToOneHousek
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, listObjects } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE_TEST_END = OPENS_MS - 86_400_000;
@@ -43,9 +44,7 @@ const admin = call(handleAdmin, 'admin');
 const withdraw = call(handleWithdraw, 'withdraw');
 const eligibility = call(handleEligibility, 'eligibility');
 async function enter(w, now = IN_WINDOW) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  const form = entryBlob(goodFields(), docx(), 'novel.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now, rulesVersion: '2026-12-20' });
   const j = await res.json();
   assert.equal(res.status, 200, JSON.stringify(j));

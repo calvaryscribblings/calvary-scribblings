@@ -13,11 +13,12 @@ import assert from 'node:assert/strict';
 import { handleEnter, STALE_CLAIM_MS } from '../../functions/api/fifty-to-one/enter.js';
 import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
 import { handleMe } from '../../functions/api/fifty-to-one/me.js';
-import { FTO_PATHS, RULES_VERSION } from '../../app/lib/fiftyToOneEntry.js';
+import { FTO_PATHS, RULES_VERSION, ENTRY_BODY_TYPE } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, sent, faults, listObjects, readObject, wipeObjects } from './harness.mjs';
 import { docx, pdf, DOCX, PDF, REFUSED, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const RULES = '2026-12-20';
@@ -27,9 +28,7 @@ beforeEach(async () => { await wipe(); await wipeObjects(); faults.copy = false;
 after(() => clearAccounts());
 
 function entryRequest(token, { fields = goodFields(), bytes = docx(), name = 'the-long-road.docx', type = DOCX, headers = {} } = {}) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(fields));
-  if (bytes) form.set('manuscript', new File([bytes], name, { type }));
+  const form = entryBlob(fields, bytes || null, name, type);
   return new Request('https://calvaryscribblings.test/api/fifty-to-one/enter', {
     method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, body: form,
   });
@@ -158,6 +157,26 @@ test('over 10 MB is refused: by its size, and before it is read when the request
   const declared = await enter(w.idToken, { headers: { 'content-length': String(11 * 1024 * 1024) } });
   assert.equal(declared.status, 413);
   await nothingKept();
+});
+
+test('FTO-3.4: the body — the old multipart form, a body longer than it says, no line of fields, no file: refused, nothing kept', async () => {
+  const w = await tokenFor();
+  const call = async (init) => { const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', duplex: 'half', ...init, headers: { authorization: `Bearer ${w.idToken}`, ...(init.headers || {}) } }) }, { now: IN_WINDOW }); return { status: res.status, body: await res.json() }; };
+  const form = new FormData();
+  form.set('entry', JSON.stringify(goodFields()));
+  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  assert.deepEqual(await call({ body: form }), { status: 400, body: { code: 'bad_request' } }, 'multipart is no longer the format');
+  const full = new Uint8Array(await entryBlob(goodFields(), docx(), 'novel.docx', DOCX).arrayBuffer());
+  const longer = await call({ body: full, headers: { 'content-type': ENTRY_BODY_TYPE, 'content-length': String(full.length - 10) } });
+  assert.equal(longer.status, 413, 'more bytes than it declared');
+  assert.equal((await call({ body: new TextEncoder().encode(JSON.stringify({ entry: goodFields() })), headers: { 'content-type': ENTRY_BODY_TYPE } })).body.code, 'bad_request', 'no newline after the fields');
+  assert.equal((await call({ body: new TextEncoder().encode('not json\n'), headers: { 'content-type': ENTRY_BODY_TYPE } })).body.code, 'bad_request');
+  const noFile = await call({ body: entryBlob(goodFields(), null) });
+  assert.deepEqual([noFile.status, noFile.body.errors?.manuscript], [400, 'required']);
+  // and with the length it declares, exactly, it is entered
+  const ok = await call({ body: full, headers: { 'content-type': ENTRY_BODY_TYPE, 'content-length': String(full.length) } });
+  assert.equal(ok.status, 200);
+  assert.equal((await get(FTO_PATHS.entry(ok.body.entryNo))).file.size, docx().length);
 });
 
 // ── the window, the switch, the cap and the latch ───────────────────────────────────────────

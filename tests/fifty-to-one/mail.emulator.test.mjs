@@ -16,6 +16,7 @@ import { OPENS_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, sent, attempts, faults, wipeObjects } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const RULES = '2026-12-20';
@@ -25,9 +26,7 @@ beforeEach(async () => { await wipe(); await wipeObjects(); faults.resend = null
 after(() => clearAccounts());
 
 async function enter(token, { now = IN_WINDOW, rulesVersion = RULES } = {}) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([docx()], 'the-long-road.docx', { type: DOCX }));
+  const form = entryBlob(goodFields(), docx(), 'the-long-road.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form }) }, { now, rulesVersion });
   return { status: res.status, body: await res.json() };
 }

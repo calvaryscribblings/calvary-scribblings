@@ -36,6 +36,7 @@ import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, runReadingCopies, listBucket, downloadObject, NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
 import { ENV, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, listObjects } from './harness.mjs';
 import { goodFields, DOCX, linesPdf } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE_TEST_END = OPENS_MS - 86_400_000;
@@ -67,9 +68,7 @@ const names = call(handleNamesCheck, 'names-check');
 const eligibility = call(handleEligibility, 'eligibility');
 const withdraw = call(handleWithdraw, 'withdraw');
 async function enter(w, { bytes = NOVEL, name = 'salt-road.docx', type = DOCX, fields = goodFields(WRITER), now = IN_WINDOW } = {}) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(fields));
-  form.set('manuscript', new File([bytes], name, { type }));
+  const form = entryBlob(fields, bytes, name, type);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now });
   return { status: res.status, body: await res.json() };
 }

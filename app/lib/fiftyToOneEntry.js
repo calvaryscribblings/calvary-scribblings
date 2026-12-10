@@ -69,6 +69,35 @@ export const LIMITS = Object.freeze({
 });
 
 // The tick boxes, in the form's order. Every one must be true.
+// ── FTO-3.4: the entry's body ───────────────────────────────────────────────────────────────
+// One request carries the entry: a line of JSON ({ entry: the fields, file: { name, type } }), a
+// newline, then the manuscript's bytes exactly as they are. The Function reads the whole body into
+// ONE buffer of the length it declares, and the manuscript is a view of that buffer: no form to
+// parse and no second copy. The page sends a Blob of the line and the File, so the browser sends the
+// file from disk. (Until FTO-3.4 it was multipart/form-data, which the Function held several times.)
+export const ENTRY_BODY_TYPE = 'application/vnd.calvary.fifty-to-one-entry';
+export const ENTRY_HEAD_MAX = 256 * 1024;      // the line of JSON: the fields and the file's name, never near this
+
+/** The body the page sends: a Blob of the line and the file (a File, a Blob or bytes). */
+export function encodeEntryBody({ fields, file }, bytes) {
+  const head = { entry: fields ?? null, file: file ? { name: String(file.name ?? ''), type: String(file.type ?? '') } : null };
+  return new Blob([`${JSON.stringify(head)}\n`, ...(file && bytes ? [bytes] : [])], { type: ENTRY_BODY_TYPE });
+}
+
+/** The body, read: { entry, file: { name, type, bytes } | null }, the bytes a view of `body`; or null. */
+export function decodeEntryBody(body) {
+  const nl = body.subarray(0, ENTRY_HEAD_MAX).indexOf(0x0a);
+  if (nl < 0) return null;
+  let head;
+  try { head = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body.subarray(0, nl))); } catch { return null; }
+  if (!head || typeof head !== 'object' || Array.isArray(head)) return null;
+  const f = head.file;
+  const file = f && typeof f === 'object' && !Array.isArray(f)
+    ? { name: typeof f.name === 'string' ? f.name : null, type: typeof f.type === 'string' ? f.type : '', bytes: body.subarray(nl + 1) }
+    : null;
+  return { entry: head.entry ?? null, file };
+}
+
 export const CONSENTS = Object.freeze([
   ['adult', 'I am 18 or over'],
   ['firstNovel', 'This is my first novel'],
@@ -474,18 +503,6 @@ function activeInStructure(text) {
   return activeName(text, starts, (s) => { const e = text.indexOf('endobj', s); return e < 0 ? text.length : e; });
 }
 
-/** An object stream: N pairs "number offset" from its start, objects from /First + offset. */
-function activeInObjectStream(text, dict) {
-  const n = Number(/\/N\s+(\d+)/.exec(dict)?.[1]);
-  const first = Number(/\/First\s+(\d+)/.exec(dict)?.[1]);
-  if (!Number.isInteger(n) || !Number.isInteger(first) || first > text.length) return true;
-  const nums = text.slice(0, first).trim().split(/\s+/).map(Number);
-  if (nums.length < n * 2 || nums.some((x) => !Number.isInteger(x))) return true;
-  const starts = Array.from({ length: n }, (_, i) => first + nums[i * 2 + 1]).sort((a, b) => a - b);
-  if (refusedNameAt(text.slice(0, first)).length) return true;     // never inside the header
-  return activeName(text, starts, (s) => { const k = starts.indexOf(s); return k + 1 < starts.length ? starts[k + 1] : text.length; });
-}
-
 // ── FTO-3.3: THE PDF CHECK SCANS THE FILE'S BYTES IN PLACE ──────────────────────────────────
 // Until FTO-3.3 it turned the whole file into one string a character at a time, and a 10 MB PDF
 // peaked at 360–384 MB in the entry Function (Cloudflare allows 128 MB an isolate; FTO-3.2's report).
@@ -493,7 +510,7 @@ function activeInObjectStream(text, dict) {
 //   · "/Encrypt" and the streams are found by searching the bytes where they lie;
 //   · the only strings are the STRUCTURE (the file with every stream's bytes cut out, as before), the
 //     2,048 characters before each stream (its dictionary, as before), and each object stream's
-//     inflated text, which is read, checked and dropped before the next is opened;
+//     text, a piece at a time (FTO-3.4, below);
 //   · strings are made with String.fromCharCode over chunks, flat and one byte a character.
 // It decides exactly as before, byte for byte the same rules: tests/ci/fifty-to-one-pdf-check.test.mjs
 // runs this and the frozen FTO-3.2 check (tests/fifty-to-one/legacy/) on the same files and requires
@@ -534,6 +551,411 @@ function encrypted(b) {
   return false;
 }
 
+// ── FTO-3.4: AN OBJECT STREAM IS READ IN PIECES ─────────────────────────────────────────────
+// Until FTO-3.4 each object stream was inflated whole, made into one string and then checked, so the
+// check's memory grew with what a stream unpacks to. Now it is inflated a piece at a time, and each
+// piece is checked and let go. Between pieces it keeps a few small states, the pieces still needed
+// (a name can be split across two), and the table of where the stream's objects start (four bytes
+// an object). The rules are FTO-3.3's, unchanged:
+//   · the header's numbers (Number() of each, all integers, at least two for each object) and any
+//     refused name in the header, cut at /First as text.slice(0, first) cut it;
+//   · each refused name judged from the start of the object that holds it, as insideString judged it
+//     (strings, <hex> strings and comments), refused outside every object or past an object's end;
+//   · /Type /Font anywhere.
+// An object said to start inside the header (an offset that points back before /First) is judged
+// from there, so then the stream is read a second time with the objects known from its start. The
+// inflation budget is unchanged. tests/ci/fifty-to-one-pdf-check.test.mjs runs this and the frozen
+// FTO-3.2 check on the same files, names and objects split across pieces included, and requires
+// identical answers.
+
+const NAME_START = /\/([^\s/<>[\]()%{}]+)/g;
+const NAME_END = /[\s/<>[\]()%{}]/g;
+const LONGEST_NAME = 39;                        // the longest refused name, every letter #xx-escaped
+const isRefused = (raw) => raw.length > 0 && raw.length <= LONGEST_NAME
+  && PDF_REFUSED.has(raw.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))));
+
+/** NAME_TOKEN's matches over a text that arrives in pieces: hit(position) for each refused name. */
+class NameScan {
+  constructor(hit) { this.hit = hit; this.open = null; }        // a match that may go on: { at, raw, long }
+  feed(t, base) {
+    let i = 0;
+    if (this.open) {
+      NAME_END.lastIndex = 0;
+      const m = NAME_END.exec(t);
+      const end = m ? m.index : t.length;
+      if (!this.open.long) {
+        this.open.raw += t.slice(0, Math.min(end, LONGEST_NAME + 1));
+        if (this.open.raw.length > LONGEST_NAME) this.open.long = true;
+      }
+      if (!m) return;
+      this.close();
+      i = end;
+    }
+    NAME_START.lastIndex = i;
+    for (let m; (m = NAME_START.exec(t));) {
+      if (m.index + m[0].length === t.length) {                    // it may go on into the next piece
+        this.open = { at: base + m.index, raw: m[1].slice(0, LONGEST_NAME + 1), long: m[1].length > LONGEST_NAME };
+        return;
+      }
+      if (isRefused(m[1])) this.hit(base + m.index);
+    }
+    if (t.length && t.charCodeAt(t.length - 1) === 0x2f) this.open = { at: base + t.length - 1, raw: '', long: false };
+  }
+  close() {
+    const o = this.open;
+    this.open = null;
+    if (o && !o.long && isRefused(o.raw)) this.hit(o.at);
+  }
+}
+
+/** /\/Type\s*\/Font\b/.test() over a text that arrives in pieces. */
+const FONT_IN = /\/Type\s*\/Font(?=[^A-Za-z0-9_])/g;
+const FONT_OPEN = /\/(?:T(?:y(?:p(?:e(?:\s*(?:\/(?:F(?:o(?:n(?:t)?)?)?)?)?)?)?)?)?)?$/g;   // a match that may go on
+class FontScan {
+  constructor() { this.found = false; this.s = 0; }   // 0 idle · 1–4 in "/Type" · 5 after it · 6–9 in "/Font" · 10 "/Font"
+  feed(t) {
+    if (this.found) return;
+    let i = this.s ? this.step(t, 0, true) : 0;          // finish (or drop) a match begun in an earlier piece
+    if (this.found || i >= t.length) return;
+    FONT_IN.lastIndex = i;
+    if (FONT_IN.test(t)) { this.found = true; return; }
+    FONT_OPEN.lastIndex = i;
+    const m = FONT_OPEN.exec(t);
+    this.s = 0;
+    if (m) this.step(t, m.index, false);
+  }
+  /** The match machine from i: until it falls idle (when `untilIdle`) or to the end. → where it stopped */
+  step(t, i, untilIdle) {
+    while (!this.found && i < t.length) {
+      const c = t.charCodeAt(i), s = this.s;
+      if (s === 0) { if (untilIdle) return i; if (c === 0x2f) this.s = 1; i++; continue; }
+      if (s <= 4) {
+        if (c === '/Type'.charCodeAt(s)) { this.s++; i++; } else this.s = 0;          // the character is read again
+      } else if (s === 5) {
+        if ((c >= 9 && c <= 13) || c === 32 || c === 160) i++;
+        else if (c === 0x2f) { this.s = 6; i++; } else this.s = 0;
+      } else if (s <= 9) {
+        if (c === '/Font'.charCodeAt(s - 5)) { this.s++; i++; }
+        else if (s === 6 && c === 0x54) { this.s = 2; i++; }                          // that "/" began "/T…"
+        else this.s = 0;
+      } else if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95) this.s = 0;
+      else this.found = true;
+    }
+    return i;
+  }
+  end() { if (this.s === 10) this.found = true; return this.found; }
+}
+
+/**
+ * Number(token) for one token of an object stream's header, fed in pieces. A short token is given to
+ * Number() itself; a long one is read as Number() reads it, keeping only what decides its value: the
+ * sign, the first 800 significant digits and whether any later one is not zero (all that rounding
+ * needs), where the point falls, and the exponent.
+ */
+export class HeaderNumber {
+  constructor() { this.raw = ''; this.L = null; }
+  feed(t) {
+    if (!this.L) {
+      this.raw += t;
+      if (this.raw.length <= 64) return;
+      this.L = { s: 'start', neg: false, base: 10, intLen: 0, zeros: 0, sig: '', sticky: false, digits: 0, exp: 0, expNeg: false, word: '' };
+      t = this.raw; this.raw = '';
+    }
+    for (let i = 0; i < t.length && this.L.s !== 'bad'; i++) this.step(t.charCodeAt(i));
+  }
+  digit(c) {
+    const L = this.L;
+    L.digits++;
+    if (!L.sig && c === 48) { L.zeros++; return; }
+    if (L.sig.length < 800) L.sig += String.fromCharCode(c); else if (c !== 48) L.sticky = true;
+  }
+  step(c) {
+    const L = this.L;
+    const isDigit = c >= 48 && c <= 57;
+    switch (L.s) {
+      case 'start':
+        if (c === 0x2b || c === 0x2d) { L.neg = c === 0x2d; L.s = 'sign'; return; }
+        if (c === 0x30) { L.s = 'zero'; this.digit(c); L.intLen++; return; }
+        return this.afterSign(c, isDigit);
+      case 'sign': return this.afterSign(c, isDigit);
+      case 'zero': {
+        const p = c | 0x20;
+        if (p === 0x78 || p === 0x6f || p === 0x62) { L.s = 'radix'; L.base = p === 0x78 ? 16 : p === 0x6f ? 8 : 2; L.digits = 0; L.zeros = 0; return; }
+        L.s = 'int';
+        return this.step(c);
+      }
+      case 'int':
+        if (isDigit) { this.digit(c); L.intLen++; return; }
+        if (c === 0x2e) { L.s = 'frac'; return; }
+        if ((c | 0x20) === 0x65) { L.s = 'e'; return; }
+        L.s = 'bad'; return;
+      case 'dot':
+        if (isDigit) { L.s = 'frac'; this.digit(c); return; }
+        L.s = 'bad'; return;
+      case 'frac':
+        if (isDigit) { this.digit(c); return; }
+        if ((c | 0x20) === 0x65) { L.s = 'e'; return; }
+        L.s = 'bad'; return;
+      case 'e':
+        if (c === 0x2b || c === 0x2d) { L.expNeg = c === 0x2d; L.s = 'esign'; return; }
+        // falls through
+      case 'esign': case 'exp':
+        if (isDigit) { L.s = 'exp'; L.exp = Math.min(L.exp * 10 + (c - 48), 1e9); return; }
+        L.s = 'bad'; return;
+      case 'word':
+        L.word += String.fromCharCode(c);
+        if (!'Infinity'.startsWith(L.word)) L.s = 'bad';
+        return;
+      case 'radix': {
+        const p = c | 0x20;
+        const v = isDigit ? c - 48 : p >= 97 && p <= 102 ? p - 87 : 99;
+        if (v >= L.base) { L.s = 'bad'; return; }
+        L.digits++;
+        if (!L.sig && v === 0) return;
+        if (L.sig.length < 1100) L.sig += String.fromCharCode(c); else L.sticky = true;
+        return;
+      }
+      default:
+    }
+  }
+  afterSign(c, isDigit) {
+    const L = this.L;
+    if (isDigit) { L.s = 'int'; this.digit(c); L.intLen++; return; }
+    if (c === 0x2e) { L.s = 'dot'; return; }
+    if (c === 0x49) { L.s = 'word'; L.word = 'I'; return; }
+    L.s = 'bad';
+  }
+  value() {
+    const L = this.L;
+    if (!L) return Number(this.raw);
+    switch (L.s) {
+      case 'zero': case 'int': case 'frac': case 'exp': {
+        if (!L.sig) return L.neg ? -0 : 0;
+        const e = Math.max(-100000, Math.min(100000, L.intLen - L.zeros + (L.expNeg ? -L.exp : L.exp)));
+        return Number(`${L.neg ? '-' : ''}0.${L.sig}${L.sticky ? '1' : ''}e${e}`);
+      }
+      case 'word': return L.word === 'Infinity' ? (L.neg ? -Infinity : Infinity) : NaN;
+      case 'radix':
+        if (!L.digits) return NaN;
+        if (L.sticky) return Infinity;
+        return L.sig ? Number(`0${L.base === 16 ? 'x' : L.base === 8 ? 'o' : 'b'}${L.sig}`) : 0;
+      default: return NaN;
+    }
+  }
+}
+
+/**
+ * Whether a position is inside a string, a <hex> string or a comment, read from the start of the
+ * object that holds it: insideString(), run forward over the pieces from object start to object start.
+ */
+class Lexer {
+  constructor(starts) {
+    this.starts = starts;
+    this.bi = 0;
+    while (this.bi < starts.length && starts[this.bi] < 0) this.bi++;
+    this.pos = this.bi < starts.length ? starts[this.bi] : Infinity;   // nothing before the first object is read
+    this.mode = 0; this.depth = 0; this.esc = false;                   // 0 · 1 (string) · 2 <hex> · 3 % · 4 after "<"
+    this.pieces = [];
+  }
+  add(t, base) { if (this.pos < base + t.length) this.pieces.push({ t, base }); }
+  /**
+   * After each piece: no refused name can come before `limit`. What lies before the last object start
+   * at or before it can no longer matter, so the reading jumps there unread, and reads on from there
+   * to `limit`. A stream of many small objects is barely read; nothing is kept for later.
+   */
+  settle(limit) {
+    const st = this.starts;
+    let k = this.bi;
+    while (k < st.length && st[k] <= limit) k++;
+    if (k > this.bi) { this.pos = st[k - 1]; this.bi = k; this.mode = 0; this.depth = 0; this.esc = false; }
+    this.to(limit);
+    while (this.pieces.length && this.pieces[0].base + this.pieces[0].t.length <= this.pos) this.pieces.shift();
+  }
+  boundaries() {
+    const st = this.starts;
+    while (this.bi < st.length && st[this.bi] <= this.pos) {
+      if (st[this.bi] === this.pos) { this.mode = 0; this.depth = 0; this.esc = false; }
+      this.bi++;
+    }
+  }
+  to(target) {
+    while (this.pos < target) {
+      this.boundaries();
+      const end = this.bi < this.starts.length ? Math.min(target, this.starts[this.bi]) : target;
+      for (const p of this.pieces) {
+        const a = Math.max(this.pos, p.base), b = Math.min(end, p.base + p.t.length);
+        if (a < b) this.run(p.t, a - p.base, b - p.base);
+      }
+      this.pos = end;
+    }
+    this.boundaries();
+    while (this.pieces.length && this.pieces[0].base + this.pieces[0].t.length <= this.pos) this.pieces.shift();
+  }
+  inside() { return this.mode !== 0; }
+  run(t, i, end) {
+    while (i < end) {
+      switch (this.mode) {
+        case 0: {
+          LEX_SPECIAL.lastIndex = i;
+          const m = LEX_SPECIAL.exec(t);
+          if (!m || m.index >= end) return;
+          const c = t.charCodeAt(m.index);
+          i = m.index + 1;
+          if (c === 0x28) { this.mode = 1; this.depth = 1; } else if (c === 0x3c) this.mode = 4; else this.mode = 3;
+          break;
+        }
+        case 4:
+          if (t.charCodeAt(i) === 0x3c) { this.mode = 0; i++; } else this.mode = 2;   // "<<", or a <hex> string
+          break;
+        case 2: {
+          const k = t.indexOf('>', i);
+          if (k < 0 || k >= end) return;
+          this.mode = 0; i = k + 1;
+          break;
+        }
+        case 3: {
+          LEX_EOL.lastIndex = i;
+          const m = LEX_EOL.exec(t);
+          if (!m || m.index >= end) return;
+          this.mode = 0; i = m.index;
+          break;
+        }
+        default: {
+          if (this.esc) { this.esc = false; i++; break; }
+          LEX_STRING.lastIndex = i;
+          const m = LEX_STRING.exec(t);
+          if (!m || m.index >= end) return;
+          const c = t.charCodeAt(m.index);
+          i = m.index + 1;
+          if (c === 0x5c) this.esc = true;
+          else if (c === 0x28) this.depth++;
+          else if (--this.depth === 0) this.mode = 0;
+        }
+      }
+    }
+  }
+}
+const LEX_SPECIAL = /[(<%]/g, LEX_EOL = /[\r\n]/g, LEX_STRING = /[\\()]/g;
+
+/** Each piece of an object stream's text, inflated a piece at a time or cut from the file. */
+async function eachPiece(body, flate, budget, take) {
+  if (!flate) {
+    for (let i = 0; i < body.length; i += 0x10000) take(latin1(body, i, Math.min(i + 0x10000, body.length)));
+    return { size: body.length };
+  }
+  let total = 0;
+  try {
+    const reader = new Blob([body]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > budget) { await reader.cancel(); return { error: 'too_large' }; }
+      take(latin1(value));
+    }
+  } catch {
+    // bytes after the end of the compressed data end the stream rather than spoil it (as inflate())
+    if (!total) return { error: 'bad' };
+  }
+  return { size: total };
+}
+
+/** One object stream: { size, active, fonts } or { error: 'too_large' | 'bad' }. */
+async function objectStream(body, dict, flate, budget) {
+  const n = Number(/\/N\s+(\d+)/.exec(dict)?.[1]);
+  const first = Number(/\/First\s+(\d+)/.exec(dict)?.[1]);
+  const fonts = new FontScan();
+  let active = !Number.isInteger(n) || !Number.isInteger(first);
+
+  // the header
+  const headNames = new NameScan(() => { active = true; });
+  let tokens = 0, num = null, kept = 0;
+  let starts = new Int32Array(Math.min(Number.isInteger(n) ? n : 0, 1024));
+  const endNumber = () => {
+    const v = num.value();
+    num = null;
+    if (!Number.isInteger(v)) active = true;
+    if (tokens % 2 === 1 && (tokens - 1) / 2 < n && !active) {
+      if (kept === starts.length) { const g = new Int32Array(Math.min(n, kept * 2)); g.set(starts); starts = g; }
+      const s = first + v;
+      starts[kept++] = s < 0 ? -1 : Math.min(s, 2 ** 30);
+    }
+    tokens++;
+  };
+  const SPACES = /[\t-\r  ]+/g;
+  const header = (t, base) => {
+    headNames.feed(t, base);
+    let i = 0;
+    SPACES.lastIndex = 0;
+    for (let m; (m = SPACES.exec(t));) {
+      if (m.index > i) (num ??= new HeaderNumber()).feed(t.slice(i, m.index));
+      if (num) endNumber();
+      i = m.index + m[0].length;
+    }
+    if (i < t.length) (num ??= new HeaderNumber()).feed(t.slice(i));
+  };
+  let known = false, fromZero = false;
+  const endHeader = () => {
+    known = true;
+    headNames.close();
+    if (num) endNumber();
+    if (tokens === 0) tokens = 1;                                    // ''.split(/\s+/) is [''], and Number('') is 0
+    if (tokens < n * 2) active = true;
+    if (active) return;
+    starts = starts.subarray(0, n).sort();
+    fromZero = starts.some((s) => s >= 0 && s < first);
+  };
+
+  // the refused names, each judged from the start of the object that holds it
+  let lexer = null, waiting = false;
+  const judge = (h) => {
+    if (active) return;
+    if (!known || (fromZero && !lexer)) { waiting = true; return; }  // judged once the objects are known (below)
+    let lo = 0, hi = starts.length - 1, idx = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (starts[mid] <= h) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+    if (idx < 0 || starts[idx] < 0) { active = true; return; }      // inside no object
+    if (idx > 0 && starts[idx - 1] === starts[idx]) { active = true; return; }   // a twin start: that object ends where it begins
+    lexer.to(h);
+    if (!lexer.inside()) active = true;
+  };
+
+  const read = async (second) => {
+    const names = new NameScan(judge);
+    let pos = 0;
+    const r = await eachPiece(body, flate, budget, (t) => {
+      const base = pos;
+      pos += t.length;
+      if (!second && !fonts.found) fonts.feed(t);
+      if (active) return;
+      if (!known) {
+        if (first > base) header(first >= pos ? t : t.slice(0, first - base), base);
+        if (first <= pos) {
+          endHeader();
+          if (active) return;
+          if (!fromZero) lexer = new Lexer(starts);
+        }
+      }
+      lexer?.add(t, base);
+      names.feed(t, base);
+      if (lexer && !active) lexer.settle(names.open && !names.open.long ? names.open.at : pos);
+    });
+    if (!r.error) names.close();
+    return r;
+  };
+
+  const r = await read(false);
+  if (r.error) return r;
+  if (!active && !known) {
+    if (first > r.size) active = true;                               // the header runs past the end
+    else endHeader();
+  }
+  if (!active && waiting) {
+    if (!fromZero) active = true;                                    // a name before every object
+    else { waiting = false; lexer = new Lexer(starts); const again = await read(true); if (again.error) return again; }
+  }
+  return { size: r.size, active, fonts: fonts.end() };
+}
+
 async function checkPdf(b) {
   // An encrypted PDF's objects cannot be read, so they cannot be checked; and a manuscript the
   // team cannot open is no entry. (Exporters write no encryption unless asked for a password.)
@@ -562,21 +984,20 @@ async function checkPdf(b) {
       const len = /\/Length\s+(\d+)\b(?!\s+\d+\s+R)/.exec(dict);
       if (len && Number(len[1]) <= body.length) body = body.subarray(0, Number(len[1]));
       else { let stop = body.length; while (stop > 0 && (body[stop - 1] === 0x0a || body[stop - 1] === 0x0d)) stop--; body = body.subarray(0, stop); }
-      let text;
+      let seen;
       if (/\/FlateDecode/.test(dict)) {
-        const { out, error } = await inflate(body, 'deflate', budget);
+        seen = await objectStream(body, dict, true, budget);
         // An object stream that will not open is refused, not skipped: what cannot be read
         // cannot be checked.
-        if (error) return { ok: false, reason: error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
-        budget -= out.length;
-        text = latin1(out);
+        if (seen.error) return { ok: false, reason: seen.error === 'too_large' ? 'too_large_unpacked' : 'pdf_unreadable' };
+        budget -= seen.size;
       } else if (/\/Filter/.test(dict)) {
         return { ok: false, reason: 'pdf_unreadable' };                  // an object stream we cannot open
       } else {
-        text = latin1(body);
+        seen = await objectStream(body, dict, false, Infinity);
       }
-      if (activeInObjectStream(text, dict)) return { ok: false, reason: 'pdf_active_content' };
-      if (!fonts && /\/Type\s*\/Font\b/.test(text)) fonts = true;
+      if (seen.active) return { ok: false, reason: 'pdf_active_content' };
+      if (seen.fonts) fonts = true;
     }
     pos = end + 9;
   }

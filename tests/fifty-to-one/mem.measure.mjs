@@ -17,6 +17,10 @@ import { handleEnter } from '../../functions/api/fifty-to-one/enter.js';
 import { OPENS_MS } from '../../app/lib/fiftyToOne.js';
 import { ENV, install, wipe, wipeObjects, tokenFor, clearAccounts } from './harness.mjs';
 import { goodFields, DOCX } from './fixtures.mjs';
+import { entryRequest, entryRequestStreamed } from './entry-request.mjs';
+// FTO-3.4: FTO_BODY=stream sends the body as a network delivers it (a byte stream, read straight into
+// the reader's buffer); otherwise as a Blob, as FTO-3.1 to FTO-3.3 sent their forms.
+const makeRequest = process.env.FTO_BODY === 'stream' && entryRequestStreamed ? entryRequestStreamed : entryRequest;
 
 const file = process.argv[2];
 const MB = 1024 * 1024;
@@ -26,10 +30,7 @@ install(); await clearAccounts(); await wipe(); await wipeObjects();
 const w = await tokenFor();
 const bytes = new Uint8Array(readFileSync(file));
 const type = file.endsWith('.pdf') ? 'application/pdf' : DOCX;
-const form = new FormData();
-form.set('entry', JSON.stringify(goodFields()));
-form.set('manuscript', new File([bytes], basename(file), { type }));
-const request = new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form });
+const request = makeRequest({ idToken: w.idToken, fields: goodFields(), bytes, name: basename(file), type });   // FTO-3.4: the format the code under test takes
 
 globalThis.gc?.(); globalThis.gc?.();
 const base = used();

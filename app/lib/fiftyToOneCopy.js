@@ -120,14 +120,25 @@ export const FIELD_MESSAGES = Object.freeze({
   consents: 'Tick every box. Each one is a condition of entry.',
 });
 
-// When the writer sends.
+// When the writer sends. FTO-3.4 (Ikenna's rulings, 10 Dec 2026, word for word): `dropped` when the
+// connection drops before the page hears back; `busy` when an entry from the same account is still
+// being saved (409); `already_entered` reworded. A failure the Function reports, the 503 'busy' from a
+// failed reservation included, keeps `failed`.
 export const SEND_MESSAGES = Object.freeze({
   closed: 'Entries closed before your entry arrived. We’re sorry — it hasn’t been entered, and your file won’t be kept.',
   full: 'The last place was taken while your entry was on its way. We’re sorry — it hasn’t been entered, and your file won’t be kept.',
-  already_entered: 'This account has already entered Fifty to One. It’s one entry per account.',
+  already_entered: 'This account has already entered Fifty to One — your entry number is in the email we sent you. It’s one entry per account.',
   email_unverified: 'Confirm your email first. We’ve sent you a link.',
+  busy: 'Your entry from a moment ago is still being saved. If no email with your entry number arrives within 15 minutes, send it again.',
+  dropped: 'The connection dropped before we could confirm your entry. It may still have arrived — if it did, an email with your entry number is on its way, so check your inbox before you send it again.',
   failed: 'Your entry didn’t arrive. Check your connection and send it again.',
 });
+
+/** The message for the Function's answer: a 409 'busy' is an entry still being saved; a 503 'busy' failed. */
+export function sendMessage(status, code) {
+  if (code === 'busy') return status === 409 ? SEND_MESSAGES.busy : SEND_MESSAGES.failed;
+  return Object.hasOwn(SEND_MESSAGES, code ?? '') && code !== 'dropped' ? SEND_MESSAGES[code] : SEND_MESSAGES.failed;
+}
 
 /** The message for one field error code from validateEntryFields. */
 export function fieldMessage(field, code, { synopsisWords } = {}) {

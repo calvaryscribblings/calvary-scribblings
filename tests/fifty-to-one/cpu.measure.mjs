@@ -21,6 +21,7 @@ import { handleEnter } from '../../functions/api/fifty-to-one/enter.js';
 import { OPENS_MS } from '../../app/lib/fiftyToOne.js';
 import { ENV, install, wipe, wipeObjects, tokenFor, clearAccounts } from './harness.mjs';
 import { goodFields, DOCX } from './fixtures.mjs';
+import { entryRequest } from './entry-request.mjs';
 
 const dir = process.argv[2];
 const ms = (u) => (u.user + u.system) / 1000;
@@ -40,10 +41,7 @@ for (const [i, f] of files.entries()) {
   for (let i = 0; i < 5; i++) warm.push((await cpu(() => checkManuscript(bytes)))[0]);
   const w = writers[i];
   const type = f.endsWith('.pdf') ? 'application/pdf' : DOCX;
-  const form = new FormData();
-  form.set('entry', JSON.stringify(goodFields()));
-  form.set('manuscript', new File([bytes], f, { type }));
-  const req = new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form });
+  const req = entryRequest({ idToken: w.idToken, fields: goodFields(), bytes, name: f, type });   // FTO-3.4: the format the code under test takes
   const [whole, res] = await cpu(async () => { const r = await handleEnter({ env: ENV, request: req }, { now: OPENS_MS + 3_600_000 }); return r.status; });
   rows.push({ file: f, mb: (bytes.length / 1048576).toFixed(2), ok: first.ok ? 'accepted' : first.reason, checksCold: cold.toFixed(1), checksWarm: median(warm).toFixed(1), request: whole.toFixed(1), status: res });
 }

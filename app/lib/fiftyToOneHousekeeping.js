@@ -36,6 +36,7 @@ export const HOUSE_PATHS = Object.freeze({
   bucketCheckRoot: `${FTO_ROOT}/housekeeping/bucket_check`,
   testRoot: `${FTO_ROOT}/test`,
   leftover: `${FTO_ROOT}/housekeeping/leftover`,        // FTO-2.6: what the bucket holds after the run
+  backstop: `${FTO_ROOT}/housekeeping/backstop`,        // FTO-3.4: { look, at } the backstop's first look
 });
 
 // ── the bucket check ────────────────────────────────────────────────────────────────────────

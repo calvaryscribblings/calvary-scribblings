@@ -4,6 +4,7 @@
 //   · withdrawForDeletion  an account deletion withdraws the writer's entry and deletes it AT ONCE (F5)
 //   · withdrawEntry      one entry, by number: the account deletion's step, and the team's Withdraw (FTO-2.6)
 //   · checkBucket        testIamPermissions on the entries bucket, as the Functions' own account
+//   · returnStrandedPlaces  FTO-3.4, the backstop: gives back a place no entry holds
 //   · houseForAdmin      what the admin page shows of all of it
 //
 // The 8 May deletion and the staging sweep are NOT here: they run in scripts/fifty-to-one/
@@ -12,6 +13,7 @@
 import { isId } from '../../../app/lib/ids.js';
 import { isFounder } from '../../../app/lib/founders.js';
 import { FTO_PATHS, FTO_ROOT } from '../../../app/lib/fiftyToOneEntry.js';
+import { CAP } from '../../../app/lib/fiftyToOne.js';
 import { COPY_PATHS, COPY_OBJECTS } from '../../../app/lib/fiftyToOneJudging.js';
 import {
   HOUSE_PATHS, WINNER_ANNOUNCED_MS, TEST_MODE_ENDS_MS, PLAN_AT_MS, DELETE_AT_MS, BUCKET_PERMISSIONS,
@@ -19,7 +21,7 @@ import {
 } from '../../../app/lib/fiftyToOneHousekeeping.js';
 import {
   readPath, readKeys, patchRoot, removePath, incrementPath, listObjects, deleteObjectOrThrow,
-  serviceTokenWithStorage, testBucketPermissions,
+  serviceTokenWithStorage, testBucketPermissions, putIfAbsent, putIfUnchanged, tallyOf, controlOf,
 } from './_fto.js';
 import { logAccess } from './_team.js';
 
@@ -167,6 +169,102 @@ export async function checkBucket(env, token, now) {
   }
   await patchRoot(env, token, { [HOUSE_PATHS.bucketCheck('functions')]: { at: now, ...result } });
   return result;
+}
+
+// ── FTO-3.4: the backstop (Ikenna's ruling, 10 Dec 2026) ───────────────────────────────────
+/**
+ * The real tally's places must equal the entries that hold them. An entry that is undone gives its
+ * place back itself; should that ever fail, this gives back any place held by no entry, and records
+ * its number as void, as a failed entry's number is. It acts only:
+ *   · when no claim younger than 15 minutes is pending (no entry can be on its way);
+ *   · on its SECOND look: the first is recorded (HOUSE_PATHS.backstop) and it acts only when a later
+ *     tick, at least BACKSTOP_LOOK_MS on, finds everything exactly as it was, so a change the team
+ *     is making at that moment (a ruling takes or gives a place a moment before it writes the entry)
+ *     is never read as a stranded place;
+ *   · with conditional writes: the tally read FIRST, with its ETag, and written back only if it has
+ *     not changed, so a new entry reserving meanwhile wins and this does nothing; each number voided
+ *     create-only, so a record that arrives first keeps it.
+ * THE LATCH. If it is set and fewer than 50 entries had actually arrived (rule 5.1: entries close
+ * once 50 have been received), a place no entry held helped set it, and it is cleared, so entries
+ * are open again. The count of arrivals errs only high (arrivedFor), so a latch set by a real 50th
+ * entry is never touched. A pending claim older than 15 minutes is released.
+ * Real tally only, never the test tallies. Returns counts only.
+ */
+export const BACKSTOP_LOOK_MS = 5 * 60_000;
+const STALE_CLAIM_MS = 15 * 60_000;                              // as the entry Function's
+const pad3 = (n) => String(n).padStart(3, '0');
+
+/** How many entries had arrived when the latch was set: an overcount, never an undercount. */
+export function arrivedFor(entries, reopenedAt) {
+  let n = 0;
+  for (const e of entries) {
+    if (!e || typeof e !== 'object') continue;
+    if (e.state === 'void' && e.why !== 'withdrawn') continue;       // a failed entry's number: nothing arrived
+    if (reopenedAt === null) { n++; continue; }
+    // after a reopen: what held a place at the reopen, and what arrived since
+    if (e.state === 'void') { if (Number(e.at) < reopenedAt) continue; n++; continue; }      // withdrawn before it
+    if (e.state === 'ineligible' && Number(e.eligibility?.at) < reopenedAt && Number(e.receivedAt) < reopenedAt) continue;
+    n++;
+  }
+  return n;
+}
+
+export async function returnStrandedPlaces(env, token, now) {
+  const out = { state: 'clear', stranded: 0, voided: 0, placesReturned: 0, claimsReleased: 0, latchCleared: false };
+  const t = await readPath(env, token, FTO_PATHS.tally, { etag: true });
+  const c = await readPath(env, token, FTO_PATHS.control, { etag: true });
+  const claims = (await readPath(env, token, `${FTO_ROOT}/claims`)).value || {};
+  const all = (await readPath(env, token, `${FTO_ROOT}/entries`)).value || {};
+  const tally = tallyOf(t.value);
+  const control = controlOf(c.value);
+  const real = Object.entries(all).filter(([no]) => isId('entryNo', no));
+  const holders = real.filter(([, e]) => e?.state === 'standing' || (e?.state === 'void' && e.place === 'owed')).map(([no]) => no).sort();
+  const recorded = new Set(real.map(([no]) => no));
+  const missing = [];
+  for (let i = 1; i <= Math.min(tally.issued, 999); i++) if (!recorded.has(`F2O-${pad3(i)}`)) missing.push(`F2O-${pad3(i)}`);
+  const pending = Object.entries(claims).filter(([uid, cl]) => isId('uid', uid) && cl?.state === 'pending');
+  const stale = pending.filter(([, cl]) => now - (Number(cl.at) || 0) >= STALE_CLAIM_MS).map(([uid]) => uid);
+  const arrived = arrivedFor(real.map(([, e]) => e), control.reopenedAt);
+  out.stranded = Math.max(0, tally.standing - holders.length);
+  const latchHelped = control.latched && arrived < CAP;
+  if (!out.stranded && !missing.length && !latchHelped && !stale.length) {
+    if ((await readPath(env, token, HOUSE_PATHS.backstop)).value) await patchRoot(env, token, { [HOUSE_PATHS.backstop]: null });
+    return out;
+  }
+  if (pending.length > stale.length) { out.state = 'waiting'; return out; }   // an entry may be on its way
+
+  const look = JSON.stringify({ standing: tally.standing, issued: tally.issued, holders, missing, latched: control.latched, arrived, reopenedAt: control.reopenedAt, stale });
+  const prior = (await readPath(env, token, HOUSE_PATHS.backstop)).value;
+  if (!prior || prior.look !== look || now - (Number(prior.at) || 0) < BACKSTOP_LOOK_MS) {
+    if (!prior || prior.look !== look) await patchRoot(env, token, { [HOUSE_PATHS.backstop]: { look, at: now } });
+    out.state = 'noted';
+    return out;
+  }
+
+  // the second look found it all exactly as before: act, each write conditional
+  out.state = 'raced';
+  let storageToken = null;
+  for (const no of missing) {
+    if (!(await putIfAbsent(env, token, FTO_PATHS.entry(no), { state: 'void', at: now }))) return out;
+    out.voided++;
+    storageToken ??= await serviceTokenWithStorage(env);
+    for (const o of await listObjects(storageToken, `entries/${no}/`)) await deleteObjectOrThrow(storageToken, o.name);
+  }
+  if (out.stranded) {
+    if (!(await putIfUnchanged(env, token, FTO_PATHS.tally, { ...(t.value || {}), standing: holders.length }, t.etag))) return out;
+    out.placesReturned = out.stranded;
+  }
+  if (latchHelped) {
+    if (!(await putIfUnchanged(env, token, FTO_PATHS.control, { ...(c.value || {}), latched: false, changedAt: now, changedBy: 'backstop' }, c.etag))) return out;
+    out.latchCleared = true;
+  }
+  for (const uid of stale) {
+    const { value, etag } = await readPath(env, token, FTO_PATHS.claim(uid), { etag: true });
+    if (value?.state === 'pending' && now - (Number(value.at) || 0) >= STALE_CLAIM_MS && (await putIfUnchanged(env, token, FTO_PATHS.claim(uid), null, etag))) out.claimsReleased++;
+  }
+  await patchRoot(env, token, { [HOUSE_PATHS.backstop]: null });
+  out.state = 'acted';
+  return out;
 }
 
 // ── what the admin page shows ───────────────────────────────────────────────────────────────

@@ -6,7 +6,8 @@
 // Each tick, in this order:
 //   1. THE FUNCTIONS' HALF: POST /api/fifty-to-one/tick with the ops token (functions/api/fifty-to-one/
 //      tick.js): from 00:00 London on 5 January 2027 test mode is off and every test entry is cleared;
-//      and the bucket check as the Functions' own account.
+//      the bucket check as the Functions' own account; and (FTO-3.4) the backstop, which gives back
+//      any place no entry holds. Counts only.
 //   2. THE BUCKET CHECK, as this workflow's account: testIamPermissions on the entries bucket.
 //      Read-only. Its only output is the permissions granted (and any missing), here and on the
 //      admin page. It never prints or records any part of the service account, its address included.
@@ -307,7 +308,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       }).catch(() => null);
       const j = res ? await res.json().catch(() => ({})) : {};
       const list = (a) => (Array.isArray(a) ? (a.length ? a.join(',') : 'none') : 'unknown');
-      console.log(`[fifty-to-one-tick] call ${call} HTTP ${res ? res.status : 'unreachable'} testMode=${j.testMode ?? '?'} cleared=${j.cleared?.entries ?? '?'}/${j.cleared?.files ?? '?'} functions.granted=${list(j.granted)} functions.missing=${list(j.missing)}`);
+      console.log(`[fifty-to-one-tick] call ${call} HTTP ${res ? res.status : 'unreachable'} testMode=${j.testMode ?? '?'} cleared=${j.cleared?.entries ?? '?'}/${j.cleared?.files ?? '?'} functions.granted=${list(j.granted)} functions.missing=${list(j.missing)} backstop=${j.backstop?.state ?? '?'} returned=${j.backstop?.placesReturned ?? '?'} voided=${j.backstop?.voided ?? '?'} claims=${j.backstop?.claimsReleased ?? '?'} latchCleared=${j.backstop?.latchCleared ?? '?'}`);
       if (!res || !res.ok) { ok = false; break; }
       if (j.more !== true) break;
     }

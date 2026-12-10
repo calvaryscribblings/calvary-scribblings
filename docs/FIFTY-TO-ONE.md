@@ -220,8 +220,10 @@ both is the proof still owed.
 
 ## The entry (FTO-2.3)
 
-- **`POST /api/fifty-to-one/enter`** (multipart: `entry` = the fields as JSON, `manuscript` = the
-  file). In order:
+- **`POST /api/fifty-to-one/enter`** (FTO-3.4: `application/vnd.calvary.fifty-to-one-entry`, a line
+  of JSON `{ entry: the fields, file: { name, type } }`, a newline, then the file's bytes as they are;
+  `encodeEntryBody` / `decodeEntryBody` in `app/lib/fiftyToOneEntry.js`. Until FTO-3.4, multipart).
+  In order:
   1. the account (signed in, a **verified** email, F4) and the request's size;
   2. the window by the server's clock (`entryState`: the switch, the standing count, the latch,
      and the rules version);
@@ -237,6 +239,21 @@ both is the proof still owed.
      often holds the writer's own), the claim, and the latch at the 50th.
 - **On any failure after staging**, the staged file is deleted at once. After the number, the
   number is also voided (never reused, F3) and the place given back.
+- **FTO-3.4, one copy.** The body is read once, into a buffer of the length it declares; the
+  manuscript is checked as a view of it and streamed to staging from it (256 KB at a time), and the
+  buffer is let go once the file is staged. A 10 MB entry peaks about one file's size above what the
+  Function holds at rest.
+- **FTO-3.4, to the end.** Once the manuscript has arrived and passed the check, steps 4–8 and the
+  confirmation run whether or not the writer is still connected: the work is handed to `waitUntil`
+  (which Cloudflare keeps running for 30 seconds after a client goes) before its first step, and
+  every step has a deadline inside that (`ENTRY_TIMES`), its undoing included. An entry is either
+  recorded, place kept and confirmation sent, or undone: number voided (create-only, so a record that
+  got there first stands), place given back, claim released, files deleted. Anything an undo itself
+  could not finish is the **backstop**'s (Housekeeping, below).
+- **The page's messages (FTO-3.4, Ikenna's rulings, 10 Dec):** the connection dropping before the
+  page hears back, an entry from the same account still being saved (409 `busy`), and "already
+  entered" have their own words (`SEND_MESSAGES` in `app/lib/fiftyToOneCopy.js`); any failure the
+  Function reports, the 503 `busy` included, keeps "failed".
 - **`POST /api/fifty-to-one/me`**: the signed-in writer's email, whether it is verified, their
   test mode, and their entry.
 - **`GET /api/fifty-to-one/status`** now also says whether the rules are published (`rules`).
@@ -385,6 +402,7 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
 | 00:00 Tue 5 Jan 2027 | **test mode off** for everyone; the tick clears any test entry left | `tick.js` |
 | every tick | **staging sweep**: any `staging/` object **older** than 24 hours is deleted | the script, manifest mode |
 | every tick | **bucket check**, read-only `testIamPermissions`, as the Functions' account and the workflow's | both; admin page |
+| every tick | **the backstop** (FTO-3.4, Ikenna's ruling, 10 Dec): gives back any place no entry holds and voids its number, as a failed entry's is; clears the latch if fewer than 50 entries had arrived when it was set (rule 5.1); releases a claim left pending over 15 minutes. Only with no claim younger than 15 minutes pending, only when a second look a tick later finds everything exactly as the first, and only with conditional writes. Real tally only; counts only. | `tick.js` (`returnStrandedPlaces` in `_house.js`) |
 | 00:00 Thu 8 Apr 2027 | the winner is announced: an account deletion now **keeps** the winner's manuscript and synopsis | `_house.js` |
 | 09:00 Mon 3 May 2027 | **the dry run** writes the plan: every object that goes, and the winner's two that stay, each with its generation and MD5. Nothing is deleted. The winner is fixed from here. | the script; admin page |
 | 09:00 Sat 8 May 2027 | **the deletion**: exactly the plan, once, through the guard's manifest mode; then the records (FTO-2.6, below) through the guard's ordinary update; then the bucket listed again | the script |

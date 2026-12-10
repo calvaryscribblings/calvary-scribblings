@@ -24,23 +24,27 @@ export async function serviceToken(env) {
   return mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY);
 }
 
+// FTO-3.4: every call below takes an optional { within } (ms) that can only SHORTEN its own timeout,
+// so a caller with a deadline (the entry Function) can make each step finish in the time it has left.
+const timeout = (ms, within) => AbortSignal.timeout(Math.max(1, Math.min(ms, Number.isFinite(within) ? within : ms)));
+
 /** GET a path: { value, etag }. Throws on anything but 200. */
-export async function readPath(env, token, path, { etag = false } = {}) {
+export async function readPath(env, token, path, { etag = false, within } = {}) {
   const res = await fetch(`${dbBase(env)}/${path}.json`, {
     headers: { Authorization: `Bearer ${token}`, ...(etag ? { 'X-Firebase-ETag': 'true' } : {}) },
-    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+    signal: timeout(FIREBASE_TIMEOUT_MS, within),
   });
   if (!res.ok) throw new Error(`read_${res.status}`);
   return { value: await res.json(), etag: res.headers.get('ETag') };
 }
 
 /** PUT a path only if it still carries `etag`. Returns false when another writer got there first. */
-export async function putIfUnchanged(env, token, path, value, etag) {
+export async function putIfUnchanged(env, token, path, value, etag, { within } = {}) {
   const res = await fetch(`${dbBase(env)}/${path}.json`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'if-match': etag },
     body: JSON.stringify(value),
-    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+    signal: timeout(FIREBASE_TIMEOUT_MS, within),
   });
   if (res.status === 412) return false;
   if (!res.ok) throw new Error(`write_${res.status}`);
@@ -99,41 +103,73 @@ export async function serviceTokenWithStorage(env) {
   return mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY, `${SCOPES} ${STORAGE_SCOPE}`);
 }
 
+/**
+ * FTO-3.4: an upload's body is SENT AS IT IS READ: the multipart frame, then the file in 256 KB
+ * pieces, then the frame's end. Until FTO-3.4 the body was built whole (a second copy of the file),
+ * and fetch copies a body it is handed whole (a third). Each piece here is a short-lived copy of
+ * 256 KB, so nothing it sends is ever detached from the caller's bytes. Workers send a stream with a
+ * Content-Length only through a FixedLengthStream; elsewhere (Node, in the tests) it is streamed
+ * half-duplex with the length given.
+ */
+const UPLOAD_PIECE = 256 * 1024;
+function streamedBody(head, bytes, tail, { copy }) {
+  const total = head.length + bytes.length + tail.length;
+  let at = -1;
+  const piece = (from, to) => (copy ? bytes.slice(from, to) : bytes.subarray(from, to));
+  const stream = new ReadableStream({
+    pull(c) {
+      if (at < 0) { c.enqueue(head); at = 0; return; }
+      if (at < bytes.length) { const end = Math.min(at + UPLOAD_PIECE, bytes.length); c.enqueue(piece(at, end)); at = end; return; }
+      c.enqueue(tail);
+      c.close();
+    },
+  }, { highWaterMark: 0 });
+  return { stream, total };
+}
+const WORKERS = typeof FixedLengthStream === 'function';
+function uploadBody(head, bytes, tail) {
+  if (WORKERS) {
+    const { stream, total } = streamedBody(head, bytes, tail, { copy: true });
+    return { body: stream.pipeThrough(new FixedLengthStream(total)), headers: {} };   // eslint-disable-line no-undef
+  }
+  const { stream, total } = streamedBody(head, bytes, tail, { copy: false });
+  return { body: stream, duplex: 'half', headers: { 'Content-Length': String(total) } };
+}
+
 /** Upload bytes as a new object. Returns the object resource (generation, md5Hash, size). */
-export async function putObject(token, name, bytes, contentType) {
+export async function putObject(token, name, bytes, contentType, { within } = {}) {
   const boundary = `fto${crypto.randomUUID().replace(/-/g, '')}`;
   const meta = JSON.stringify({ name, contentType, cacheControl: 'private, no-store, max-age=0' });
   const te = new TextEncoder();
   const head = te.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`);
   const tail = te.encode(`\r\n--${boundary}--`);
-  const body = new Uint8Array(head.length + bytes.length + tail.length);
-  body.set(head, 0); body.set(bytes, head.length); body.set(tail, head.length + bytes.length);
+  const { headers, ...sending } = uploadBody(head, bytes, tail);
   const res = await fetch(`${GCS}/upload/storage/v1/b/${enc(ENTRIES_BUCKET)}/o?uploadType=multipart&ifGenerationMatch=0`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
-    body,
-    signal: AbortSignal.timeout(30_000),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}`, ...headers },
+    ...sending,
+    signal: timeout(30_000, within),
   });
   if (!res.ok) throw new Error(`upload_${res.status}`);
   return res.json();
 }
 
 /** Copy an object to a new name that must not exist yet. Returns the new object's resource. */
-export async function copyObject(token, from, to) {
+export async function copyObject(token, from, to, { within } = {}) {
   const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o/${enc(from)}/copyTo/b/${enc(ENTRIES_BUCKET)}/o/${enc(to)}?ifGenerationMatch=0`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
+    signal: timeout(30_000, within),
   });
   if (!res.ok) throw new Error(`copy_${res.status}`);
   return res.json();
 }
 
 /** Delete an object. A missing one is not an error. Never throws: returns true when it is gone. */
-export async function deleteObject(token, name) {
+export async function deleteObject(token, name, { within } = {}) {
   try {
     const res = await fetch(`${GCS}/storage/v1/b/${enc(ENTRIES_BUCKET)}/o/${enc(name)}`, {
-      method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000),
+      method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: timeout(10_000, within),
     });
     return res.ok || res.status === 404;
   } catch {
@@ -142,36 +178,36 @@ export async function deleteObject(token, name) {
 }
 
 /** PUT only if nothing is there yet (create-only). Returns false when something already is. */
-export async function putIfAbsent(env, token, path, value) {
-  return putIfUnchanged(env, token, path, value, 'null_etag');
+export async function putIfAbsent(env, token, path, value, opts = {}) {
+  return putIfUnchanged(env, token, path, value, 'null_etag', opts);
 }
 
 /** Delete a path outright. */
-export async function removePath(env, token, path) {
+export async function removePath(env, token, path, { within } = {}) {
   const res = await fetch(`${dbBase(env)}/${path}.json`, {
-    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+    method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal: timeout(FIREBASE_TIMEOUT_MS, within),
   });
   if (!res.ok) throw new Error(`remove_${res.status}`);
 }
 
 /** One atomic multi-path update at the root. */
-export async function patchRoot(env, token, updates) {
+export async function patchRoot(env, token, updates, { within } = {}) {
   const res = await fetch(`${dbBase(env)}/.json`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
-    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+    signal: timeout(FIREBASE_TIMEOUT_MS, within),
   });
   if (!res.ok) throw new Error(`patch_${res.status}`);
 }
 
 /** Add `by` to a number atomically (RTDB ServerValue.increment) and return its new value. */
-export async function incrementPath(env, token, path, by) {
+export async function incrementPath(env, token, path, by, { within } = {}) {
   const res = await fetch(`${dbBase(env)}/${path}.json`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ '.sv': { increment: by } }),
-    signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
+    signal: timeout(FIREBASE_TIMEOUT_MS, within),
   });
   if (!res.ok) throw new Error(`increment_${res.status}`);
   const v = await res.json();

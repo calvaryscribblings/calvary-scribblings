@@ -25,6 +25,7 @@ import { reasonFor, reasonText } from '../../app/lib/fiftyToOneIneligible.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, wipeObjects, sent, attempts, faults } from './harness.mjs';
 import { docx, DOCX, goodFields } from './fixtures.mjs';
+import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE_TEST_END = OPENS_MS - 86_400_000;
@@ -52,9 +53,7 @@ const eligibility = call(handleEligibility, 'eligibility');
 const list = call(handleList, 'list');
 const tick = async (now) => (await handleMailTick({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/mail-tick', { method: 'POST' }) }, { now, authorise: async () => ({ ok: true }) })).json();
 async function enter(w, fields = goodFields(), now = IN_WINDOW) {
-  const form = new FormData();
-  form.set('entry', JSON.stringify(fields));
-  form.set('manuscript', new File([docx()], 'novel.docx', { type: DOCX }));
+  const form = entryBlob(fields, docx(), 'novel.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now });
   const j = await res.json();
   assert.equal(res.status, 200, JSON.stringify(j));
