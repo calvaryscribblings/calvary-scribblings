@@ -11,7 +11,7 @@
 
 import { isId } from '../../../app/lib/ids.js';
 import { isFounder } from '../../../app/lib/founders.js';
-import { FTO_PATHS } from '../../../app/lib/fiftyToOneEntry.js';
+import { FTO_PATHS, FTO_ROOT } from '../../../app/lib/fiftyToOneEntry.js';
 import {
   HOUSE_PATHS, WINNER_ANNOUNCED_MS, TEST_MODE_ENDS_MS, PLAN_AT_MS, DELETE_AT_MS, BUCKET_PERMISSIONS,
   judgePermissions, planForPage, winnerChangeable, REFUSALS,
@@ -44,6 +44,7 @@ export async function clearTestEntries(env, token) {
     [`${HOUSE_PATHS.testRoot}/identities`]: null,
     [`${HOUSE_PATHS.testRoot}/claims`]: null,
     [FTO_PATHS.testMailRoot]: null,
+    [`${HOUSE_PATHS.testRoot}/ineligible_mail`]: null,   // FTO-2.7
   });
   return { entries, files: batch.length, more: false };
 }
@@ -133,6 +134,7 @@ export async function withdrawEntry(env, token, { no, test, now = Date.now(), lo
       [entryPath]: rec,
       [test ? FTO_PATHS.testIdentity(no) : FTO_PATHS.identity(no)]: null,
       [test ? `${FTO_PATHS.testMailRoot}/${no}` : FTO_PATHS.mail(no)]: null,
+      [`${FTO_ROOT}/${test ? 'test/' : ''}ineligible_mail/${no}`]: null,   // FTO-2.7
     });
     await patchRoot(env, token, updates);
     out.entries++;

@@ -39,17 +39,24 @@ test('status, with nothing set: the clock decides, nothing is full, and nothing 
   const { res, body } = await status();
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(body, { control: 'auto', full: false, rules: false, reopened: false });
+  assert.deepEqual(body, { control: 'auto', full: false, rules: true, reopened: false });
+});
+
+test('FTO-2.7: with RULES_VERSION set, the status says the rules are published, and entries read open in the window', async () => {
+  assert.equal((await status()).body.rules, true);
+  await put(FTO_PATHS.control, { mode: 'auto', latched: false, reopenedAt: IN_WINDOW });
+  assert.equal((await status({ now: IN_WINDOW })).body.reopened, true, 'open, by the shipped rules version alone');
+  assert.equal((await status({ now: OPENS_MS - 1 })).body.reopened, false);
 });
 
 test('status says full at 50 standing entries, or while the latch holds, and never gives the count (F9)', async () => {
   await put(FTO_PATHS.tally, { issued: 52, standing: 50 });
-  assert.deepEqual((await status()).body, { control: 'auto', full: true, rules: false, reopened: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: true, rules: true, reopened: false });
   await put(FTO_PATHS.tally, { issued: 52, standing: 49 });
-  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: false, reopened: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: true, reopened: false });
   await put(FTO_PATHS.control, { mode: 'auto', latched: true });
   const { body } = await status();
-  assert.deepEqual(body, { control: 'auto', full: true, rules: false, reopened: false });
+  assert.deepEqual(body, { control: 'auto', full: true, rules: true, reopened: false });
   assert.deepEqual(Object.keys(body).sort(), ['control', 'full', 'reopened', 'rules']);
 });
 
@@ -104,7 +111,7 @@ test('admin: a founder reads the count, and sets the switch', async () => {
   assert.equal(r.res.headers.get('cache-control'), 'no-store');
   const { house, ...rest } = r.body;   // FTO-2.5: `house` (the winner, the deletion, the bucket check): tests/fifty-to-one/house.emulator.test.mjs
   assert.ok(house && house.dates);
-  assert.deepEqual(rest, { state: 'closed', rulesPublished: false, testMode: false, inWindow: false, mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false, keeper: null });  // 1.8e12 ms is 2027-01-15: after the window
+  assert.deepEqual(rest, { state: 'closed', rulesPublished: true, testMode: false, inWindow: false, mode: 'auto', latched: false, standing: 6, issued: 7, cap: 50, full: false, keeper: null });  // 1.8e12 ms is 2027-01-15: after the window
   assert.equal((await admin({ action: 'set', mode: 'closed' })).res.status, 200);
   const stored = await get(FTO_PATHS.control);
   assert.equal(stored.mode, 'closed');
@@ -126,7 +133,7 @@ test('admin: setting the switch keeps the latch', async () => {
   assert.equal((await get(FTO_PATHS.control)).latched, true);
   await admin({ action: 'set', mode: 'auto' });
   assert.equal((await get(FTO_PATHS.control)).latched, true);
-  assert.deepEqual((await status()).body, { control: 'auto', full: true, rules: false, reopened: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: true, rules: true, reopened: false });
 });
 
 test('admin: reopen clears the latch only when a place is free, and FTO-2.6: only within the window', async () => {
@@ -149,7 +156,7 @@ test('admin: reopen clears the latch only when a place is free, and FTO-2.6: onl
   assert.equal(r.body.latched, false);
   assert.equal((await get(FTO_PATHS.control)).latched, false);
   assert.equal((await get(FTO_PATHS.control)).reopenedAt, CLOSES_MS - 1);
-  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: false, reopened: false });
+  assert.deepEqual((await status()).body, { control: 'auto', full: false, rules: true, reopened: false });
   assert.equal((await status({ now: CLOSES_MS - 1, rulesPublished: true })).body.reopened, true);
 });
 

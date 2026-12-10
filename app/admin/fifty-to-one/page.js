@@ -46,6 +46,7 @@ const MODE_WORDS = {
 
 const LOG_WORDS = {
   'withdraw:mismatch': 'tried to withdraw, but the address didn’t match',
+  ineligible_mail: 'emailed the writer the reason for ineligibility of',
   grant: 'gave names access to the account ending', remove: 'removed names access from the account ending',
   view_names: 'viewed the list with names', 'eligibility:eligible': 'marked eligible', 'eligibility:ineligible': 'marked ineligible',
   'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',

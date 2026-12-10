@@ -3,8 +3,9 @@
 // Built from the approved mock (Ikenna, 7 Dec 2026, type option B): same copy, colours, sizes,
 // spacing and responsive rules, one fluid layout that is also the phone view at 390 px. Sections in
 // order: hero, the prize, who can enter, the judges, how the judging works, key dates, enter, the
-// privacy note, questions. "Read the full rules" is left out until the rules page exists
-// (ruling 68).
+// privacy note, questions. FTO-2.7: the rules (/fifty-to-one/rules) and the privacy note
+// (/fifty-to-one/privacy) are live, so Questions ends with both links, and the privacy box takes the
+// revised text of the mock of 10 December 2026 (part 3) with its "Read the privacy note" link.
 //
 // A STATIC SERVER COMPONENT, modelled on app/links/page.js: its own metadata, its own scoped
 // <style>, plain anchors. The one client piece is the hero button (HeroButton.js), which follows
@@ -39,6 +40,7 @@ import HeroButton from './HeroButton';
 import EntrySection from './EntrySection';
 import { entryState } from '../lib/fiftyToOne.js';
 import { RULES_VERSION } from '../lib/fiftyToOneEntry.js';
+import { RULES_PATH, PRIVACY_PATH } from '../lib/fiftyToOneRules.js';
 import IMAGES from '../lib/fiftyToOneImages.json';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
@@ -338,6 +340,7 @@ const CSS = `
 .fto-privacy-card{max-width:760px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-start;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:20px;padding:clamp(20px,2.4vw,30px)}
 .fto-privacy-title{margin:0;font-family:'Cinzel',Georgia,serif;font-weight:700;font-size:18px;letter-spacing:2px;line-height:1.3;color:#2A0B4F}
 .fto-privacy .fto-body{margin-top:8px}
+.fto-privacy-link{margin:12px 0 0;font-size:clamp(18px,1.4vw,20px);font-weight:700;line-height:1.4}
 
 .fto-questions{padding:clamp(44px,7vw,88px) 24px clamp(44px,8vw,104px)}
 .fto-questions-inner{max-width:760px;margin:0 auto}
@@ -532,7 +535,8 @@ export default function FiftyToOnePage() {
             </svg>
             <div className="fto-grow">
               <h2 className="fto-privacy-title">YOUR NOVEL IS SAFE WITH US</h2>
-              <p className="fto-body">Your manuscript and synopsis are never made public. They’re stored where no reader can reach them, and only Calvary’s competition team can download them. Judges see only your entry number, title, synopsis and manuscript — never your name. We delete every manuscript 30 days after the winner is announced, except the winner’s.</p>
+              <p className="fto-body">Your manuscript and synopsis are never made public. They’re stored where no reader can reach them, and only the competition team and the judges can open them. Judges see only your entry number, title, synopsis and manuscript. They learn your name only if your novel is a finalist. We delete every manuscript 30 days after the winner is announced, except the winner’s.</p>
+              <p className="fto-privacy-link"><a href={PRIVACY_PATH}>Read the privacy note</a></p>
             </div>
           </div>
         </section>
@@ -548,7 +552,7 @@ export default function FiftyToOnePage() {
                 </div>
               ))}
             </div>
-            <p className="fto-more"><a href="#privacy">Privacy note</a></p>
+            <p className="fto-more"><a href={RULES_PATH}>Read the full rules</a><a href={PRIVACY_PATH}>Privacy note</a></p>
           </div>
         </section>
       </main>

@@ -48,7 +48,7 @@ export const ENTRY_COPY = Object.freeze({
     adultFictionEnglish: 'It’s adult fiction, written in English.',
     ownWork: 'It’s my own work.',
     nameKeptOut: 'My name isn’t in the manuscript or the synopsis.',
-    agreeRules: ['I agree to the ', 'rules', '.'],
+    agreeRules: ['I agree to ', 'the rules', '.'],   // FTO-2.7: 'the rules' is the link (to /fifty-to-one/rules, in a new tab)
   }),
   send: 'Send my entry',
   sendHint: 'You can enter only once, so check everything before you send.',

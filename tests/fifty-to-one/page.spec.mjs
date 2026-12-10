@@ -5,13 +5,18 @@
 // · every section renders, in the mock's order; no horizontal scroll;
 // · the five judges, in order, by name, with their portraits loaded;
 // · the hero button's wording by the clock (Playwright's fake clock, London instants);
-// · the copy rules the brief names, the share image in the metadata, no rules link (ruling 68).
+// · the copy rules the brief names, the share image in the metadata, the rules and privacy links (FTO-2.7);
+// · FTO-2.7: the rules page and the privacy note, held to the mock's text character for character.
 //
 // NO REQUEST TO PRODUCTION. Every request that is not to this harness or to Google Fonts is
 // aborted before it leaves the browser (the Navbar and the auth provider try Firebase signed out;
 // they get a refusal). Aborted requests are counted, never printed: hosts and paths only.
 
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { RULES_UPDATED, CLAUSES, clauseId, longDate } from '../../app/lib/fiftyToOneRules.js';
+import { PRIVACY_UPDATED } from '../../app/lib/fiftyToOnePrivacy.js';
+import { RULES_VERSION } from '../../app/lib/fiftyToOneEntry.js';
 
 const SECTIONS = ['hero', 'prize', 'who', 'judges', 'judging', 'dates', 'enter', 'privacy', 'questions'];
 const JUDGES = ['Ezioma Kalu', 'Ever Obi', 'Rosemary Okafor', 'Ikenna Okeh', 'Ikenna Okpara'];
@@ -115,7 +120,7 @@ async function withStatus(page, answer) {
 }
 const RULES_OUT = { control: 'auto', full: false, rules: true };
 
-test('the hero button follows the clock (as shipped: the rules unpublished, so never "open")', async ({ page }) => {
+test('the hero button follows the clock (FTO-2.7: the rules published, as shipped, so open from 00:00)', async ({ page }) => {
   const btn = page.locator('.fto-hero [data-state]');
 
   await open(page, ANNOUNCEMENT);
@@ -126,7 +131,7 @@ test('the hero button follows the clock (as shipped: the rules unpublished, so n
   await expect(btn).toHaveAttribute('data-state', 'soon');
 
   await open(page, OPEN_AT);
-  await expect(btn).toHaveText('Entries open Tuesday 5 January');
+  await expect(btn).toHaveText('Enter your novel');
 
   await open(page, CLOSED_AT);
   await expect(btn).toHaveText('Entries are closed');
@@ -219,10 +224,12 @@ test('FTO-2.6: the reopen line sits under the button, in the hero’s small text
   }
 });
 
-test('when the status cannot be read, the clock alone decides, and the rules count as unpublished', async ({ page }) => {
+test('when the status cannot be read, the clock alone decides, with the rules as the build has them (FTO-2.7: published)', async ({ page }) => {
   await withStatus(page, 503);
-  await open(page, OPEN_AT);
+  await open(page, BEFORE_OPEN);
   await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries open Tuesday 5 January');
+  await open(page, OPEN_AT);
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Enter your novel');
   await open(page, CLOSED_AT);
   await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries are closed');
 });
@@ -237,7 +244,7 @@ test('the button turns at midnight without a reload', async ({ page }) => {
   await expect(btn).toHaveAttribute('data-state', 'open');
 });
 
-test('the copy rules, the metadata, and no rules link', async ({ page }) => {
+test('the copy rules, the metadata, and (FTO-2.7) the links to the rules and the privacy note', async ({ page }) => {
   await open(page);
   const text = await page.locator('main').innerText();
   expect(text).toContain('The entry form opens here on Tuesday 5 January.');
@@ -245,8 +252,14 @@ test('the copy rules, the metadata, and no rules link', async ({ page }) => {
   expect(text).toContain('Your novel’s title and its word count');
   expect(text).not.toMatch(/'/);
   expect(text).not.toMatch(/ \+ /);
-  await expect(page.getByRole('link', { name: 'Read the full rules' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Privacy note' })).toHaveAttribute('href', '#privacy');
+  // Questions ends with both links (FTO-1 left the rules out until the page existed)
+  const more = page.locator('[data-section="questions"] .fto-more a');
+  await expect(more).toHaveText(['Read the full rules', 'Privacy note']);
+  expect(await more.evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(['/fifty-to-one/rules', '/fifty-to-one/privacy']);
+  // the privacy box: part 3's revised text and its link
+  const box = page.locator('[data-section="privacy"]');
+  await expect(box.locator('.fto-body')).toHaveText('Your manuscript and synopsis are never made public. They’re stored where no reader can reach them, and only the competition team and the judges can open them. Judges see only your entry number, title, synopsis and manuscript. They learn your name only if your novel is a finalist. We delete every manuscript 30 days after the winner is announced, except the winner’s.');
+  await expect(box.getByRole('link', { name: 'Read the privacy note' })).toHaveAttribute('href', '/fifty-to-one/privacy');
 
   const meta = (sel) => page.locator(sel).first().getAttribute('content');
   // ruling 71: the tab and the link card carry the same title
@@ -261,4 +274,134 @@ test('the copy rules, the metadata, and no rules link', async ({ page }) => {
   await expect(page.locator('link[href*="family=Archivo+Black"]')).toHaveCount(1);
   const share = await page.request.get('/fifty-to-one-share.png');
   expect(share.status()).toBe(200);
+});
+
+// ── FTO-2.7: the rules page and the privacy note ────────────────────────────────────────────
+// Held to part 6 and part 2 of the mock CHARACTER FOR CHARACTER, from the page itself: the text is
+// rebuilt from the DOM in the fixture's own layout and compared whole.
+const PART6 = readFileSync(new URL('./rules-part6.txt', import.meta.url), 'utf8');
+const PART2 = readFileSync(new URL('./privacy-part2.txt', import.meta.url), 'utf8');
+
+async function doc(page, path) {
+  await page.goto(path);
+  await page.waitForLoadState('domcontentloaded');
+}
+const noSidewaysScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test('the rules page is part 6, character for character, from the page itself', async ({ page }) => {
+  await doc(page, '/fifty-to-one/rules');
+  const rebuilt = await page.evaluate(() => {
+    const t = (el) => el.textContent;
+    const out = [t(document.querySelector('h1')), t(document.querySelector('.ftd-sub')), t(document.querySelector('[data-updated]'))];
+    for (const sec of document.querySelectorAll('[data-rules-section]')) {
+      out.push('', t(sec.querySelector('h2')));
+      for (const c of sec.querySelectorAll('[data-clause]')) {
+        out.push(`${t(c.querySelector('.ftr-n'))} ${t(c.querySelector('p'))}`);
+        for (const li of c.querySelectorAll('li')) out.push(`• ${t(li)}`);
+      }
+    }
+    return `${out.join('\n')}\n`;
+  });
+  const expected = PART6
+    .replace('Last updated: 9 December 2026', `Last updated: ${RULES_UPDATED}`)
+    .replace('[link to the privacy note]', 'calvaryscribblings.co.uk/fifty-to-one/privacy');
+  expect(rebuilt).toBe(expected);
+  await expect(page.locator('[data-updated]')).toHaveText(`Last updated: ${longDate(RULES_VERSION)}`);
+});
+
+test('every clause has its own anchor, unique on the page; the contents and the links go where they say', async ({ page }) => {
+  await doc(page, '/fifty-to-one/rules');
+  const ids = await page.locator('[id]').evaluateAll((els) => els.map((e) => e.id));
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const n of CLAUSES) await expect(page.locator(`#${clauseId(n)}`)).toHaveCount(1);
+  expect(await page.locator('[data-clause]').count()).toBe(54);
+  const toc = await page.locator('nav[aria-label="Contents"] a').evaluateAll((as) => as.map((a) => [a.getAttribute('href'), a.textContent]));
+  expect(toc.length).toBe(12);
+  for (const [href] of toc) await expect(page.locator(href)).toHaveCount(1);
+  expect(toc[7]).toEqual(['#s-8', '8How the judging works']);
+  await expect(page.locator('#c-11-5 a')).toHaveAttribute('href', '/fifty-to-one/privacy');
+  await expect(page.locator('#c-6-5 a')).toHaveAttribute('href', '#c-8-2');
+  await expect(page.locator('#c-11-3 a')).toHaveAttribute('href', 'mailto:contact@calvaryscribblings.co.uk');
+  await expect(page.locator('#c-8-3 strong')).toHaveText('Round one · 50 to 25.');
+  await expect(page.locator('#c-9-1 li strong').first()).toHaveText('Tuesday 5 January 2027, 00:00');
+  await expect(page.locator('.ftd-end a')).toHaveText(['Back to Fifty to One', 'Privacy note']);
+  // a deep link lands on its clause
+  await page.goto('/fifty-to-one/rules#c-4-1');
+  await expect(page.locator('#c-4-1')).toBeInViewport();
+});
+
+test('the rules page’s layout: contents beside the text on a computer, above it on a phone; no sideways scroll; each number on its text’s first baseline', async ({ page }) => {
+  await doc(page, '/fifty-to-one/rules');
+  expect(await noSidewaysScroll(page)).toBe(true);
+  const nav = await page.locator('nav[aria-label="Contents"]').boundingBox();
+  const text = await page.locator('.ftr-text').boundingBox();
+  if (page.viewportSize().width >= 1000) {
+    expect(nav.x + nav.width).toBeLessThanOrEqual(text.x);
+    expect(Math.abs(nav.y - text.y)).toBeLessThanOrEqual(1);
+  } else {
+    expect(nav.y + nav.height).toBeLessThanOrEqual(text.y);
+  }
+  // the baseline of the number and of the first line of its text, measured with a zero-height
+  // inline-block set at the start of each (its bottom edge sits on the line's baseline)
+  const offsets = await page.evaluate(() => {
+    const base = (el) => {
+      const m = document.createElement('span');
+      m.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      el.insertBefore(m, el.firstChild);
+      const y = m.getBoundingClientRect().bottom;
+      m.remove();
+      return y;
+    };
+    return [...document.querySelectorAll('[data-clause]')].map((c) => [c.dataset.clause, Math.abs(base(c.querySelector('.ftr-n')) - base(c.querySelector('p')))]);
+  });
+  expect(offsets.length).toBe(54);
+  expect(offsets.filter(([, d]) => d > 0.5)).toEqual([]);
+  // the mock's sizes and colours
+  const st = (sel, props) => page.locator(sel).first().evaluate((el, ps) => ps.map((p) => getComputedStyle(el)[p]), props);
+  expect(await st('.ftd-head', ['backgroundColor'])).toEqual(['rgb(233, 224, 242)']);
+  expect(await st('.ftr-n', ['color', 'fontWeight'])).toEqual(['rgb(91, 35, 160)', '700']);
+  const [color, weight, lh, fs] = await st('.ftr-clause p', ['color', 'fontWeight', 'lineHeight', 'fontSize']);
+  expect([color, weight]).toEqual(['rgb(45, 33, 64)', '500']);
+  expect(Math.abs(parseFloat(lh) - parseFloat(fs) * 1.55)).toBeLessThan(0.01);   // line-height 1.55
+  expect(parseFloat(fs)).toBeGreaterThanOrEqual(18);                               // clamp(18px, 1.32vw, 19px)
+  expect(parseFloat(fs)).toBeLessThanOrEqual(19);
+  expect(await st('.ftd-h1', ['color', 'fontWeight'])).toEqual(['rgb(42, 11, 79)', '700']);
+});
+
+test('the privacy note is part 2, word for word, from the page itself; its links; no sideways scroll', async ({ page }) => {
+  await doc(page, '/fifty-to-one/privacy');
+  expect(await noSidewaysScroll(page)).toBe(true);
+  const rebuilt = await page.evaluate(() => {
+    const t = (el) => el.textContent;
+    const out = [t(document.querySelector('h1')), t(document.querySelector('.ftd-sub')), t(document.querySelector('[data-updated]')), '', t(document.querySelector('.ftp-intro p'))];
+    for (const sec of document.querySelectorAll('[data-privacy-section]')) {
+      out.push('', t(sec.querySelector('h2')));
+      const p = sec.querySelector('p');
+      if (p) out.push(t(p));
+      for (const li of sec.querySelectorAll('li')) out.push(`• ${t(li)}`);
+    }
+    return `${out.join('\n')}\n`;
+  });
+  expect(rebuilt).toBe(PART2.replace('Last updated: [the day it goes live]', `Last updated: ${PRIVACY_UPDATED}`));
+  await expect(page.locator('main').getByRole('link', { name: 'privacy policy', exact: true })).toHaveAttribute('href', '/privacy');
+  await expect(page.locator('main').getByRole('link', { name: '11.3', exact: true })).toHaveAttribute('href', '/fifty-to-one/rules#c-11-3');
+  await expect(page.locator('main').getByRole('link', { name: 'ico.org.uk', exact: true })).toHaveAttribute('href', 'https://ico.org.uk');
+  await expect(page.locator('.ftd-end a')).toHaveText(['Back to Fifty to One', 'Read the full rules']);
+  await expect(page.locator('.ftd-back a')).toHaveAttribute('href', '/fifty-to-one');
+});
+
+test('both pages: the same link card as /fifty-to-one, their own titles, and the sitemap lists them', async ({ page }) => {
+  for (const [path, title] of [['/fifty-to-one/rules', 'Fifty to One — Rules'], ['/fifty-to-one/privacy', 'Fifty to One — Privacy note']]) {
+    await doc(page, path);
+    await expect(page).toHaveTitle(title);
+    const meta = (sel) => page.locator(sel).first().getAttribute('content');
+    expect(await meta('meta[property="og:image"]')).toBe('https://calvaryscribblings.co.uk/fifty-to-one-share.png');
+    expect(await meta('meta[name="twitter:card"]')).toBe('summary_large_image');
+    expect(await page.locator('link[rel="canonical"]').getAttribute('href')).toBe(`https://calvaryscribblings.co.uk${path}`);
+    await expect(page.locator('nav').first()).toBeVisible();   // the site's own header
+    await expect(page.locator('footer')).toHaveCount(1);       // and footer
+  }
+  const sitemap = await (await page.request.get('/sitemap.xml')).text();
+  expect(sitemap).toContain('<loc>https://calvaryscribblings.co.uk/fifty-to-one/rules</loc>');
+  expect(sitemap).toContain('<loc>https://calvaryscribblings.co.uk/fifty-to-one/privacy</loc>');
 });

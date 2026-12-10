@@ -47,10 +47,12 @@ export const OBJECTS = Object.freeze({
 });
 
 // ── THE RULES VERSION ─────────────────────────────────────────────────────────────────────────
-// The full rules are being drafted. When they are published at /fifty-to-one/rules, this becomes
-// their date (e.g. '2026-12-20') and every entry stores it with its ticks. While it is null the
-// entry Function refuses every entry: nobody can agree to rules that do not exist yet.
-export const RULES_VERSION = null;
+// FTO-2.7: the full rules are published at /fifty-to-one/rules (app/lib/fiftyToOneRules.js). This is
+// the London date the text went live (YYYY-MM-DD), every entry stores it with its ticks, and the
+// rules page's "Last updated" is drawn from it, so the two always move together: change the text,
+// change this to the day the change goes live. Were it ever null again, the entry Function would
+// refuse every real entry: nobody can agree to rules that do not exist.
+export const RULES_VERSION = '2026-12-10';
 
 // ── LIMITS ────────────────────────────────────────────────────────────────────────────────────
 export const LIMITS = Object.freeze({

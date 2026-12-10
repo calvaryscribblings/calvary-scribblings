@@ -8,13 +8,14 @@
 //   · THE STATUS (/api/fifty-to-one/status) adds what the clock can't know: the admin switch,
 //     whether entries are full (never a count, F9), and whether the full rules are published.
 //     Asked on load, every five minutes and when the tab returns. If it can't be read, the clock
-//     alone decides, and the rules count as unpublished.
+//     alone decides, with the rules published as the build's RULES_VERSION says (FTO-2.7).
 //   · entryState never answers "open" while the rules are unpublished (Ikenna, FTO-2.3).
 //
 // The server snapshot is the state at build time, so hydration matches the prerendered HTML.
 
 import { useSyncExternalStore } from 'react';
 import { entryState } from '../lib/fiftyToOne.js';
+import { RULES_VERSION } from '../lib/fiftyToOneEntry.js';
 
 const STATUS_URL = '/api/fifty-to-one/status';
 const STATUS_EVERY_MS = 5 * 60_000;
@@ -73,7 +74,8 @@ export function usePublicState(initial) {
   const s = useSyncExternalStore(subscribeStatus, statusSnapshot, noStatus);
   return useSyncExternalStore(
     subscribeClock,
-    () => entryState({ now: Date.now(), control: s?.control ?? null, latched: s?.full === true, rulesPublished: s?.rules === true }),
+    // FTO-2.7: without a status, the build's own RULES_VERSION says whether the rules are published
+    () => entryState({ now: Date.now(), control: s?.control ?? null, latched: s?.full === true, rulesPublished: s ? s.rules === true : RULES_VERSION !== null }),
     () => initial,
   );
 }

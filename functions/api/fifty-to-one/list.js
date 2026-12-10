@@ -17,8 +17,9 @@ import { CAP } from '../../../app/lib/fiftyToOne.js';
 import { json, readPath, serviceToken, tallyOf, controlOf } from './_fto.js';
 import { whoIsAsking, logAccess } from './_team.js';
 import { WINNER_ANNOUNCED_MS } from '../../../app/lib/fiftyToOneHousekeeping.js';
+import { INELIGIBLE_MAIL_ROOT, TEST_INELIGIBLE_MAIL_ROOT, mailForRow } from './_ineligibleMail.js';
 
-const rowsOf = (entries, mail, identities, test) => Object.entries(entries || {})
+const rowsOf = (entries, mail, identities, test, ineligibleMail = {}) => Object.entries(entries || {})
   .filter(([no]) => (test ? isId('testEntryNo', no) : isId('entryNo', no)))
   .map(([no, e]) => {
     const rec = e && typeof e === 'object' ? e : {};
@@ -34,6 +35,7 @@ const rowsOf = (entries, mail, identities, test) => Object.entries(entries || {}
         : { status: 'pending', reason: null, note: null, at: null },
       state: rec.state === 'void' ? 'void' : rec.eligibility?.status === 'ineligible' ? 'ineligible' : 'standing',
       withdrawn: rec.state === 'void' && rec.why === 'withdrawn',   // FTO-2.6
+      ineligibleMail: mailForRow(rec, ineligibleMail?.[no]),        // FTO-2.7: for the current decision only
       test,
     };
     if (identities && rec.state !== 'void') {
@@ -60,9 +62,10 @@ export async function handleList({ request, env }, { now = Date.now() } = {}) {
       readPath(env, token, 'fifty_to_one/entries'), readPath(env, token, FTO_PATHS.mailRoot),
       readPath(env, token, 'fifty_to_one/test/entries'), readPath(env, token, FTO_PATHS.testMailRoot),
       readPath(env, token, FTO_PATHS.tally), readPath(env, token, FTO_PATHS.control),
+      readPath(env, token, INELIGIBLE_MAIL_ROOT), readPath(env, token, TEST_INELIGIBLE_MAIL_ROOT),
     ];
     if (keeper) reads.push(readPath(env, token, 'fifty_to_one_identities'), readPath(env, token, 'fifty_to_one/test/identities'));
-    const [entries, mail, testEntries, testMail, tally, control, ids, testIds] = await Promise.all(reads);
+    const [entries, mail, testEntries, testMail, tally, control, inMail, testInMail, ids, testIds] = await Promise.all(reads);
     if (keeper) await logAccess(env, token, { by: who.uid, action: 'view_names', at: now });
     return json({
       role: who.role,
@@ -70,8 +73,8 @@ export async function handleList({ request, env }, { now = Date.now() } = {}) {
       standing: tallyOf(tally.value).standing,
       latched: controlOf(control.value).latched,
       withdrawOpen: now < WINNER_ANNOUNCED_MS,
-      entries: rowsOf(entries.value, mail.value, keeper ? ids.value || {} : null, false),
-      tests: rowsOf(testEntries.value, testMail.value, keeper ? testIds.value || {} : null, true),
+      entries: rowsOf(entries.value, mail.value, keeper ? ids.value || {} : null, false, inMail.value || {}),
+      tests: rowsOf(testEntries.value, testMail.value, keeper ? testIds.value || {} : null, true, testInMail.value || {}),
     });
   } catch (e) {
     console.error('[fifty-to-one/list] read failed:', String(e?.message || e).slice(0, 40));

@@ -270,9 +270,11 @@ test('every tick box must be ticked, and no entry is possible before the rules a
   const ticks = { ...ALL_TICKS, nameKeptOut: false };
   assert.deepEqual(validateEntryFields(good({ consents: ticks }), { rulesVersion: 'v' }).errors.consents, ['nameKeptOut']);
   assert.equal(validateEntryFields(good({ consents: { ...ALL_TICKS, adult: 'yes' } }), { rulesVersion: 'v' }).ok, false);
-  // RULES_VERSION is null until the full rules are published: nothing can be entered yet
-  assert.equal(RULES_VERSION, null);
-  assert.equal(validateEntryFields(good()).errors.rules, 'not_published');
+  // FTO-2.7: the rules are published, so RULES_VERSION is their London date and the entry stores it;
+  // with no version (as before 10 Dec 2026) nothing can be entered
+  assert.match(RULES_VERSION, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(validateEntryFields(good()).value.rulesVersion, RULES_VERSION);
+  assert.equal(validateEntryFields(good(), { rulesVersion: null }).errors.rules, 'not_published');
 });
 
 // ── names, ids and places ──────────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ import { handleEligibility } from '../../functions/api/fifty-to-one/eligibility.
 import { handleDownload } from '../../functions/api/fifty-to-one/download.js';
 import { handleTick } from '../../functions/api/fifty-to-one/tick.js';
 import { handleWithdraw } from '../../functions/api/fifty-to-one/withdraw.js';
+import { handleIneligibleMail } from '../../functions/api/fifty-to-one/ineligible-mail.js';
 import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -69,6 +70,7 @@ async function wire(page, { now, rulesVersion = null, statusOverride = null } = 
   await page.route('**/api/fifty-to-one/eligibility', hand(handleEligibility, { now }));
   await page.route('**/api/fifty-to-one/download', hand(handleDownload, { now }));
   await page.route('**/api/fifty-to-one/withdraw', hand(handleWithdraw, { now }));
+  await page.route('**/api/fifty-to-one/ineligible-mail', hand(handleIneligibleMail, { now }));
   const mail = [];
   await page.route('**/api/auth/send-verification', (route) => { mail.push(1); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
   await page.clock.setFixedTime(new Date(now));
@@ -111,14 +113,39 @@ async function fill(page, { file = docx(), name = 'the-long-road.docx', type = D
   for (const box of await page.locator('.fto-tick input').all()) await box.check();
 }
 
-// ── while the rules are unpublished ──────────────────────────────────────────────────────────
-test('while RULES_VERSION is null the public page never offers the form, even with the switch open', async ({ page }) => {
+// ── FTO-2.7: the rules published (RULES_VERSION set), through the real status endpoint ───────
+test('with the rules published, no form before 5 January (a stored "open" changes nothing)', async ({ page }) => {
   await put(FTO_PATHS.control, { mode: 'open' });
-  const w = await open(page, await wire(page, { now: IN_WINDOW }));
+  const w = await open(page, await wire(page, { now: BEFORE }));
   await expect(enter(page)).toContainText('The entry form opens here on Tuesday 5 January.');
   await expect(page.locator('.fto-hero [data-state]')).toHaveText('Entries open Tuesday 5 January');
   await expect(page.locator('.fto-form')).toHaveCount(0);
   expectLocalOnly(w.finished);
+});
+
+test('with the rules published, the form opens by the clock at 00:00 on 5 January, through the real status', async ({ page }) => {
+  const u = await tokenFor();
+  const w = await open(page, await wire(page, { now: OPENS_MS + 1000 }), u.uid);
+  await expect(page.locator('.fto-hero [data-state]')).toHaveText('Enter your novel');
+  await expect(page.locator('.fto-form')).toBeVisible();
+  expectLocalOnly(w.finished);
+});
+
+test('FTO-2.7: “the rules” in “I agree to the rules” opens the rules page in a new tab, so the form isn’t lost', async ({ page, context }) => {
+  const u = await tokenFor();
+  await open(page, await wire(page, { now: OPENS_MS + 1000 }), u.uid);
+  await page.fill('#f-title', 'Half-filled');
+  const link = page.locator('[data-rules-link]');
+  await expect(link).toHaveText('the rules');
+  await expect(link).toHaveAttribute('href', '/fifty-to-one/rules');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', /noopener/);
+  const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+  await tab.waitForLoadState();
+  expect(new URL(tab.url()).pathname).toBe('/fifty-to-one/rules');
+  await expect(tab.locator('h1')).toHaveText('Fifty to One — Rules');
+  await expect(page.locator('#f-title')).toHaveValue('Half-filled');
+  await tab.close();
 });
 
 // ── a founder's test mode ────────────────────────────────────────────────────────────────────
@@ -497,6 +524,53 @@ test('FTO-2.6: from 8 April there is no Withdraw', async ({ page }) => {
   await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
   await expect(page.locator('[data-entry-row="F2O-001"]')).toContainText('The Long Road');
   await expect(page.getByRole('button', { name: 'Withdraw' })).toHaveCount(0);
+});
+
+// ── FTO-2.7: the ineligibility email, from the admin list ───────────────────────────────────
+test('FTO-2.7: “Email the writer” shows the reason as the writer will read it, asks Other for its rule, and sends once', async ({ page }) => {
+  sent.length = 0;
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  const writer = await tokenFor();
+  expect(await enterDirect(writer, IN_WINDOW)).toBe('F2O-001');
+  const k = await keeperFor(f);
+  const mark = (body) => handleEligibility({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/eligibility', { method: 'POST', headers: { authorization: `Bearer ${k.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ entryNo: 'F2O-001', ...body }) }) }, { now: IN_WINDOW + 1000 });
+  expect((await mark({ status: 'ineligible', reason: 'other', note: 'Your synopsis runs to 900 words' })).status).toBe(200);
+
+  await wire(page, { now: IN_WINDOW + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, k.uid);
+  const row = page.locator('[data-entry-row="F2O-001"]');
+  await row.getByRole('button', { name: 'Email the writer' }).click();
+  const dialog = page.locator('[data-ineligible-dialog="F2O-001"]');
+  await expect(dialog).toContainText('Your note goes to the writer word for word, then the rule it breaks.');
+  await expect(dialog.getByRole('button', { name: 'Send the email' })).toBeDisabled();
+  await dialog.getByLabel('The rule F2O-001 breaks').fill('6.3');
+  await expect(dialog.locator('[data-reason-preview]')).toHaveText('Your synopsis runs to 900 words (rule 6.3).');
+  await dialog.getByRole('button', { name: 'Send the email' }).click();
+  await expect(row.locator('[data-ineligible-mail="sent"]')).toContainText('Ineligibility email sent');
+  const m = sent.filter((x) => x.subject === 'About your Fifty to One entry: F2O-001');
+  expect(m.length).toBe(1);
+  expect(m[0].text).toContain('THE REASON: Your synopsis runs to 900 words (rule 6.3).');
+  await expect(row.getByRole('button', { name: 'Email the writer' })).toHaveCount(0);
+  const log = JSON.stringify(await get('fifty_to_one/access_log'));
+  expect(log).toContain('ineligible_mail');
+  expect(log.includes('@')).toBe(false);
+});
+
+test('FTO-2.7: a standard reason, previewed in the writer’s words, for a founder too', async ({ page }) => {
+  sent.length = 0;
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  expect(await enterDirect(await tokenFor(), IN_WINDOW)).toBe('F2O-001');
+  const k = await keeperFor(f);
+  await handleEligibility({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/eligibility', { method: 'POST', headers: { authorization: `Bearer ${k.idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ entryNo: 'F2O-001', status: 'ineligible', reason: 'not_complete' }) }) }, { now: IN_WINDOW + 1000 });
+  await wire(page, { now: IN_WINDOW + 60_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  const row = page.locator('[data-entry-row="F2O-001"]');
+  await row.getByRole('button', { name: 'Email the writer' }).click();
+  await expect(page.locator('[data-ineligible-dialog="F2O-001"] [data-reason-preview]')).toHaveText('Your manuscript isn’t the complete novel (rules 4.1 and 6.4).');
+  await expect(page.getByLabel('The rule F2O-001 breaks')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row.getByRole('button', { name: 'Email the writer' })).toBeVisible();
+  expect(sent.filter((x) => x.subject.startsWith('About your')).length).toBe(0);
 });
 
 test('screenshots for the eye (FTO_SHOTS only)', async ({ page }) => {

@@ -315,7 +315,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
               <label key={k} className="fto-tick">
                 <input type="checkbox" checked={ticks[k] === true} onChange={(e) => { setTicks((t) => ({ ...t, [k]: e.target.checked })); setErrors((x) => ({ ...x, consents: undefined })); }} />
                 {k === 'agreeRules'
-                  ? <span>{C.consents.agreeRules[0]}{RULES_VERSION ? <a href="/fifty-to-one/rules">{C.consents.agreeRules[1]}</a> : C.consents.agreeRules[1]}{C.consents.agreeRules[2]}</span>
+                  ? <span>{C.consents.agreeRules[0]}{RULES_VERSION ? <a href="/fifty-to-one/rules" target="_blank" rel="noopener" data-rules-link>{C.consents.agreeRules[1]}</a> : C.consents.agreeRules[1]}{C.consents.agreeRules[2]}</span>
                   : <span>{C.consents[k]}</span>}
               </label>
             ))}

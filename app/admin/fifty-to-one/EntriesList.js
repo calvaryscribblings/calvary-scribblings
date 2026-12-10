@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { INELIGIBLE_REASONS, NOTE_MAX } from '../../lib/fiftyToOneEntry';
 import { countryName } from '../../lib/bookstore/countries';
 import { londonReceived } from '../../lib/fiftyToOneCopy';
+import { reasonFor, reasonText } from '../../lib/fiftyToOneIneligible';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -75,6 +76,51 @@ function Eligibility({ user, row, onSaved }) {
           <input aria-label={`Note for ${row.entryNo}`} type="text" maxLength={NOTE_MAX} placeholder={reason === 'other' ? 'A note (needed for “Other”)' : 'A note (optional)'} value={note} onChange={(x) => setNote(x.target.value)} style={S.input} data-field-large />
         )}
         <button type="button" disabled={!changed || busy} style={S.ghost} onClick={save}>Save</button>
+      </div>
+      {err && <p role="alert" style={S.err}>{err}</p>}
+    </div>
+  );
+}
+
+// FTO-2.7 — "Email the writer", on an entry ruled ineligible (rule 7.1; parts 4 and 5 of the mock of
+// 10 December 2026). The confirm step shows the reason exactly as the writer will read it. For
+// "Other" it asks which rule the entry breaks, and says the note goes to the writer word for word.
+// The server sends once per decision and never shows the address.
+const MAIL_STATE = { sent: 'sent', sending: 'on its way', failed: 'not sent yet: it is tried again every 15 minutes', gave_up: 'not delivered', superseded: '' };
+function IneligibleMail({ user, row, onDone }) {
+  const e = row.eligibility;
+  const m = row.ineligibleMail;
+  const [open, setOpen] = useState(false);
+  const [rule, setRule] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (m && m.state !== 'superseded') {
+    return <p style={S.facts} data-ineligible-mail={m.state}>Ineligibility email {MAIL_STATE[m.state] || m.state}{m.sentAt ? `, ${londonReceived(m.sentAt, { year: true })}` : ''}.</p>;
+  }
+  const r = reasonFor({ reason: e.reason, note: e.note, rule: rule.trim() });
+  const send = async () => {
+    setBusy(true); setErr('');
+    try { await post(user, 'ineligible-mail', { entryNo: row.entryNo, ...(e.reason === 'other' ? { rule: rule.trim() } : {}) }); setOpen(false); onDone(); }
+    catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  if (!open) return <button type="button" style={S.ghost} data-ineligible-mail-open={row.entryNo} onClick={() => setOpen(true)}>Email the writer</button>;
+  return (
+    <div style={S.dialog} role="group" aria-label={`Email the writer of ${row.entryNo}`} data-ineligible-dialog={row.entryNo}>
+      {e.reason === 'other' && (
+        <>
+          <p style={{ ...S.facts, margin: 0 }}>Your note goes to the writer word for word, then the rule it breaks.</p>
+          <div style={S.row}>
+            <input aria-label={`The rule ${row.entryNo} breaks`} placeholder="4.1" value={rule} onChange={(x) => setRule(x.target.value)} style={{ ...S.input, flex: '0 1 120px' }} data-field-large autoComplete="off" />
+            <span style={S.facts}>the clause number on the rules page</span>
+          </div>
+        </>
+      )}
+      <p style={{ ...S.facts, color: '#f0ece4' }}>The writer of {row.entryNo} will read, under ‘The reason’:</p>
+      <p style={{ ...S.names, fontStyle: 'normal' }} data-reason-preview>{r.ok ? reasonText(r) : (r.error === 'rule' ? 'Choose the rule it breaks.' : 'This reason can’t be sent.')}</p>
+      <div style={S.row}>
+        <button type="button" disabled={!r.ok || busy} style={S.ghost} onClick={send}>Send the email</button>
+        <button type="button" disabled={busy} style={S.ghost} onClick={() => { setOpen(false); setErr(''); }}>Cancel</button>
       </div>
       {err && <p role="alert" style={S.err}>{err}</p>}
     </div>
@@ -162,6 +208,7 @@ export default function EntriesList({ user, role, rows, onChanged, emptyLine, wi
                   <button type="button" style={S.ghost} onClick={() => download(r.entryNo, 'synopsis')}>Download synopsis</button>
                 </div>
               )}
+              {r.eligibility.status === 'ineligible' && <div style={S.row}><IneligibleMail key={`${r.eligibility.at}`} user={user} row={r} onDone={onChanged} /></div>}
               {withdrawOpen && <div style={S.row}><Withdraw user={user} row={r} onDone={onChanged} /></div>}
             </>
           )}

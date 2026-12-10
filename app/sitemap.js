@@ -25,7 +25,7 @@ export default async function sitemap() {
     // entry becomes a soft-404 — which is exactly the drift the /series note guards against.
     '/app',
     // FTO-1 — the Fifty to One competition page, public in every state of its clock.
-    '/fifty-to-one',
+    '/fifty-to-one', '/fifty-to-one/rules', '/fifty-to-one/privacy',
   ].map(route => ({
     url: `${BASE_URL}${route}`,
     lastModified: new Date(),

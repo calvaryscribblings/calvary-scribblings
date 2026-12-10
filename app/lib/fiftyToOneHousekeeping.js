@@ -149,8 +149,9 @@ export function strippedRecord(rec) {
  *   identities  fifty_to_one_identities       every one but the winner's goes
  *   claims      fifty_to_one/claims           every one but the winner's claim goes
  *   mail        fifty_to_one/mail             every ledger but the winner's goes
+ *               fifty_to_one/ineligible_mail  (FTO-2.7) likewise, counted under `mail`
  */
-export function planDatabase({ entries, identities, claims, mail, winnerNo }) {
+export function planDatabase({ entries, identities, claims, mail, ineligibleMail = {}, winnerNo }) {
   const updates = {};
   const counts = { entries: 0, identities: 0, claims: 0, mail: 0 };
   const isNo = (k) => /^F2O-\d{3}$/.test(k);
@@ -171,6 +172,11 @@ export function planDatabase({ entries, identities, claims, mail, winnerNo }) {
   for (const no of Object.keys(mail || {})) {
     if (!isNo(no) || no === winnerNo) continue;
     updates[`${FTO_ROOT}/mail/${no}`] = null; counts.mail++;
+  }
+  // FTO-2.7: the ineligibility emails' ledger is a mail ledger too, counted with the confirmations'
+  for (const no of Object.keys(ineligibleMail || {})) {
+    if (!isNo(no) || no === winnerNo) continue;
+    updates[`${FTO_ROOT}/ineligible_mail/${no}`] = null; counts.mail++;
   }
   return { updates, counts };
 }

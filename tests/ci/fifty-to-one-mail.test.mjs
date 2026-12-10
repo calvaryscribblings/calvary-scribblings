@@ -36,10 +36,17 @@ test('none of the mock’s samples', () => {
 });
 
 test('the mock’s words, word for word', () => {
-  for (const line of [MAIL_LINES.title, MAIL_LINES.thanks, MAIL_LINES.keep, MAIL_LINES.next, MAIL_LINES.blind, MAIL_LINES.stored, MAIL_LINES.wishes, MAIL_LINES.team, MAIL_LINES.partners]) {
+  for (const line of [MAIL_LINES.title, MAIL_LINES.thanks, MAIL_LINES.keep, MAIL_LINES.blind, MAIL_LINES.stored, MAIL_LINES.wishes, MAIL_LINES.team, MAIL_LINES.partners]) {
     assert.ok(m.html.includes(line), line);
     assert.ok(m.text.includes(line), line);
   }
+  // FTO-2.7: "the rules" is a link to the rules page in the HTML; the words are unchanged
+  assert.ok(m.text.includes(MAIL_LINES.next), 'the next line, in the text part');
+  assert.ok(m.html.includes('check every entry against <a href="https://calvaryscribblings.co.uk/fifty-to-one/rules" style="color:#4A1A85">the rules</a>. If anything about yours needs attention'), 'the rules, linked');
+  assert.equal(MAIL_LINES.next, 'Over the next few days we’ll check every entry against the rules. If anything about yours needs attention, we’ll write to you at this address.');
+  // FTO-2.7 (Ikenna, 10 Dec 2026): the judges learn a finalist's name
+  assert.equal(MAIL_LINES.blind, 'Entries are judged blind, so the judges don’t see your name unless your novel is a finalist. The longlist and shortlist are announced by title only, and writers are named with the five finalists.');
+  assert.ok(!m.html.includes('never see your name') && !m.text.includes('never see your name'));
   assert.equal(MAIL_LINES.thanks, 'Thank you for entering Fifty to One. Your novel has arrived safely, and these are its details.');
   assert.equal(MAIL_LINES.stored, 'Your manuscript is stored privately. We delete every manuscript 30 days after the winner is announced, except the winner’s.');
   for (const d of ['Thursday 28 January', 'The longlist of 25', 'Thursday 25 February', 'The shortlist of ten', 'Thursday 25 March', 'Five finalists', 'Thursday 8 April', 'The winner']) assert.ok(m.html.includes(d) && m.text.includes(d), d);

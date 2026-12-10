@@ -45,6 +45,44 @@ together in FTO-2.7, once their copy is approved.
 | — | **After the run** the bucket is listed again, and the admin page shows what's left: the winner's two files, and anything else left behind, by count and entry number, never an account id. |
 | — | **As built, both confirmed:** founders keep the eligibility controls alongside the names keeper; the 8 May run counts an already-gone file as deleted (it doesn't refuse). |
 
+## Rulings (Ikenna, 10 Dec 2026): the rules go live (FTO-2.7)
+
+All yes. The mock of 10 Dec (the rules page, the privacy note, the revised privacy box, the
+ineligibility email and its twelve reasons) is the source of truth, wording and all; it is never
+committed, and its samples never ship.
+
+| | ruling |
+|---|---|
+| — | **The confirmation email's line changes**: "Entries are judged blind, so the judges don’t see your name unless your novel is a finalist." (was "…never see your name."), and "the rules" in "check every entry against the rules" links to the rules page. |
+| — | **The 8 May run keeps its 30-day backup of the writers' details, as built** (FTO-2.6): the guard backs the records up before deleting them. The privacy note says "up to 60 days": the daily database backups' 30, and then the guard's own 30 after 8 May. |
+| — | **No outside tool ever sees an entry.** The privacy note promises it ("They handle your information only on our instructions"): Google stores, Resend sends, Cloudflare serves, and nothing else is given an entry. |
+| — | **The names keeper handles the Fifty to One emails that reach contact@**, and **a judge who learns a writer's name steps aside on that entry** (rule 8.7). |
+| — | **The judging-room mock is approved**, for the judging build after this round. |
+
+## The rules and the privacy note (FTO-2.7)
+
+- **`/fifty-to-one/rules`**: the text of the mock's part 6, **character for character**, in one data
+  module, `app/lib/fiftyToOneRules.js`, held to the fixture `tests/fifty-to-one/rules-part6.txt` by
+  `tests/ci/fifty-to-one-rules.test.mjs` and, from the built page itself, by
+  `tests/fifty-to-one/page.spec.mjs`. The one change from part 6: 11.5's "[link to the privacy note]" is
+  the link (calvaryscribblings.co.uk/fifty-to-one/privacy). Links and bold leads only wrap words already
+  in a clause (`MARKS`), so the text never changes by a character.
+- **Every clause has its own anchor**, `#c-4-1` (`clauseId`), so emails link straight to it
+  (`clauseUrl`). Sections are `#s-1` … `#s-12` (the contents).
+- **"Last updated" is `RULES_VERSION`'s date** (`app/lib/fiftyToOneEntry.js`, YYYY-MM-DD, the London
+  date of the push). Every entry stores it. **To change the text:** change the module and the fixture,
+  and move `RULES_VERSION` to the day the change goes live (rule 12.2: "Any change is posted here with
+  the date it was made").
+- **`/fifty-to-one/privacy`**: part 2, word for word, in `app/lib/fiftyToOnePrivacy.js`, held to
+  `tests/fifty-to-one/privacy-part2.txt`. Its own `PRIVACY_VERSION` (the date it went live).
+- Both pages: the site's Navbar and Footer, the same link card as `/fifty-to-one`, their own
+  canonical addresses, listed in `app/sitemap.js`. The shared frame is `app/fifty-to-one/DocShell.js`.
+- **The competition page:** the privacy box takes part 3's text and "Read the privacy note";
+  Questions ends with "Read the full rules" and "Privacy note"; in the form, "the rules" in "I agree to
+  the rules" opens the rules page in a new tab, so a half-filled form isn't lost.
+- **The editorial chat's two checks:** 6.4's "up to 10 MB" is the build's limit
+  (`LIMITS.manuscriptBytes`, 10 × 1024 × 1024, tested); 11.5 links to `/fifty-to-one/privacy` (tested).
+
 ## The window
 
 `heroState({ now, count, control, latched })` in `app/lib/fiftyToOne.js` is the one answer,
@@ -203,9 +241,11 @@ both is the proof still owed.
   test mode, and their entry.
 - **`GET /api/fifty-to-one/status`** now also says whether the rules are published (`rules`).
 
-### While the rules are unpublished
+### While the rules were unpublished (until FTO-2.7)
 
-`RULES_VERSION` is `null`, so:
+**Since FTO-2.7 the rules are published**: `RULES_VERSION` is their date, the status endpoint says
+`rules: true`, and real entries open by the clock at 00:00 on 5 January. When the status can't be
+read, the page falls back to the build's own `RULES_VERSION`. Before then, `RULES_VERSION` was `null`, so:
 - **The public page never reads "open"**, whatever the switch says (`entryState`). The button keeps
   "Entries open Tuesday 5 January", the `#enter` section stays as FTO-1 drew it, and
   `/admin/fifty-to-one` says why.
@@ -262,6 +302,32 @@ everywhere; the logos as PNGs at twice their drawn size from the live site
 
   It gives up after six attempts or 23 hours (Resend keeps an idempotency key for 24), marking
   the record `gave_up` for the admin in FTO-2.4b. A voided number is never confirmed.
+
+## The ineligibility email (FTO-2.7)
+
+Rule 7.1: "If yours is ruled ineligible, we’ll email you with the reason." Parts 4 and 5 of the
+mock, wording and all: `app/lib/fiftyToOneIneligible.js`.
+
+- **"Email the writer"** on an entry ruled ineligible, in `/admin/fifty-to-one`, for founders and the
+  names keeper (`POST /api/fifty-to-one/ineligible-mail { entryNo, rule? }`). The confirm step shows
+  the reason **exactly as the writer will read it**.
+- **The reason** is one of the twelve, as part 5 has it, each rule number a link to its clause.
+  "Other" sends the team's note **word for word**, then the rule they choose in the dialog (a clause
+  number on the rules page, checked): "<note> (rule 4.1)." The dialog says the note goes word for word.
+- **Sent like the confirmation:** from `FROM_EMAIL`, `reply_to` contact@, "[Test] " first for a test
+  entry; **once per eligibility decision** (the decision is the eligibility record's `at`): the ledger
+  `fifty_to_one/ineligible_mail/{no}` (`…/test/ineligible_mail/{T-nnn}`), claimed create-only or by
+  compare-and-swap over an older decision's record, and the Resend idempotency key
+  `fifty-to-one-ineligible-<no>-<decision>`. A second press is refused (`already`); a NEW decision
+  (re-ruled) is a new email.
+- **Retried on the 15-minute tick** (the mail tick's second half, `runIneligibleRetries`): a failed
+  send, or one left sending for 10 minutes; given up after six attempts or 23 hours; a record whose
+  decision has changed since is closed as `superseded`, not sent.
+- **Refused** for an entry that isn't (now) ineligible (409 `not_ineligible`), and for "Other" without
+  a real clause (400 `rule`). The address is read on the server and never logged, stored or returned.
+  Logged as `ineligible_mail`, by uid. The list shows when it went ("Ineligibility email sent …").
+- A withdrawal, clearing the tests and the 8 May run delete this ledger with the others (counted under
+  `mail` in the 8 May plan).
 
 ## The admin list (FTO-2.4b)
 
@@ -353,6 +419,7 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
   | `fifty_to_one_identities/{no}` | deleted, except the winner's |
   | `fifty_to_one/claims/{uid}` | deleted, except the winner's claim (pending claims go too) |
   | `fifty_to_one/mail/{no}` | deleted, except the winner's |
+  | `fifty_to_one/ineligible_mail/{no}` | (FTO-2.7) deleted, except the winner's; counted under `mail` |
   | `fifty_to_one/housekeeping/plan` | rewritten without account ids (a staged upload's name becomes `staging/-/…`) |
   | `fifty_to_one/housekeeping/deletion` | `{ state: 'done', deleted, gone, records: { entries, identities, claims, mail } }` |
   | `fifty_to_one/housekeeping/leftover` | `{ at, winnerFiles, others, entries: [numbers], staging, unknown }`, refreshed every tick after |
@@ -429,13 +496,20 @@ Export To → Word), and one downloaded from **Google Docs** (File → Download 
 11. **Mark one ineligible**: she (or you) sets T-003 to **Ineligible**, chooses a reason (for
     "Other", type a note), and presses **Save**. The row then says "Ineligible —" and the reason.
     "Entries standing" stays at 0: test entries never count.
-12. **Withdraw one**: on T-002, press **Withdraw**. Type a *different* address first, press
+12. **Email the writer**: on T-003, press **Email the writer**. The box shows the reason exactly as
+    the writer will read it. (For "Other", type the number of the rule it breaks first, such as
+    4.1: your note goes to the writer word for word, then that rule.) Press **Send the email**.
+    Within a minute an email arrives on the phone whose subject is **[Test] About your Fifty to One
+    entry: T-003**; the rule number in it opens that clause of the rules. The row now says
+    "Ineligibility email sent …", and pressing again isn't offered.
+13. **Withdraw one**: on T-002, press **Withdraw**. Type a *different* address first, press
     **Next**, then **Withdraw T-002**. It says "That isn’t the address this entry came from." and
     nothing changes. Now type the address you entered with (capitals don't matter), **Next**, and
     **Withdraw T-002**. The row turns grey: "Withdrawn: its files and the writer’s details are deleted…".
-13. Press **Show the access log**. It lists the grant, her view, the eligibility change, your
-    download, the address that didn't match and the withdrawal, with times, and no email address.
-14. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+14. Press **Show the access log**. It lists the grant, her view, the eligibility change, the
+    email, your download, the address that didn't match and the withdrawal, with times, and no
+    email address.
+15. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
     says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
     by itself at 00:00 on 5 January.)
 
@@ -443,6 +517,5 @@ Export To → Word), and one downloaded from **Google Docs** (File → Download 
 
 - **Built in FTO-2.5:** the guard's manifest mode for this bucket (above, "Housekeeping").
 - **Ruled 10 Dec, built in FTO-2.6:** what happens to the entry and identity records after 8 May (above).
-- **FTO-2.7:** the rules page, the privacy note, the page's privacy box and the ineligibility email, once their copy is approved.
-- **The judging build:** fills `entries/{no}/result` (above).
-- **When the rules are published:** `RULES_VERSION` takes their date, `/fifty-to-one/rules` and "Read the full rules" arrive.
+- **Built in FTO-2.7:** the rules page, the privacy note, the privacy box, the ineligibility email; `RULES_VERSION` set.
+- **The judging build** (its mock approved 10 Dec): fills `entries/{no}/result` (above); a judge who learns a writer's name steps aside on that entry (rule 8.7).

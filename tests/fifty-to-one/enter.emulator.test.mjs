@@ -4,15 +4,16 @@
 //
 //   npm run test:fto:emulator
 //
-// The entry Function is given `rulesVersion` where a test needs real entries open: the shipped
-// RULES_VERSION is null, which keeps every real entry closed (the first test proves that).
+// The entry Function is given `rulesVersion` where a test needs real entries open. FTO-2.7: the shipped
+// RULES_VERSION is set (the rules are published), and a test below proves real entries then open by
+// the clock alone at 00:00 on 5 January; with no version, every real entry stays closed.
 
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleEnter, STALE_CLAIM_MS } from '../../functions/api/fifty-to-one/enter.js';
 import { handleAdmin } from '../../functions/api/fifty-to-one/admin.js';
 import { handleMe } from '../../functions/api/fifty-to-one/me.js';
-import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
+import { FTO_PATHS, RULES_VERSION } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, install, put, get, wipe, tokenFor, clearAccounts, refused, sent, faults, listObjects, readObject, wipeObjects } from './harness.mjs';
@@ -56,6 +57,18 @@ test('while RULES_VERSION is null, no real entry is accepted, in the window or n
   assert.equal((await enter(w.idToken, {}, { rulesVersion: null })).body.code, 'closed');
   assert.equal(await get(FTO_PATHS.tally), null);
   await nothingKept();
+});
+
+test('FTO-2.7: with the shipped RULES_VERSION, real entries open by the clock at 00:00 on 5 January, and store it', async () => {
+  const shipped = (t, now) => handleEnter({ env: ENV, request: entryRequest(t) }, { now }).then(async (r) => ({ status: r.status, body: await r.json() }));
+  assert.match(RULES_VERSION, /^\d{4}-\d{2}-\d{2}$/);
+  const a = await tokenFor(), b = await tokenFor();
+  assert.equal((await shipped(a.idToken, OPENS_MS - 1)).body.code, 'closed');
+  const r = await shipped(a.idToken, OPENS_MS);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.entryNo, 'F2O-001');
+  assert.equal((await get(FTO_PATHS.entry('F2O-001'))).rulesVersion, RULES_VERSION);
+  assert.equal((await shipped(b.idToken, CLOSES_MS)).body.code, 'closed');
 });
 
 // ── an entry ───────────────────────────────────────────────────────────────────────────────

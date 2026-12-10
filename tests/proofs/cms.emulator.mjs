@@ -43,6 +43,7 @@ import * as retiredStories from '../../app/lib/retiredStories.js';
 // LIVE-PATHS-1: the CMS's handlers call assertId() before every path they build from an id.
 import * as ids from '../../app/lib/ids.js';
 import { quizApprovalMetaPaths } from '../../app/lib/quizApproval.js';
+import { splitQuiz, mergeQuiz } from '../../app/lib/quizSplit.js';
 import { CATEGORIES } from '../../app/lib/taxonomy.js';
 import { retirePaths } from '../../scripts/stories/retire.mjs';
 
@@ -149,7 +150,9 @@ for (const [version, source] of Object.entries(VERSIONS)) {
         __fb: fbFor(db, writes), db,
         ...storyIndex, ...storyAccess, ...htmlBlocks, ...coverDescriptor, ...storyState, ...storyText, ...storySlug, ...retiredStories, ...ids, CATEGORIES,
         editingId, stories, form, retired: {}, roster: [{ uid: WRITER, displayName: 'Invented Writer', username: 'invented' }], guestList: [],
-        setMsg: (m) => msgs.push(String(m)), setSaving: () => {}, setForm: () => {}, setEditingId: () => {}, setView: () => {},
+        setMsg: (m) => msgs.push(String(m)), setSaving: () => {},
+        // a handler that fails says so through setError: keep it, so the assertion prints the reason
+        setError: (m) => { if (m) msgs.push(String(m)); }, setForm: () => {}, setEditingId: () => {}, setView: () => {},
         loadStories: () => {}, rebuildAfter: () => {}, emptyForm: FORM, confirm: () => true, user: { uid: FA },
         ...more,
       };
@@ -161,7 +164,7 @@ for (const [version, source] of Object.entries(VERSIONS)) {
       const failed = r.writes.filter((w) => !w.ok);
       assert.deepEqual(failed, [], `${what}: a write was refused`);
       assert.ok(r.writes.length > 0, `${what}: nothing was written (${r.msgs.join(' | ')})`);
-      assert.ok(!r.msgs.some((m) => /^(✗|Error saving)/.test(m)), `${what}: ${r.msgs.join(' | ')}`);
+      assert.ok(!r.msgs.some((m) => /^(✗|Error saving|Save failed|Approve failed)/.test(m)), `${what}: ${r.msgs.join(' | ')}`);
     };
     const save = (o = {}) => run('saveStory', [], o);
     const listed = async (slug) => ({ id: slug, ...(await read(`cms_stories/${slug}`)) });
@@ -279,10 +282,15 @@ for (const [version, source] of Object.entries(VERSIONS)) {
       const slug = await created('A Scheduled Story With A Quiz', { ...FORM, publishAt: FUTURE });
       const scope = {
         selectedSlug: slug, quiz: { questions: [], maxPoints: 50 }, allRows: [{ slug, indexed: false }],
-        setError: () => {}, showMsg: () => {}, setQuizSlugs: () => {}, setAdvertisedSlugs: () => {}, LS_KEY: 'k',
+        showMsg: () => {}, setQuizSlugs: () => {}, setAdvertisedSlugs: () => {}, LS_KEY: 'k',
         localStorage: { removeItem: () => {} }, buildQuizSummary: storyIndex.buildQuizSummary,
         quizApprovalMetaPaths, // LIVE-PATHS-2: approve writes quizMeta one field per path
+        // QUIZ-1 (28 Nov) made both handlers save the quiz split (app/lib/quizSplit.js), and this scope
+        // was never given the helpers, so from then on each handler threw, its setError swallowed the
+        // reason, and the test said only "nothing was written" (found in FTO-2.6, fixed in FTO-2.7).
+        splitQuiz, mergeQuiz,
       };
+
       ok(await run('handleSaveDraft', [], { from: quizzes, scope }), 'quiz draft');
       ok(await run('handleApprove', [], { from: quizzes, scope }), 'quiz approve');
       assert.equal(await read(`cms_stories/${slug}/quizMeta/hasQuiz`), true);

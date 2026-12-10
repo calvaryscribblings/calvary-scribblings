@@ -41,7 +41,8 @@ export const MAIL_LINES = Object.freeze({
   keep: 'Keep this email. Your entry number is how we’ll refer to your novel from now on.',
   nextHeading: 'WHAT HAPPENS NEXT',
   next: 'Over the next few days we’ll check every entry against the rules. If anything about yours needs attention, we’ll write to you at this address.',
-  blind: 'Entries are judged blind, so the judges never see your name. The longlist and shortlist are announced by title only, and writers are named with the five finalists.',
+  // FTO-2.7 (Ikenna, 10 Dec 2026): the judges learn a finalist's name (rules 8.2, 11.2)
+  blind: 'Entries are judged blind, so the judges don’t see your name unless your novel is a finalist. The longlist and shortlist are announced by title only, and writers are named with the five finalists.',
   stored: 'Your manuscript is stored privately. We delete every manuscript 30 days after the winner is announced, except the winner’s.',
   wishes: 'With best wishes,',
   team: 'The Fifty to One team',
@@ -105,7 +106,7 @@ ${label('MANUSCRIPT')}<p style="margin:2px 0 0;font-family:${SERIF};font-size:20
 </table>
 ${body(L.keep, '18px 0 0')}
 <p style="margin:24px 0 0;font-family:${CAPS};font-size:14px;font-weight:700;letter-spacing:2px;line-height:1.3;color:#2A0B4F">${L.nextHeading}</p>
-${body(L.next, '10px 0 0')}
+${body(esc(L.next).replace('against the rules', `against <a href="${SITE}/fifty-to-one/rules" style="color:#4A1A85">the rules</a>`), '10px 0 0')}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px">
 ${NEXT.map(([d, w]) => `<tr><td style="padding:3px 0;font-family:${SERIF};font-size:19px;font-weight:500;line-height:1.4;color:#1F1430"><b style="font-weight:700">${d}</b> &middot; ${w}</td></tr>`).join('\n')}
 </table>

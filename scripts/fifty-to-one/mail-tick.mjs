@@ -14,7 +14,9 @@ import { opsToken } from '../launch-check.mjs';
 export const SITE = process.env.SITE_URL || 'https://calvaryscribblings.co.uk';
 const KEYS = ['due', 'retried', 'sent', 'failed', 'gaveUp', 'raced', 'more'];
 export const MAX_CALLS = 20;
-export const countsLine = (j) => KEYS.map((k) => `${k}=${typeof j?.[k] === 'number' || typeof j?.[k] === 'boolean' ? j[k] : '?'}`).join(' ');
+const one = (j, keys) => keys.map((k) => `${k}=${typeof j?.[k] === 'number' || typeof j?.[k] === 'boolean' ? j[k] : '?'}`).join(' ');
+// FTO-2.7: the ineligibility emails' counts too (counts only, as ever).
+export const countsLine = (j) => `${one(j, KEYS)} ineligible: ${one(j?.ineligible, ['due', 'retried', 'sent', 'failed', 'gaveUp', 'superseded', 'raced'])}`;
 
 function serviceAccount() {
   if (process.env.PROOFS_SERVICE_ACCOUNT) return readServiceAccountFile(process.env.PROOFS_SERVICE_ACCOUNT);

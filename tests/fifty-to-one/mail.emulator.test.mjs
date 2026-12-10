@@ -84,7 +84,9 @@ test('a failed send never fails the entry: the screen doesn’t claim an email, 
   assert.equal(failed.why, 'resend_500');
   faults.resend = null;
   const t = await tick(IN_WINDOW + 60_000);
-  assert.deepEqual(t.body, { due: 1, retried: 1, sent: 1, failed: 0, gaveUp: 0, raced: 0, more: false });
+  const { ineligible, ...confirmations } = t.body;   // FTO-2.7: the ineligibility emails ride the same tick
+  assert.deepEqual(confirmations, { due: 1, retried: 1, sent: 1, failed: 0, gaveUp: 0, raced: 0, more: false });
+  assert.deepEqual(ineligible, { due: 0, retried: 0, sent: 0, failed: 0, gaveUp: 0, superseded: 0, raced: 0, more: false });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].idempotencyKey, idempotencyKey('F2O-001'));
   const ledger = await get(FTO_PATHS.mail('F2O-001'));

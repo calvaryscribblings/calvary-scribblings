@@ -115,10 +115,11 @@ export async function runHousekeeping({ guard, now, list, permissions, log = con
     if (!same(cmp(deletion), cmp(next))) await guard.update({ [HOUSE_PATHS.deletion]: { ...next, at: now } });
   };
   const readRecords = async () => {
-    const [entries, identities, claims, mail] = await Promise.all([
+    const [entries, identities, claims, mail, ineligibleMail] = await Promise.all([
       guard.get('fifty_to_one/entries'), guard.get('fifty_to_one_identities'), guard.get('fifty_to_one/claims'), guard.get(FTO_PATHS.mailRoot),
+      guard.get('fifty_to_one/ineligible_mail'),
     ]);
-    return { entries, identities, claims, mail };
+    return { entries, identities, claims, mail, ineligibleMail };
   };
 
   // 4. the dry run: the plan, once there is a winner. Nothing is deleted here.
