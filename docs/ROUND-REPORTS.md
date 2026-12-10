@@ -4,6 +4,147 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.2 — the judging room and round one (10 Dec 2026)
+
+Built to the judging-room mock Ikenna approved on 10 Dec: part 1 (the pile), part 2 (reading and scoring) and part 4 (the founders' view of the round), for round one. The mock is not committed and none of its samples ship. His rulings of 10 Dec are recorded in `docs/FIFTY-TO-ONE.md`, "Judging (FTO-3.x)". No rules deploy: every new node (`judges`, `rounds`, and their `test/` twins) sits under `fifty_to_one`, closed to every client.
+
+### 0. Measured first: the entry Function's peak memory, against 128 MB an isolate
+
+**Nothing about it was changed this round, as the brief says. Ikenna decides.**
+
+**How it was measured.** One entry per fresh Node process, through `handleEnter` on the emulators, after two garbage collections. The JS heap plus external memory (where ArrayBuffers are counted) was sampled every millisecond: what a Worker's 128 MB covers. The tool is `tests/fifty-to-one/mem.measure.mjs`. Three runs each; the raw output is kept in `~/fto-live/mem-fto32.txt`. It is a guide, not workerd itself: Node's own buffers for the emulators' sockets are counted here too.
+
+| file | size | baseline (modules, harness) | peak | of 128 MB |
+|---|---|---|---|---|
+| Word, 10 MB (picture-padded) | 9.82 MB | 21.1 MB | **72.0 MB** (51 MB above baseline), all three runs | **56%** |
+| PDF, 10 MB (picture-padded) | 9.71 MB | 21.0 MB | **360–384 MB** (339–363 MB above baseline) | **281–300%: about three times over** |
+| Word, pandoc, 0.16 MB | 0.16 MB | 11.4 MB | 16.0 MB | 12% |
+| PDF, Chromium, 0.45 MB | 0.45 MB | 11.7 MB | 24.1 MB | 19% |
+| PDF, LibreOffice, 0.78 MB | 0.78 MB | 12.1 MB | 30.6 MB | 24% |
+
+- **The PDF check is the cause.** `checkManuscript` alone on the 10 MB PDF peaks **312 MB** above baseline.
+  - It builds the whole file as a JavaScript string one character at a time.
+  - It then builds a second "skeleton" string and runs regular expressions over both.
+- **If workerd behaves as Node does here, a PDF of about 3 MB or more would exceed 128 MB.** The Worker would stop with an exceeded-memory error, and the writer would see the failure message. Word files of any size up to 10 MB stay inside the limit.
+- **Ways to fix it, for Ikenna's decision:**
+  - scan the PDF's bytes without turning them into one string (the likely fix, within the same check);
+  - move the PDF check to the scheduled job.
+
+**Corrected: the CPU.** FTO-3.1 measured the CPU against the free plan's 10 ms. The account has been on **Workers Paid since 18 November 2026**: 30 s of CPU a request by default, and 10,000 subrequests. FTO-3.1's largest request, about 1 s, is well inside that. The docs and the code comments are corrected. FTO-3.1's own report is left as written, as reports are never replaced; this paragraph is the correction. The 45-subrequest budgets stay as they are.
+
+### What shipped
+
+1. **Judges.**
+   - **The grant.** On `/admin/fifty-to-one` ("Judging", "The panel"), a founder grants access by the email of a Calvary account and types the judge's name as the panel uses it. That name goes in the watermark and the admin view.
+   - **What's kept.** Only the uid: `fifty_to_one/judges/{uid}` = `{ name, grantedAt, grantedBy }`.
+   - **Refusals:** an unknown email, an unconfirmed one, a duplicate, and the names keeper. The other way round, a judge can't be made names keeper (rule 8.2).
+   - **Founders can be judges.**
+   - **Removal** is refused while the judge holds entries still to score.
+   - **Logged:** every grant and removal.
+2. **The judging room, `/fifty-to-one/judging`** (noindex, not in the sitemap), for judges only, on a computer and a phone.
+   - **The pile, as part 1:**
+     - the round, its deadline, "7 of 20 scored", "Signed in as …" and the sealed notice;
+     - third reads first, in gold;
+     - then still to score: "Scored 7, not submitted yet", "Opened, not scored yet" or "Not opened yet", with "Carry on" or "Read" (four shown, then "Show the other N");
+     - then scored: "Your score: 8", "Look again".
+   - **Reading, as part 2:**
+     - the **judges' copy only**, and only while it is cleared and current;
+     - the synopsis, and the paragraphs up to the 5,000-word cut, ending "The first 5,000 words end here." The server never sends a word past the cut;
+     - the judge's name and the entry number faint across the page.
+   - **The blocks:** copying, cutting, right-clicking, selecting and dragging are blocked, and printing gives a blank page.
+   - **Scoring:**
+     - 1–10 against "How much do you want to read the rest of this book?", saved as it's picked;
+     - a private note saved as it's typed ("Saved at …");
+     - "Submit your score", with a confirm, after which both are locked.
+   - **Stepping aside:** "I recognise this entry" works until the score is submitted. The entry goes to the least busy judge who doesn't hold it and never held it, and it's logged.
+   - **Refused:** an entry outside the judge's own pile (403). A non-judge reads "This page is for the judges."
+3. **Round one.**
+   - **Opening.** "Open round one" (founders) works from 00:00 Fri 15 Jan, with three judges at least, once every standing entry is eligible and its copy cleared.
+     - **The share-out** spreads the entries over every pair of judges as evenly as the count allows: 50 entries give ten pairs of five and 20 each; 43 give 17–18; 37 give 14–15.
+     - It's recorded whole, so it can be explained later.
+   - **Third reads (rule 8.3).** At a gap of five or more, the least busy judge who hasn't read the entry gets it at the top of their pile. A create-only lock means only one is ever given.
+   - **Sealed.** While the round is open, founders see each judge's progress only (part 4's table: scored, third reads, last in), never a score or a note.
+   - **Handing over.** After the deadline, "Hand over what's left" moves a judge's unscored entries to the least busy judges. Logged.
+   - **Entries leaving.** An entry ruled ineligible or withdrawn mid-round leaves every pile, and its scores don't count.
+   - **Closing.** "Close round one" works from 00:00 Mon 25 Jan, once every score and third read is in.
+     - Each mark is the average of the entry's two or three scores, compared exactly; the 25 highest make the longlist.
+     - **A tie at 25th** gives each tied entry with only two scores to the least busy judge who hasn't read it. The round shows "settling"; closing again once those are in settles the cut, and a tie still left is "Tie: panel votes".
+   - **The result**, as part 4:
+     - place ("22="), entry, title, scores, average and result;
+     - a table of every judge's own scores, entry by entry, for the founders;
+     - "Copy the longlist, titles only".
+
+     Judges see none of it.
+   - **The record.** The longlisted entries get `entries/{no}/result = { stage: 'longlist', published: false }` for round two and the announcements.
+4. **The test round.** The same thing with test entries and test judges, under `fifty_to_one/test/`, with no dates, kept wholly apart, ready for the dry run before 15 January. "Clear test entries" removes it; the test panel stays.
+5. **The access log** names a judge as "A judge (…tail)", and lists the judging actions in words. A test-round action is marked "(test round)". Nothing is logged with an entry's text or title.
+
+### Readings to check
+
+- **Part 4's "Close round one" line.** The mock reads "Opens at 00:00 on Monday 25 January, or once every score is in", but the ruling says from 00:00 on 25 January *once* every score and third read is in. I built the ruling, and the line reads "…, once every score and third read is in."
+- **The third read's due date** is the mock's "Tuesday 26 January". No ruling set it.
+- **Not built:** part 4's "Remind those still reading" (it would email the judges, and nothing in the brief asked for it), and rounds two, three and the final.
+- **A founder who is also a judge** reads at `/fifty-to-one/judging` like any judge. Their scores are sealed from them, as from every founder, until the round closes.
+
+### Tests (all under Node 22)
+
+| suite | result |
+|---|---|
+| `test:ci` | 2060 passed (the first run caught one: the note box was a plain `<textarea>`, which the house rule refuses; it is `GrowTextarea` now) |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 137 passed |
+| `test:fto:form` (browser) | 29 passed, 1 skipped (the opt-in screenshots); the four judging tests rerun after the fix, 4 passed |
+| build + page suite | `next build` and its stamps passed, `/fifty-to-one/judging` exported (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs:emulator` | 106 passed |
+| `test:program` / store webhook | 21 / 28 passed |
+
+New:
+- **`tests/ci/fifty-to-one-rounds.test.mjs` (10).** Covers:
+  - the dates;
+  - the share-out for 50, 43 and 37;
+  - the least busy judge;
+  - third reads at five apart and not at four;
+  - the pile's order;
+  - sealed progress;
+  - the marks, places and the 25;
+  - a tie at 25th given readings, settled by them, or left to the panel;
+  - fewer than 25 entries;
+  - names and scores.
+- **`tests/fifty-to-one/judging.emulator.test.mjs` (11).** Covers:
+  - the grant and its refusals, both ways round with the keeper;
+  - opening's gates and the share-out;
+  - the pile and the reading view by role, with another judge's entry refused for every action;
+  - the judges' copy only while cleared, cut at 5,000 words, with no word past the cut;
+  - scoring, the note, submitting and locking;
+  - stepping aside and its reassignment;
+  - third reads;
+  - sealed from founders and from other judges;
+  - handing over;
+  - an entry leaving mid-round;
+  - closing (the times, the marks, the 25, a tie going to third readings, a tie left for the panel);
+  - founders seeing every judge's scores and judges never;
+  - the test round kept apart and cleared.
+- **Browser, at 390 px and at desktop width:**
+  - the pile, reading and scoring as parts 1 and 2;
+  - the three blocks (copy and cut events cancelled, right-click cancelled, selection off, the print media blank);
+  - the score locked and back in the pile;
+  - a stranger and another judge's entry refused;
+  - part 4: sealed progress while open, then the result with every judge's scores after closing.
+- **Page suite:** the built judging page is noindex, kept out of the sitemap, asks a signed-out visitor to sign in, and has no sideways scroll at either width. Its signed-in views need the Functions, so they're checked in the browser suite.
+
+### Live checks and runs
+
+- **Live:** `f37d7c27` committed and pushed at 05:23 London on 10 Dec (the branch, then `main` by fast-forward). `build.json` showed `f37d7c2769d1` at 05:27.
+- **GET and HEAD after the deploy** (the snapshots are in `~/fto-live/`). Exactly one change from the before-snapshot: `/fifty-to-one/judging` went from 404 to 200, and it carries `<meta name="robots" content="noindex, nofollow, nocache"/>`. The new `judging` and `rounds` endpoints answer 404 to a GET before and after, like the other POST-only endpoints. Nothing else changed.
+- **Runs on `f37d7c27`, watched to the end:** all 18 green, both pairs of push runs included. Nothing was re-run, cancelled or dispatched by me.
+- **The housekeeping tick:** the mail, tick, housekeeping and copies lines were all counts, nothing due or made (there are no entries on the live site yet), and both accounts hold the four permissions.
+- No rules deploy was needed.
+
+---
+
 ## FTO-3.1 — the judging build begins: reading copies, the names check, real word counts and the door check (10 Dec 2026)
 
 Built to the judging-room mock Ikenna approved on 10 Dec (part 5, and the reading copies that part 2 will show). The mock is not committed and none of its samples ship. His rulings 1–5 for this round, and the mock's judging rulings, are in `docs/FIFTY-TO-ONE.md`, "Judging (FTO-3.x)". No rules deploy: the two new nodes (`fifty_to_one/copies`, `fifty_to_one/names_check`) sit under `fifty_to_one`, closed to every client.
