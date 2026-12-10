@@ -4,6 +4,76 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-3.5b: a hand-over keeps a reading's kind, reminders 12 hours apart, and Ikenna's four wording rulings (10 Dec 2026)
+
+Live at 13:30 (`cab2789f`). The deploy emailed nobody: the first mail tick on the new build reported
+`judges: planned=0 due=0 sent=0 failed=0 gaveUp=0 void=0 raced=0`. No rules deploy was needed.
+
+### What changed
+
+1. **The hand-over bug (found in FTO-3.5).** A founder's hand-over now keeps a third or tie reading
+   what it is. It still counts as that reading, keeps its date (third: Tuesday 26 January; tie:
+   Wednesday 27 January) and its place at the top of the pile, and its lock (`thirds/{no}` or
+   `ties/{no}`) moves to the new judge, as on a step-aside. The new judge gets the third-reading
+   email, not "from another pile". Anything else handed over is due Tuesday 26 January, as before.
+   Entries of both sorts that arrive together go in two emails, the reading in its own
+   (`added_{uid}_{at}_reading` and `_moved`).
+2. **Reminders.** No judge gets two within 12 hours, automatic or by hand, whichever comes first. The
+   09:00 reminder skips a judge reminded in the 12 hours before 09:00, or since; the button already
+   counted every reminder, automatic ones included.
+3. **Wording, word for word as ruled:**
+   - a. none scored: "A reminder that round one’s scores are due soon. All 20 of your entries are still
+     to go." (their own count);
+   - b. every reminder about round-one entries opens with "A reminder that round one’s scores are due
+     soon.", one left included; the third-reading reminder keeps its own line;
+   - c. a count at the start of a heading is spelled out ("Fourteen entries still to score.", "Twenty
+     entries still to score."); 11 up stays in figures mid-sentence, in subjects and in the box;
+   - d. several third readings together, tie readings or not: "F2O-038 and F2O-040 need a third
+     reading (rule 8.3). You’ll find them at the top of your pile." then "Their first two scores stay
+     sealed, so read them just as you would any others." Subject and heading unchanged.
+
+**One case left for Ikenna:** a judge whose whole pile is a single unscored entry (only possible for a
+judge added after round one opened who then receives one entry) gets ruling a's line with their
+count: "All one of your entries are still to go." No other case is new.
+
+### Tests
+
+Everything under Node 22.
+
+| suite | result |
+|---|---|
+| `test:ci` | 2087: 2086 passed, 1 skipped (the opt-in big-file part); the words test pins every changed line in both versions |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 161 passed (158 + 3 new) |
+| `test:fto:form` (browser) | 32 passed, 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| Pages Functions bundle | compiled |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs` / `test:proofs:emulator` | 22 / 106 passed |
+| `test:program` (the program guard) / `test:store-webhook:emulator` | 21 / 28 passed |
+
+New emulator tests:
+- **A handed-over third reading** and **a handed-over tie reading**, each still unscored, through to
+  the round closing. Each checks the kind is kept, the lock moves, the email is the third reading's,
+  and the pile shows the date. The tie case closes with the tie left to the panel. **Both fail on
+  FTO-3.5's `rounds.js`** (run against a copy) and pass on this round's.
+- **12 hours both ways.** By hand at 22:00 makes the 09:00 reminder skip everyone. By hand at 20:59
+  (12 hours and a minute before) lets it go. After the 09:00 reminder, the button reaches nobody until
+  21:00. Every pair of reminders to one judge is at least 12 hours apart.
+
+### Live checks and runs
+
+- Pushed at 13:27 London; the site served `cab2789f` from 13:30:13 (`/build.json`).
+- GET and HEAD only, before (`~/fto-live/before-fto35b.txt`) and after (`~/fto-live/after-fto35b.txt`):
+  identical apart from the build.
+- Every run on the new build watched to completion: **18 of 18 succeeded** (reader tests ×2, rules and
+  hygiene ×2, push announce ×2, edition ×4, index reconcile ×2, account scrub ×2, covers apply and
+  schedule, proofs mail ×2). FTO-3.5's flaky Book Store door test passed both times.
+
+---
+
 ## FTO-3.5: the judges' emails, built to the approved mock, wording and all (10 Dec 2026)
 
 The five emails Ikenna approved on 10 December, word for word: the welcome; round one is open; an
