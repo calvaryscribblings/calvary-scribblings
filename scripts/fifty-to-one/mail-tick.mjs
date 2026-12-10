@@ -16,7 +16,8 @@ const KEYS = ['due', 'retried', 'sent', 'failed', 'gaveUp', 'raced', 'more'];
 export const MAX_CALLS = 20;
 const one = (j, keys) => keys.map((k) => `${k}=${typeof j?.[k] === 'number' || typeof j?.[k] === 'boolean' ? j[k] : '?'}`).join(' ');
 // FTO-2.7: the ineligibility emails' counts too (counts only, as ever).
-export const countsLine = (j) => `${one(j, KEYS)} ineligible: ${one(j?.ineligible, ['due', 'retried', 'sent', 'failed', 'gaveUp', 'superseded', 'raced'])}`;
+// FTO-3.5: and the judges' emails' (counts only: never an address, a name or an entry number).
+export const countsLine = (j) => `${one(j, KEYS)} ineligible: ${one(j?.ineligible, ['due', 'retried', 'sent', 'failed', 'gaveUp', 'superseded', 'raced'])} judges: ${j?.judges?.failedRun ? 'run=failed' : one(j?.judges, ['planned', 'due', 'sent', 'failed', 'gaveUp', 'void', 'raced'])}`;
 
 function serviceAccount() {
   if (process.env.PROOFS_SERVICE_ACCOUNT) return readServiceAccountFile(process.env.PROOFS_SERVICE_ACCOUNT);

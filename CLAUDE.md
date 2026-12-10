@@ -13,6 +13,22 @@ went out at 23:11.
 - It applies to **every session**, whichever chat sent the round. Check `TZ=Europe/London date`
   before you push.
 
+## 🚨 FREEZE — the Fifty to One entry body, until 23:59 on Mon 11 Jan 2027
+
+**Standing rule (FTO-3.5, 10 Dec 2026).** Until **23:59 London time on Monday 11 January 2027** (the
+entry window's close), **nothing changes the entry body's format, or what the entry Function
+(`functions/api/fifty-to-one/enter.js`) accepts**: `ENTRY_BODY_TYPE`, `encodeEntryBody` /
+`decodeEntryBody` and `ENTRY_HEAD_MAX` in `app/lib/fiftyToOneEntry.js`, the fields, sizes and file
+types the Function takes, and the way it reads the body.
+
+- **Why:** a writer's open page keeps the code it loaded. Change what the Function accepts and every
+  page already open in a writer's browser sends an entry the Function refuses, at the moment they
+  press Send. FTO-3.4 changed the format once, before entries opened; that cost is acceptable only
+  while nobody is entering.
+- **Any fix that needs such a change stops and asks Ikenna first**, whatever its severity. Changes
+  that leave the body and its acceptance exactly as they are (the check's internals, the emails, the
+  admin) are not frozen.
+
 ## Critical paths
 
 - App code: `app/`

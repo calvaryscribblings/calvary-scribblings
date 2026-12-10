@@ -14,6 +14,12 @@
 //   { action: 'close', test }                        from 00:00 on Monday 25 January, once every score is in:
 //                                                    the marks, the 25, a tie at 25th to a third reading,
 //                                                    a tie that's left to the panel
+//   FTO-3.5, the judges' emails (_judgeMail.js; the mock of 10 Dec 2026):
+//   { action: 'sendWelcome', uid, test }             the welcome, for a judge given access before FTO-3.5
+//                                                    (a grant from now on sends it by itself); refused
+//                                                    once one has gone or is on its way
+//   { action: 'remind', test }                       "Remind those still reading": each judge with entries
+//                                                    still to score, at most once every 12 hours
 //
 // Rulings of 10 Dec 2026: founders can be judges; the names keeper can't be one, and a judge can't be the
 // names keeper (rule 8.2). Every score stays sealed until the round closes, from founders too; once it
@@ -28,9 +34,20 @@ import {
   ROUND_PATHS, ROUND_ONE, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_ONE_CLOSE_FROM_MS,
   cleanJudgeName, shareOut, leastBusy, holdersOf, liveAssignments, progressOf, allIn, cut, tieReadsToGive,
 } from '../../../app/lib/fiftyToOneRounds.js';
-import { json, readPath, patchRoot, putIfAbsent, serviceToken } from './_fto.js';
+import { json, readPath, patchRoot, putIfAbsent, putIfUnchanged, serviceToken } from './_fto.js';
 import { serviceTokenWithAuth, accountForEmail, logAccess } from './_team.js';
 import { roundContext, judgesCopyReady, entryPath } from './_rounds.js';
+import { reminderFor, lastRemindedAt, HAND_REMIND_GAP_MS, WINDOW_MS } from '../../../app/lib/fiftyToOneJudgeMail.js';
+import { sendSoon } from './_judgeMail.js';
+
+/** The welcome's state for one judge: { state, at } (state 'queued' before the first try), or null. */
+export function welcomeOf(judge, ledger, now) {
+  const at = Number(judge?.welcomeAt);
+  if (!Number.isFinite(at) || at <= 0) return { state: null, at: null, canSend: true };
+  const rec = ledger?.[`welcome_${judge.uid}_${at}`];
+  const state = rec?.state || (now - at >= WINDOW_MS ? 'gave_up' : 'queued');
+  return { state, at: Number(rec?.sentAt) || Number(rec?.at) || at, canSend: state === 'gave_up' || state === 'void' };
+}
 
 const A = (test, action) => `${test ? 'test_' : ''}${action}`;
 
@@ -51,7 +68,10 @@ function view(ctx, now, test, me) {
   const { round, panel, activeNos } = ctx;
   const base = {
     test, now,
-    judges: panel.order.map((uid) => ({ uid, name: panel.names[uid], grantedAt: ctx.judges[uid]?.grantedAt || null, you: uid === me })),
+    judges: panel.order.map((uid) => {
+      const w = welcomeOf({ ...ctx.judges[uid], uid }, ctx.ledger, now);
+      return { uid, name: panel.names[uid], grantedAt: ctx.judges[uid]?.grantedAt || null, you: uid === me, welcome: { state: w.state, at: w.at }, canSendWelcome: w.canSend };
+    }),
     round: null,
     openBlockers: round ? [] : openBlockers(ctx, now, test),
     dates: { opens: ROUND_ONE_OPENS_MS, deadline: ROUND_ONE_DEADLINE_MS, closeFrom: ROUND_ONE_CLOSE_FROM_MS },
@@ -68,6 +88,13 @@ function view(ctx, now, test, me) {
     canClose: (test || now >= ROUND_ONE_CLOSE_FROM_MS) && allIn(round, activeNos) && round.state !== 'closed',
     tieReading: round.state === 'settling' ? Object.keys(round.ties || {}).map((no) => ({ no, title: titles[no] ?? null })) : [],
     unassigned: Object.keys(round.unassigned || {}),
+    // FTO-3.5: who "Remind those still reading" would reach now, and when each was last reminded
+    reminders: round.state === 'closed' ? [] : panel.order.map((uid) => {
+      const r = reminderFor(round, uid, activeNos);
+      const lastAt = lastRemindedAt(ctx.ledger, uid, round.reminders?.[uid]);
+      const rested = !lastAt || now - lastAt >= HAND_REMIND_GAP_MS;
+      return { uid, left: r ? r.items.length : 0, lastAt, wouldReach: !!r && rested, nextFrom: rested ? null : lastAt + HAND_REMIND_GAP_MS };
+    }),
   };
   if (round.state === 'closed' && round.result) {
     // the database stores no empty list: an empty longlist or panel comes back absent
@@ -79,7 +106,8 @@ function view(ctx, now, test, me) {
   return base;
 }
 
-export async function handleRounds({ request, env }, { now = Date.now() } = {}) {
+export async function handleRounds(context, { now = Date.now() } = {}) {
+  const { request, env } = context;
   const auth = request.headers.get('authorization') ?? '';
   const idToken = auth.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!idToken) return json({ error: 'Sign in again.' }, 401);
@@ -90,12 +118,18 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
   try { body = await request.json(); } catch { return json({ error: 'Invalid request.' }, 400); }
   const action = body?.action;
   const test = body?.test === true;
-  if (!['state', 'grantJudge', 'removeJudge', 'open', 'handover', 'close'].includes(action)) return json({ error: 'Invalid action.' }, 400);
+  if (!['state', 'grantJudge', 'removeJudge', 'open', 'handover', 'close', 'sendWelcome', 'remind'].includes(action)) return json({ error: 'Invalid action.' }, 400);
 
   try {
     const token = await serviceToken(env);
-    let ctx = await roundContext(env, token, test);
-    const reply = async () => json(view(await roundContext(env, token, test), now, test, me.localId));
+    const load = async () => {
+      const [c, l] = await Promise.all([roundContext(env, token, test), readPath(env, token, ROUND_PATHS.judgeMail(test))]);
+      return { ...c, ledger: l.value || {} };
+    };
+    const ctx = await load();
+    const reply = async (extra = {}) => json({ ...view(await load(), now, test, me.localId), ...extra });
+    // FTO-3.5: an action that makes a judge's email due sends it at once (and the mail tick, if not)
+    const mailSoon = () => sendSoon(context, token, { test, now });
     if (action === 'state') return json(view(ctx, now, test, me.localId));
 
     if (action === 'grantJudge') {
@@ -110,8 +144,23 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
       const keepers = (await readPath(env, token, KEEPER_PATHS.root)).value || {};
       if (keepers[acct.uid]) return json({ error: 'The names keeper can’t be a judge (rule 8.2).', code: 'keeper' }, 409);
       if (ctx.judges[acct.uid]) return json({ error: 'They are already a judge.', code: 'exists' }, 409);
-      await patchRoot(env, token, { [ROUND_PATHS.judge(acct.uid, test)]: { name, grantedAt: now, grantedBy: me.localId } });
+      // FTO-3.5: `welcomeAt` makes the welcome due (_judgeMail.js)
+      await patchRoot(env, token, { [ROUND_PATHS.judge(acct.uid, test)]: { name, grantedAt: now, grantedBy: me.localId, welcomeAt: now } });
       await logAccess(env, token, { by: me.localId, action: A(test, 'judge:grant'), target: acct.uid, at: now });
+      mailSoon();
+      return reply();
+    }
+    if (action === 'sendWelcome') {
+      const uid = body.uid;
+      if (!isId('uid', uid) || !ctx.judges[uid]) return json({ error: 'There is no such judge.' }, 404);
+      if (!welcomeOf({ ...ctx.judges[uid], uid }, ctx.ledger, now).canSend) return json({ error: 'Their welcome has gone, or is on its way.', code: 'already' }, 409);
+      const path = `${ROUND_PATHS.judge(uid, test)}/welcomeAt`;
+      const { value, etag } = await readPath(env, token, path, { etag: true });
+      if (Number(value || 0) !== Number(ctx.judges[uid].welcomeAt || 0) || !(await putIfUnchanged(env, token, path, now, etag))) {
+        return json({ error: 'Their welcome has gone, or is on its way.', code: 'already' }, 409);
+      }
+      await logAccess(env, token, { by: me.localId, action: A(test, 'judge:welcome'), target: uid, at: now });
+      mailSoon();
       return reply();
     }
     if (action === 'removeJudge') {
@@ -132,15 +181,33 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
       const piles = {};
       for (const [uid, list] of Object.entries(share.piles)) piles[uid] = Object.fromEntries(list.map((no) => [no, { kind: 'first', at: now }]));
       const record = {
-        state: 'open', openedAt: now, openedBy: me.localId,
+        state: 'open', openedAt: now, openedBy: me.localId, mail: true,   // FTO-3.5: this round's emails go
         shareOut: { at: now, method: 'even-pairs-v1', judges: ctx.panel.order, pairs: Object.fromEntries(Object.entries(share.pairs).map(([k, v]) => [k.replace('|', '_'), v])), loads: share.loads },
         piles,
       };
       if (!(await putIfAbsent(env, token, ROUND_PATHS.round(test), record))) return json({ error: 'Round one is already open.', code: 'already_open' }, 409);
       await logAccess(env, token, { by: me.localId, action: A(test, 'round:open'), at: now });
+      mailSoon();
       return reply();
     }
     if (!ctx.round) return json({ error: 'Round one isn’t open.', code: 'not_open' }, 409);
+
+    if (action === 'remind') {
+      if (ctx.round.state === 'closed') return json({ error: 'Round one is closed.', code: 'closed' }, 409);
+      let reminded = 0, rested = 0;
+      for (const uid of ctx.panel.order) {
+        if (!reminderFor(ctx.round, uid, ctx.activeNos)) continue;
+        const path = ROUND_PATHS.reminded(uid, test);
+        const { value, etag } = await readPath(env, token, path, { etag: true });
+        const last = lastRemindedAt(ctx.ledger, uid, value);
+        if (last && now - last < HAND_REMIND_GAP_MS) { rested++; continue; }
+        if (await putIfUnchanged(env, token, path, now, etag)) reminded++;
+        else rested++;
+      }
+      await logAccess(env, token, { by: me.localId, action: A(test, 'round:remind'), at: now });
+      if (reminded) mailSoon();
+      return reply({ reminded, rested });
+    }
 
     if (action === 'handover') {
       if (!test && now < ROUND_ONE_DEADLINE_MS) return json({ error: `Entries can be handed over after the deadline (${ROUND_ONE.dueLong}).`, code: 'not_yet' }, 409);
@@ -163,7 +230,8 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
       }
       if (Object.keys(updates).length) await patchRoot(env, token, updates);
       await logAccess(env, token, { by: me.localId, action: A(test, 'round:handover'), target: uid, at: now });
-      return json({ ...view(await roundContext(env, token, test), now, test, me.localId), moved });
+      if (moved) mailSoon();
+      return reply({ moved });
     }
 
     // close
@@ -185,7 +253,8 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
       }
       await patchRoot(env, token, updates);
       await logAccess(env, token, { by: me.localId, action: A(test, 'round:tie_reading'), at: now });
-      return json({ ...view(await roundContext(env, token, test), now, test, me.localId), tieReading: give });
+      mailSoon();
+      return reply({ tieReading: give });
     }
     const result = {
       at: now, longlist: c.longlist, panel: c.panel,
@@ -197,8 +266,8 @@ export async function handleRounds({ request, env }, { now = Date.now() } = {}) 
     for (const no of c.longlist) updates[`${entryPath(no, test)}/result`] = { stage: 'longlist', published: false };
     await patchRoot(env, token, updates);
     await logAccess(env, token, { by: me.localId, action: A(test, 'round:close'), at: now });
-    ctx = await roundContext(env, token, test);
-    return json(view(ctx, now, test, me.localId));
+    mailSoon();
+    return reply();
   } catch (e) {
     console.error('[fifty-to-one/rounds] failed:', String(e?.message || e).slice(0, 40));
     return json({ error: 'Couldn’t do that just now.' }, 502);

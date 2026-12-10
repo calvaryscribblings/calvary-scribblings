@@ -577,7 +577,7 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
 
 - **Judges:** a founder grants access by the email of a Calvary account with a confirmed email, and
   types the name the panel uses (it goes across every page they read). Only the uid is kept:
-  `fifty_to_one/judges/{uid}` = `{ name, grantedAt, grantedBy }`. Founders can be judges; the names
+  `fifty_to_one/judges/{uid}` = `{ name, grantedAt, grantedBy, welcomeAt? }` (`welcomeAt`: FTO-3.5). Founders can be judges; the names
   keeper can't be one, and a judge can't be made names keeper (rule 8.2), either way round. Grants and
   removals are logged; a judge holding entries still to score can't be removed (hand them over first).
 - **Opening** (founders): from 00:00 Fri 15 Jan, three judges at least, every standing entry eligible
@@ -620,8 +620,88 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
   and the announcements. Founders see it all, with every judge's own scores; judges see none of it.
 - **The test round:** the same, under `fifty_to_one/test/` with test entries and test judges, no dates,
   kept wholly apart. "Clear test entries" removes the test round (the test panel stays).
-- **Not built:** part 4's "Remind those still reading" (it would email the judges; no brief asked for
-  it), rounds two and three, the final. The note stays sealed: no one but its judge sees it yet.
+- **Not built:** rounds two and three, the final. The note stays sealed: no one but its judge sees it
+  yet. ("Remind those still reading" was built in FTO-3.5, below.)
+
+### The judges' emails (FTO-3.5; the mock approved 10 Dec 2026)
+
+Words and layouts: `app/lib/fiftyToOneJudgeMail.js`, word for word from the mock. Sending:
+`functions/api/fifty-to-one/_judgeMail.js`. Tests: `tests/ci/fifty-to-one-judge-mail.test.mjs` (every
+subject and line pinned) and `tests/fifty-to-one/judge-mail.emulator.test.mjs` (every trigger, for real).
+
+**Ikenna's rulings (10 Dec 2026).** (1) These emails and no others: the welcome; round one is open; an
+entry added (a third reading, a tie reading, from another judge's pile); the reminder, automatic and by
+hand; round one is closed. (2) Automatic reminders at 09:00 London on Thursday 21 and Sunday 24
+January, and at 09:00 on the day any later reading is due; "Remind those still reading" reaches each
+judge at most once every 12 hours. (3) Entries handed over after the deadline are due Tuesday 26
+January, like third readings; tie readings Wednesday 27 January; every due time is 23:59 London time,
+with "If you’re in Nigeria, that’s 00:59 the next morning." (4) Entries by number only: never a title,
+a writer's name or any text from an entry. (5) The wording as drawn.
+
+| email | when | to |
+|---|---|---|
+| Welcome | a founder grants access; for a judge granted before FTO-3.5, only when a founder presses **Send the welcome** beside them (shown until one has gone) | that judge |
+| Round one is open | a founder presses **Open round one** | each judge with a pile, with their own count |
+| An entry added | a third reading (due Tue 26 Jan); a tie reading (Wed 27 Jan); a step-aside (Sun 24 Jan, or Tue 26 Jan once past the deadline); a founder's hand-over (Tue 26 Jan). Entries that reach a judge together go in one email | the judge it goes to |
+| Reminder | the first mail tick from 09:00 London on Thu 21 and Sun 24 Jan, to every judge with entries still to score; and from 09:00 on the day any other reading is due, to the judge who still has it. Real round only | one email per judge, covering everything they still have to score, each with its due date |
+| Reminder, by hand | **Remind those still reading**, at once; each judge at most once every 12 hours (counting every reminder). The admin shows who it would reach and when each was last reminded | judges with entries still to score |
+| Round one is closed | the round's result is final (after any tie readings) | every judge on the panel |
+
+- **The deploy sends nothing.** A welcome needs `judges/{uid}/welcomeAt`, written by a grant or by "Send
+  the welcome"; everything else needs `mail: true` on the round, written when it opens. A round opened,
+  or a judge granted, before FTO-3.5 has neither.
+- **Once each** (the entrant emails' path): each email has a key (`welcome_{uid}_{welcomeAt}`,
+  `open_{uid}_{openedAt}`, `added_{uid}_{at}`, `remind_{uid}_{YYYY-MM-DD}` or `remind_{uid}_h{at}`,
+  `closed_{uid}_{closedAt}`), claimed create-only in `fifty_to_one/judge_mail/{key}` (the test round:
+  `test/judge_mail/`), and Resend's idempotency key is `fifty-to-one-judge-<key>` (`-test-` in the test
+  round) for every attempt. The action sends at once (`waitUntil`); the mail tick, every 15 minutes,
+  sends what the clock made due and retries what didn't go: six attempts or 23 hours, then `gave_up`
+  (a given-up welcome brings the button back).
+- **Planned from the round as it stands**, every time: nothing goes to a judge no longer on the panel,
+  or about an entry that has left the round or that the judge has already scored. A claimed email that
+  stops being due is closed `void`. Anything not sent within 23 hours of its moment is dropped.
+- **The address** is read from the judge's account at send time; the ledger keeps the uid. Logs print
+  counts only (`judges: planned= due= sent= failed= gaveUp= void= raced=`).
+- `rounds/one/reminders/{uid}` = the time of a founder's last "Remind those still reading" for that
+  judge (compare-and-swap, so two presses can't both send).
+- **The pile shows the same due dates** as the emails, tie readings and hand-overs included.
+- **Lines the mock doesn't draw**, made from its nearest case (`DERIVED_LINES`): several third readings
+  reaching one judge at once (a tie at 25th can do it), and the box's plural label ENTRIES. Zero scored
+  in a reminder reads "none" (see FTO-3.5's report).
+
+**The test round** sends the same emails to test judges only, each subject starting "[Test] ", with the
+real round's dates and the room's link opening the test round. No automatic reminders (it has no
+dates); the button works.
+
+#### Seeing every email in the test round (Ikenna, on the live site)
+
+No commands. Use a second Calvary account of your own (with a confirmed email) as a test judge, so the
+emails arrive where you can read them, and have three test judges in all (the test round needs three).
+
+1. Open **calvaryscribblings.co.uk/admin/fifty-to-one**, go to **Judging**, and press **Test round**.
+2. **The welcome.** Under **The test panel**, type a name and the account's email and press **Make them
+   a judge**. Within a minute that inbox has **[Test] You’re a Fifty to One judge**. For a test judge
+   granted before this round, press **Send the welcome** beside them instead.
+3. You need test entries cleared for the judges: turn test mode on, enter at least three times (see
+   "The live trial" above), and have the names keeper clear each copy.
+4. **Round one is open.** Press **Open round one**. Each test judge gets **[Test] Fifty to One: your
+   round-one entries are ready**, with their own count. Its button opens the test room.
+5. **An entry added, from another pile.** As a test judge, open the room from that email, read an entry
+   and press **I recognise this entry**. The judge it goes to gets **[Test] Fifty to One: an entry for
+   your pile (T-…)**.
+6. **A third reading.** Have the two judges on one entry submit scores five or more apart (say 2 and
+   9). The third judge gets **[Test] Fifty to One: a third reading for you (T-…)**.
+7. **The reminder.** Back on the admin page, the progress table shows **Last reminded**; press
+   **Remind those still reading**. Each judge with entries still to score gets **[Test] Fifty to One: …
+   still to score**. Pressing again within 12 hours reaches nobody.
+8. **From another pile, handed over.** Press **Hand over what’s left** beside a judge with unscored
+   entries. Each judge who receives some gets one email for all of theirs.
+9. **A tie reading** needs a tie at 25th place, so more than 25 test entries: skip it unless you want
+   to see it. Its email reads like step 6, due Wednesday 27 January.
+10. **Round one is closed.** Once every score is in, press **Close round one**. Every test judge gets
+    **[Test] Fifty to One: round one is closed — thank you**.
+11. Press **Clear test entries** when you're done. The test panel stays; its welcomes are not sent
+    again.
 
 ## For the judging build (contract)
 

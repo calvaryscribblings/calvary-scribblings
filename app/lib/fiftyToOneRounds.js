@@ -39,6 +39,23 @@ export const ROUND_ONE = Object.freeze({
 });
 export const NOTE_MAX = 4_000;
 
+// FTO-3.5 (Ikenna's rulings 2 and 3, 10 Dec 2026): when each reading is due, always 23:59 London time
+// on the day. Round one's own pile: Sunday 24 January. A third reading, or an entry handed over after the
+// deadline: Tuesday 26 January. A tie reading: Wednesday 27 January. An entry a judge stepped aside on
+// keeps the round's date, unless it moved after the deadline, when it is due as a handed-over one.
+export const DUE = Object.freeze({
+  round: Object.freeze({ key: 'round', day: '2027-01-24', label: 'Sunday 24 January' }),
+  later: Object.freeze({ key: 'later', day: '2027-01-26', label: 'Tuesday 26 January' }),
+  tie: Object.freeze({ key: 'tie', day: '2027-01-27', label: 'Wednesday 27 January' }),
+});
+/** When an assignment ({ kind, at }) is due: one of DUE. */
+export function dueOf(a) {
+  if (a?.kind === 'tie') return DUE.tie;
+  if (a?.kind === 'third' || a?.kind === 'handover') return DUE.later;
+  if (a?.kind === 'stepped' && Number(a.at) >= ROUND_ONE_DEADLINE_MS) return DUE.later;
+  return DUE.round;
+}
+
 export const ROUND_PATHS = Object.freeze({
   judges: (test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}judges`,
   judge: (uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}judges/${uid}`,
@@ -47,6 +64,9 @@ export const ROUND_PATHS = Object.freeze({
   assignment: (uid, no, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/one/piles/${uid}/${no}`,
   score: (no, uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/one/scores/${no}/${uid}`,
   third: (no, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/one/thirds/${no}`,
+  // FTO-3.5: the judges' emails' ledger, and a founder's last 'Remind those still reading', by judge
+  judgeMail: (test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}judge_mail`,
+  reminded: (uid, test = false) => `${FTO_ROOT}/${test ? 'test/' : ''}rounds/one/reminders/${uid}`,
 });
 
 export const isScore = (n) => Number.isInteger(n) && n >= 1 && n <= 10;
@@ -137,7 +157,7 @@ export function pileFor(round, uid, activeNos) {
     if (!live(a) || !activeNos.has(no)) continue;
     const s = round?.scores?.[no]?.[uid] || {};
     items.push({
-      no, kind: a.kind, at: a.at,
+      no, kind: a.kind, at: a.at, due: dueOf(a).label,
       state: s.submittedAt ? 'scored' : (isScore(s.score) || s.openedAt) ? 'in_progress' : 'to_read',
       score: isScore(s.score) ? s.score : null, submittedAt: s.submittedAt || null,
     });

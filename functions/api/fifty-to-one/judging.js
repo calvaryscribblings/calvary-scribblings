@@ -20,11 +20,12 @@ import { lookupUser } from '../bookstore/_lib.js';
 import { isId } from '../../../app/lib/ids.js';
 import { ENTRIES_BUCKET } from '../../../app/lib/fiftyToOneEntry.js';
 import {
-  ROUND_PATHS, ROUND_ONE, NOTE_MAX, isScore, pileFor, needsThird, leastBusy, holdersOf,
+  ROUND_PATHS, ROUND_ONE, NOTE_MAX, isScore, pileFor, needsThird, leastBusy, holdersOf, dueOf,
 } from '../../../app/lib/fiftyToOneRounds.js';
 import { json, patchRoot, putIfAbsent, serviceTokenWithStorage } from './_fto.js';
 import { logAccess } from './_team.js';
 import { roundContext, judgesCopyReady } from './_rounds.js';
+import { sendSoon } from './_judgeMail.js';
 
 const GCS = 'https://storage.googleapis.com';
 const A = (test, action) => `${test ? 'test_' : ''}${action}`;
@@ -37,7 +38,8 @@ async function readJson(token, object) {
   return res.json();
 }
 
-export async function handleJudging({ request, env }, { now = Date.now() } = {}) {
+export async function handleJudging(context, { now = Date.now() } = {}) {
+  const { request, env } = context;
   const auth = request.headers.get('authorization') ?? '';
   const idToken = auth.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!idToken) return json({ error: 'Sign in again.' }, 401);
@@ -89,7 +91,7 @@ export async function handleJudging({ request, env }, { now = Date.now() } = {})
       if (!mineScore.openedAt) await patchRoot(env, token, { [`${scorePath}/openedAt`]: now });
       await logAccess(env, token, { by: uid, action: A(test, 'judge:read'), target: no, at: now });
       return json({
-        entryNo: no, title: ctx.entries[no]?.title ?? null, judge: { name }, round: roundInfo, kind: mine.kind,
+        entryNo: no, title: ctx.entries[no]?.title ?? null, judge: { name }, round: roundInfo, kind: mine.kind, due: dueOf(mine).label,
         words: Number(j.words) || null, synopsis: j.synopsis || '', paragraphs: (j.paragraphs || []).slice(0, upTo),
         endsAt: upTo < (j.paragraphs || []).length ? ROUND_ONE.cut : null,
         score: isScore(mineScore.score) ? mineScore.score : null, note: mineScore.note || '', savedAt: mineScore.savedAt || null,
@@ -126,6 +128,7 @@ export async function handleJudging({ request, env }, { now = Date.now() } = {})
         if (to && await putIfAbsent(env, token, ROUND_PATHS.third(no, test), { uid: to, at: now })) {
           await patchRoot(env, token, { [ROUND_PATHS.assignment(to, no, test)]: { kind: 'third', at: now } });
           await logAccess(env, token, { by: 'system', action: A(test, 'round:third'), target: no, at: now });
+          sendSoon(context, token, { test, now });   // FTO-3.5: the third reader's email
           third = true;
         } else if (!to) {
           await patchRoot(env, token, { [`${ROUND_PATHS.round(test)}/unassigned/${no}`]: true });
@@ -145,6 +148,7 @@ export async function handleJudging({ request, env }, { now = Date.now() } = {})
     if (mine.kind === 'tie' && to) updates[`${ROUND_PATHS.round(test)}/ties/${no}`] = { uid: to, at: now };
     await patchRoot(env, token, updates);
     await logAccess(env, token, { by: uid, action: A(test, 'judge:step_aside'), target: no, at: now });
+    if (to) sendSoon(context, token, { test, now });   // FTO-3.5: the email to the judge it went to
     return json({ entryNo: no, steppedAside: true });
   } catch (e) {
     console.error('[fifty-to-one/judging] failed:', String(e?.message || e).slice(0, 40));

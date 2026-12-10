@@ -5,6 +5,9 @@
 // sealed, "Open round one", handing a judge's unscored entries on after the deadline, "Close round
 // one", and the result with every judge's own scores. The same on the TEST round, kept apart. The
 // server decides (functions/api/fifty-to-one/rounds.js); this only draws what it is given.
+// FTO-3.5 (the judges' emails): "Send the welcome" beside a judge given access before the emails were
+// built, until it has gone; when each judge was last reminded; and "Remind those still reading", with
+// who it would reach now (each judge at most once every 12 hours).
 
 import { useEffect, useState, useCallback } from 'react';
 
@@ -60,6 +63,9 @@ const ago = (ms, now) => {
   const days = Math.round((now - ms) / 86_400_000);
   return `${days} days ago`;
 };
+const WELCOME = { queued: 'Welcome on its way', sending: 'Welcome on its way', failed: 'Welcome not sent yet; trying again', sent: 'Welcome sent' };
+const whenShort = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const andList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const Lock = () => <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B23A0" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: '0 0 auto' }}><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>;
 
 export default function JudgingAdmin({ user }) {
@@ -88,6 +94,9 @@ export default function JudgingAdmin({ user }) {
   if (!d) return <section style={S.panel} data-judging-admin>{err && <p style={S.err} role="alert">{err}</p>}</section>;
   const r = d.round;
   const names = Object.fromEntries(d.judges.map((j) => [j.uid, j.name]));
+  const reminded = Object.fromEntries((r?.reminders || []).map((x) => [x.uid, x]));
+  const reach = (r?.reminders || []).filter((x) => x.wouldReach).map((x) => names[x.uid] || '—');
+  const rested = (r?.reminders || []).filter((x) => x.left && !x.wouldReach).map((x) => `${names[x.uid] || '—'} (again from ${whenShort(x.nextFrom)})`);
   return (
     <section style={S.panel} data-judging-admin data-test-round={test ? 'on' : 'off'}>
       <p style={S.kicker}>FIFTY TO ONE · ADMIN{test ? ' · TEST ROUND' : ''}</p>
@@ -110,6 +119,11 @@ export default function JudgingAdmin({ user }) {
               <tr key={j.uid} data-judge={j.uid}>
                 <th scope="row" style={{ ...S.td, fontWeight: 700 }}>{j.name}{j.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
                 <td style={{ ...S.td, fontSize: 16, color: '#5E5470' }}>account ending {j.uid.slice(-6)}</td>
+                <td style={{ ...S.td, fontSize: 16 }} data-welcome={j.welcome?.state || 'none'}>
+                  {j.canSendWelcome
+                    ? <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'sendWelcome', uid: j.uid }, `Send ${j.name} the judges’ welcome email?`)}>Send the welcome</button>
+                    : <span style={{ fontStyle: 'italic', color: '#5E5470' }}>{WELCOME[j.welcome?.state] || ''}{j.welcome?.state === 'sent' && j.welcome.at ? `, ${whenShort(j.welcome.at)}` : ''}</span>}
+                </td>
                 <td style={S.td}>{!r && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</button>}</td>
               </tr>
             ))}
@@ -123,7 +137,7 @@ export default function JudgingAdmin({ user }) {
             <button type="submit" disabled={busy || !email.trim() || !name.trim()} style={S.primary}>Make them a judge</button>
           </form>
         )}
-        <p style={S.quiet}>The account must exist with a confirmed email; only its user ID is kept, with the name you type, which goes across every page they read. The names keeper can’t be a judge (rule 8.2). Every grant and removal is logged.</p>
+        <p style={S.quiet}>The account must exist with a confirmed email; only its user ID is kept, with the name you type, which goes across every page they read. The names keeper can’t be a judge (rule 8.2). Every grant and removal is logged. A new judge gets the welcome email at once.</p>
       </section>
 
       <section style={{ marginTop: 32 }} data-round-one={r ? r.state : 'not_open'}>
@@ -138,7 +152,7 @@ export default function JudgingAdmin({ user }) {
           <>
             <div style={S.seal} data-sealed><Lock /><p style={{ margin: 0, fontSize: 19, fontWeight: 600, lineHeight: 1.4, color: '#2D2140' }}>Scores are sealed. Nobody sees them, you included, until you close the round.</p></div>
             <table style={S.table} data-progress>
-              <thead><tr><th scope="col" style={{ ...S.th, width: '34%' }}>JUDGE</th><th scope="col" style={S.th}>SCORED</th><th scope="col" style={S.th}>THIRD READS</th><th scope="col" style={S.th}>LAST IN</th><th scope="col" style={S.th}><span style={{ position: 'absolute', left: -9999 }}>Hand over</span></th></tr></thead>
+              <thead><tr><th scope="col" style={{ ...S.th, width: '34%' }}>JUDGE</th><th scope="col" style={S.th}>SCORED</th><th scope="col" style={S.th}>THIRD READS</th><th scope="col" style={S.th}>LAST IN</th><th scope="col" style={S.th}>LAST REMINDED</th><th scope="col" style={S.th}><span style={{ position: 'absolute', left: -9999 }}>Hand over</span></th></tr></thead>
               <tbody>
                 {r.progress.map((p) => (
                   <tr key={p.uid} data-progress-row={p.uid}>
@@ -146,6 +160,7 @@ export default function JudgingAdmin({ user }) {
                     <td style={S.td}>{p.scored} of {p.of}</td>
                     <td style={S.td}>{p.thirdsWaiting ? `${p.thirdsWaiting} waiting` : p.thirdsDone ? `${p.thirdsDone} done` : 'None'}</td>
                     <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
+                    <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
                     <td style={S.td}>{r.canHandOver && p.scored < p.of && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'handover', uid: p.uid }, `Hand ${names[p.uid]}’s ${p.of - p.scored} unscored entries to the least busy judges?`)}>Hand over what’s left</button>}</td>
                   </tr>
                 ))}
@@ -153,9 +168,15 @@ export default function JudgingAdmin({ user }) {
             </table>
             {r.unassigned.length > 0 && <p style={S.err}>No judge was free to take {r.unassigned.join(', ')}.</p>}
             {r.state === 'settling' && <p style={{ ...S.quiet, fontSize: 18 }} data-settling>A tie at 25th place has gone to third readings (rule 8.3): {r.tieReading.map((t) => t.no).join(', ')}. Close the round again once they are in.</p>}
-            <div style={{ marginTop: 20 }}>
+            <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 16px' }}>
+            <div data-remind>
+              <button type="button" disabled={busy || !reach.length} style={reach.length ? S.ghost : S.off} onClick={() => act({ action: 'remind' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</button>
+              <p style={{ ...S.quiet, maxWidth: 360 }}>{reach.length ? `It would reach ${andList(reach)}.` : 'Nobody to remind just now.'} Each judge at most once every 12 hours.{rested.length ? ` Reminded lately: ${andList(rested)}.` : ''}</p>
+            </div>
+            <div>
               <button type="button" disabled={busy || !r.canClose} style={r.canClose ? S.primary : S.off} onClick={() => act({ action: 'close' }, 'Close round one? The marks are worked out and the longlist made.')}>Close round one</button>
               <p style={S.quiet}>{test ? 'Opens once every score and third read is in.' : 'Opens at 00:00 on Monday 25 January, once every score and third read is in.'}</p>
+            </div>
             </div>
           </>
         )}

@@ -95,7 +95,8 @@ test('judges: granted by email with their panel name; the names keeper, an unkno
   const ok = await rounds(founder.idToken, { action: 'grantJudge', email: judges[0].email, name: 'Ever Obi' });
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.body.judges.map((j) => j.name), ['Ever Obi']);
-  assert.deepEqual(Object.keys(await get(ROUND_PATHS.judge(judges[0].uid))).sort(), ['grantedAt', 'grantedBy', 'name'], 'only the uid as the key, never the email');
+  // FTO-3.5: `welcomeAt` makes the welcome email due
+  assert.deepEqual(Object.keys(await get(ROUND_PATHS.judge(judges[0].uid))).sort(), ['grantedAt', 'grantedBy', 'name', 'welcomeAt'], 'only the uid as the key, never the email');
   assert.equal((await rounds(founder.idToken, { action: 'grantJudge', email: judges[0].email, name: 'Ever Obi' })).body.code, 'exists');
   // founders can be judges
   assert.equal((await rounds(founder.idToken, { action: 'grantJudge', email: founder.email, name: 'Ikenna Okpara' })).status, 200);

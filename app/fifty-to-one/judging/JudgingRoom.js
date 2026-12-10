@@ -137,7 +137,7 @@ export default function JudgingRoom() {
   );
 }
 
-function Card({ item, kind, test, dueThird }) {
+function Card({ item, kind, test, dueThird, roundDue }) {
   const third = item.kind === 'third' || item.kind === 'tie';
   let sub, badge, button;
   if (item.state === 'scored') {
@@ -145,8 +145,11 @@ function Card({ item, kind, test, dueThird }) {
     badge = <span className="ftj-badge done">Your score: {item.score}</span>;
     button = <button type="button" className="ftj-again" onClick={() => go(item.no, test)}>Look again</button>;
   } else {
-    if (third && kind === 'third') sub = item.kind === 'tie' ? `It tied for 25th place, so yours is a third reading (rule 8.3). Due ${dueThird}.` : `Its two scores were five or more apart, so yours is the third. Due ${dueThird}.`;
-    else sub = item.score ? `Scored ${item.score}, not submitted yet` : item.state === 'in_progress' ? 'Opened, not scored yet' : 'Not opened yet';
+    // FTO-3.5: each reading's own due date, the same as its email's (a tie reading 27 January; one handed
+    // over after the deadline 26 January)
+    const due = item.due || dueThird;
+    if (third && kind === 'third') sub = item.kind === 'tie' ? `It tied for 25th place, so yours is a third reading (rule 8.3). Due ${due}.` : `Its two scores were five or more apart, so yours is the third. Due ${due}.`;
+    else sub = `${item.score ? `Scored ${item.score}, not submitted yet` : item.state === 'in_progress' ? 'Opened, not scored yet' : 'Not opened yet'}${item.due && item.due !== roundDue ? `. Due ${item.due}.` : ''}`;
     badge = item.state === 'in_progress' ? <span className="ftj-badge prog">In progress</span> : <span className="ftj-badge">To read</span>;
     button = <button type="button" className="ftj-go" onClick={() => go(item.no, test)}>{item.state === 'in_progress' ? 'Carry on' : 'Read'}</button>;
   }
@@ -159,7 +162,7 @@ function Card({ item, kind, test, dueThird }) {
   );
 }
 
-function Section({ title, items, show, kind, test, dueThird, testid }) {
+function Section({ title, items, show, kind, test, dueThird, roundDue, testid }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
   const shown = all ? items : items.slice(0, show);
@@ -167,7 +170,7 @@ function Section({ title, items, show, kind, test, dueThird, testid }) {
     <section data-pile-section={testid}>
       <h2 className="ftj-h2">{title} · {items.length}</h2>
       <div className="ftj-list">
-        {shown.map((i) => <Card key={i.no} item={i} kind={kind} test={test} dueThird={dueThird} />)}
+        {shown.map((i) => <Card key={i.no} item={i} kind={kind} test={test} dueThird={dueThird} roundDue={roundDue} />)}
         {items.length > shown.length && <button type="button" className="ftj-more" onClick={() => setAll(true)}>Show the other {items.length - shown.length}</button>}
       </div>
     </section>
@@ -203,8 +206,8 @@ function Pile({ user, test }) {
       </section>
       <main className="ftj-main">
         <div className="ftj-seal" data-sealed><Lock /><p>Your scores are sealed. Nobody sees them, and you see no one else’s, until the round closes. Every entry here reaches you without its writer’s name.</p></div>
-        <Section title="THIRD READ" items={p.thirds} show={50} kind="third" test={test} dueThird={d.round.thirdDue} testid="third" />
-        <Section title="STILL TO SCORE" items={p.toScore} show={4} kind="score" test={test} testid="to_score" />
+        <Section title="THIRD READ" items={p.thirds} show={50} kind="third" test={test} dueThird={d.round.thirdDue} roundDue={d.round.due} testid="third" />
+        <Section title="STILL TO SCORE" items={p.toScore} show={4} kind="score" test={test} roundDue={d.round.due} testid="to_score" />
         <Section title="SCORED" items={p.scored} show={2} kind="scored" test={test} testid="scored" />
       </main>
     </>
@@ -264,7 +267,7 @@ function Reading({ user, no, test }) {
       <style>{PRINT_BLANK}</style>
       <div className="ftj-topbar"><div className="ftj-topbar-in">
         <button type="button" className="ftj-back" onClick={() => go(null, test)}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A1A85" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>Back to your pile</button>
-        <p className="ftj-due">{d.round.name.toUpperCase()} · DUE {d.round.due.toUpperCase()}</p>
+        <p className="ftj-due">{d.round.name.toUpperCase()} · DUE {(d.due || d.round.due).toUpperCase()}</p>
       </div></div>
       <div className="ftj-read">
         <article className="ftj-article" data-reading={no} onCopy={block} onCut={block} onContextMenu={block} onDragStart={block}>

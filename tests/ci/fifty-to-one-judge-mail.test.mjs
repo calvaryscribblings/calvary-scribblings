@@ -1,0 +1,274 @@
+// FTO-3.5 — the judges' emails (app/lib/fiftyToOneJudgeMail.js): every subject, heading and line pinned
+// to the mock Ikenna approved on 10 Dec 2026, word for word; the numbers rule; entries by number only;
+// and when each goes (planJudgeMail), clock and all. Pure: no network.
+//
+//   node --test tests/ci/fifty-to-one-judge-mail.test.mjs      (npm run test:ci)
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  composeJudgeMail, planJudgeMail, reminderFor, lastRemindedAt, inWords, listOf, entryNo,
+  JUDGE_LINES, JUDGE_SUBJECTS, DERIVED_LINES, ROOM_URL, WINDOW_MS,
+} from '../../app/lib/fiftyToOneJudgeMail.js';
+import { DUE, dueOf, ROUND_ONE_DEADLINE_MS } from '../../app/lib/fiftyToOneRounds.js';
+import { londonWallToUtcMs } from '../../app/lib/londonTime.js';
+
+const NIGERIA = 'If you’re in Nigeria, that’s 00:59 the next morning.';
+const FOOTER = 'You’re receiving this because you’re a Fifty to One judge. Questions? Reply to this email.';
+const unescape = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** The HTML's words, tags gone, entities read, spaces collapsed: what a reader sees. */
+const seen = (html) => unescape(html.replace(/<head>[\s\S]*?<\/head>/, '').replace(/<\/?span[^>]*>/g, '').replace(/<[^>]+>/g, ' ')).replace(/&times;/g, '×').replace(/&middot;/g, '·').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+/** Both versions say it. */
+function says(m, line) {
+  assert.ok(seen(m.html).includes(line), `HTML: ${line}`);
+  assert.ok(m.text.includes(line), `text: ${line}`);
+}
+const items = (n, due = DUE.round, kind = 'first', from = 1) => Array.from({ length: n }, (_, i) => ({ no: `F2O-${String(from + i).padStart(3, '0')}`, kind, due }));
+
+test('the welcome: the mock’s part 1, word for word; given access after round one opened, no OPENS row and no "until then" line', () => {
+  const m = composeJudgeMail('welcome', { opened: false });
+  assert.equal(m.subject, 'You’re a Fifty to One judge');
+  for (const l of ['FIFTY TO ONE · JUDGING', 'Your judging room is ready.',
+    'Thank you for judging Fifty to One. Your Calvary account can now open the judging room, where you’ll read and score your entries.',
+    'THE JUDGING ROOM', 'calvaryscribblings.co.uk/fifty-to-one/judging', 'SIGN IN WITH', 'The Calvary account for this email address',
+    'ROUND ONE OPENS', 'Friday 15 January 2027',
+    'The room stays empty until then. We’ll email you as soon as your entries are ready to read.',
+    'Everything in the room is confidential, as rule 8.8 says, and the judges’ guide we sent you walks through every step.',
+    'OPEN THE JUDGING ROOM', 'With thanks,', 'The Fifty to One team', 'Calvary Scribblings and Linea House Publishing', FOOTER]) says(m, l);
+  assert.ok(m.html.includes(`href="${ROOM_URL}"`));
+  const late = composeJudgeMail('welcome', { opened: true });
+  for (const gone of ['ROUND ONE OPENS', 'Friday 15 January 2027', 'The room stays empty until then.']) {
+    assert.ok(!late.html.includes(gone) && !late.text.includes(gone), gone);
+  }
+  says(late, 'Everything in the room is confidential, as rule 8.8 says, and the judges’ guide we sent you walks through every step.');
+});
+
+test('round one is open: part 2, with the judge’s own count in figures; due Sunday 24 January with the Nigeria line', () => {
+  const m = composeJudgeMail('open', { count: 20 });
+  assert.equal(m.subject, 'Fifty to One: your round-one entries are ready');
+  for (const l of ['FIFTY TO ONE · ROUND ONE', 'Your entries are ready to read.',
+    'Round one of Fifty to One is open. For each entry in your pile, read the synopsis and the first 5,000 words, then score it out of ten against one question: how much do I want to read the rest of this book?',
+    'YOUR PILE', '20 entries', 'SCORES DUE', 'Sunday 24 January, 23:59 London time', NIGERIA,
+    'Every entry reaches you without its writer’s name. If you recognise one — a writer you know, or a book you’ve edited or seen before — press ‘I recognise this entry’ before you score it, and another judge will read it in your place.',
+    'OPEN THE JUDGING ROOM', FOOTER]) says(m, l);
+  says(composeJudgeMail('open', { count: 1 }), '1 entry');
+  assert.equal(composeJudgeMail('open', { count: 17 }).text.includes('17 entries'), true);
+});
+
+test('an entry added: a third reading (part 3), a tie reading, from another pile, and several at once (part 6), each due on its ruled day', () => {
+  const third = composeJudgeMail('added', { kind: 'third', nos: ['F2O-017'], due: DUE.later });
+  assert.equal(third.subject, 'Fifty to One: a third reading for you (F2O-017)');
+  for (const l of ['A third reading for you.',
+    'The first two scores for F2O-017 were five or more points apart, so it needs a third reading (rule 8.3). You’ll find it at the top of your pile, marked in gold.',
+    'ENTRY', 'F2O-017', 'DUE', 'Tuesday 26 January, 23:59 London time', NIGERIA,
+    'The first two scores stay sealed, so read it just as you would any other.', 'OPEN THE JUDGING ROOM']) says(third, l);
+
+  const tie = composeJudgeMail('added', { kind: 'tie', nos: ['F2O-038'], due: DUE.tie });
+  assert.equal(tie.subject, 'Fifty to One: a third reading for you (F2O-038)');
+  for (const l of ['A third reading for you.', 'F2O-038 needs a third reading (rule 8.3). You’ll find it at the top of your pile.', 'Wednesday 27 January, 23:59 London time', NIGERIA]) says(tie, l);
+
+  const moved = composeJudgeMail('added', { kind: 'moved', nos: ['F2O-029'], due: DUE.round });
+  assert.equal(moved.subject, 'Fifty to One: an entry for your pile (F2O-029)');
+  for (const l of ['One more entry for you.', 'F2O-029 has come to you from another judge’s pile, so it’s yours to read and score.', 'Sunday 24 January, 23:59 London time', NIGERIA]) says(moved, l);
+  assert.ok(!moved.text.includes('stay sealed'), 'no sealed scores to speak of on an entry from another pile');
+
+  const many = composeJudgeMail('added', { kind: 'moved', nos: ['F2O-004', 'F2O-019', 'F2O-033'], due: DUE.later });
+  assert.equal(many.subject, 'Fifty to One: three entries for your pile');
+  for (const l of ['Three more entries for you.', 'F2O-004, F2O-019 and F2O-033 have come to you from another judge’s pile.', 'Tuesday 26 January, 23:59 London time']) says(many, l);
+  assert.ok(!many.text.includes('F2O-019, and'), 'no comma before "and"');
+});
+
+test('the reminder: part 4, "one left" and "a third reading not yet scored" from part 6; one to ten in words, 11 up in figures', () => {
+  const m = composeJudgeMail('remind', { items: items(6), of: 20 });
+  assert.equal(m.subject, 'Fifty to One: six entries still to score');
+  for (const l of ['FIFTY TO ONE · ROUND ONE', 'Six entries still to score.',
+    'A reminder that round one’s scores are due soon. You’ve scored 14 of your 20 entries — thank you — and six are still to go.',
+    'STILL TO SCORE', '6 of 20', 'SCORES DUE', 'Sunday 24 January, 23:59 London time', NIGERIA,
+    'If you can’t finish in time, reply to this email and let us know.', 'OPEN THE JUDGING ROOM']) says(m, l);
+
+  const one = composeJudgeMail('remind', { items: items(1), of: 20 });
+  assert.equal(one.subject, 'Fifty to One: one entry still to score');
+  for (const l of ['One entry still to score.', 'You’ve scored 19 of your 20 entries — thank you — and one is still to go.', '1 of 20']) says(one, l);
+
+  const t = composeJudgeMail('remind', { items: [{ no: 'F2O-017', kind: 'third', due: DUE.later }], of: 21 });
+  assert.equal(t.subject, 'Fifty to One: your third reading is due');
+  for (const l of ['Your third reading is due.', 'A reminder that your third reading of F2O-017 is still to score.', 'Tuesday 26 January, 23:59 London time', NIGERIA]) says(t, l);
+
+  const big = composeJudgeMail('remind', { items: items(12), of: 20 });
+  assert.equal(big.subject, 'Fifty to One: 12 entries still to score');
+  says(big, '12 entries still to score.');
+  says(big, 'You’ve scored eight of your 20 entries — thank you — and 12 are still to go.');
+  says(composeJudgeMail('remind', { items: items(10), of: 10 }), 'Ten entries still to score.');
+
+  // several due dates, each with its own entries
+  const mixed = composeJudgeMail('remind', { items: [...items(2), { no: 'F2O-040', kind: 'third', due: DUE.later }], of: 21 });
+  for (const l of ['3 of 21', 'F2O-001 and F2O-002', 'Sunday 24 January, 23:59 London time', 'F2O-040', 'Tuesday 26 January, 23:59 London time']) says(mixed, l);
+  assert.equal(mixed.text.split(NIGERIA).length - 1, 2, 'the Nigeria line under every due time');
+});
+
+test('round one is closed: part 5, its dates, no button', () => {
+  const m = composeJudgeMail('closed');
+  assert.equal(m.subject, 'Fifty to One: round one is closed — thank you');
+  for (const l of ['Round one is closed.', 'Every score is in, and round one is closed. Thank you.',
+    'Thursday 28 January · The longlist of 25 is announced', 'Friday 29 January · Round two opens', 'Thursday 18 February · Round-two scores are due',
+    'In round two, all five judges read the synopsis and the first 15,000 words of every longlisted novel. We’ll email you when your round-two pile is ready.', FOOTER]) says(m, l);
+  assert.ok(!m.html.includes('OPEN THE JUDGING ROOM') && !m.text.includes('OPEN THE JUDGING ROOM'));
+});
+
+test('the test round: "[Test] " first in every subject, and the room’s link opens the test round', () => {
+  const all = [['welcome', { opened: false }], ['open', { count: 3 }], ['added', { kind: 'tie', nos: ['T-002'], due: DUE.tie }], ['remind', { items: [{ no: 'T-001', kind: 'first', due: DUE.round }], of: 2 }], ['closed', {}]];
+  for (const [k, d] of all) {
+    const real = composeJudgeMail(k, d);
+    const t = composeJudgeMail(k, d, { test: true });
+    assert.equal(t.subject, `[Test] ${real.subject}`);
+    if (k !== 'closed') assert.ok(t.html.includes(`href="${ROOM_URL}?test=1"`) && t.text.includes(`${ROOM_URL}?test=1`), k);
+  }
+});
+
+test('entries by number only (ruling 4): anything but an entry number throws, and nothing else from the data reaches an email', () => {
+  for (const bad of ['The Long Road', 'F2O-17', 'F2O-0170', '<b>F2O-017</b>', 'Ada Obi', '', null]) {
+    assert.throws(() => composeJudgeMail('added', { kind: 'moved', nos: [bad], due: DUE.round }), String(bad));
+    assert.throws(() => composeJudgeMail('remind', { items: [{ no: bad, kind: 'first', due: DUE.round }], of: 3 }), String(bad));
+  }
+  // extra fields (a title, a writer's name) are never read
+  const m = composeJudgeMail('added', { kind: 'third', nos: ['F2O-017'], due: DUE.later, title: 'The Long Road', writer: 'Ada Obi', names: ['Ada Obi'] });
+  assert.ok(!/Long Road|Ada|Obi/.test(m.html + m.text + m.subject));
+  const r = composeJudgeMail('remind', { items: [{ no: 'F2O-001', kind: 'first', due: DUE.round, title: 'The Long Road' }], of: 2, title: 'X' });
+  assert.ok(!/Long Road/.test(r.html + r.text));
+  assert.throws(() => composeJudgeMail('nudge', {}));
+  assert.throws(() => composeJudgeMail('added', { kind: 'third', nos: ['F2O-001'], due: { label: 'Someday' } }));
+});
+
+test('the numbers rule, lists without a comma before "and", and an entry number that never breaks in the HTML', () => {
+  assert.deepEqual([1, 6, 10, 11, 20, 50].map(inWords), ['one', 'six', 'ten', '11', '20', '50']);
+  assert.equal(inWords(0), 'none');
+  assert.equal(listOf(['A']), 'A');
+  assert.equal(listOf(['A', 'B']), 'A and B');
+  assert.equal(listOf(['A', 'B', 'C']), 'A, B and C');
+  assert.equal(entryNo('T-001'), 'T-001');
+  const m = composeJudgeMail('added', { kind: 'moved', nos: ['F2O-004', 'F2O-019', 'F2O-033'], due: DUE.later });
+  for (const no of ['F2O-004', 'F2O-019', 'F2O-033']) {
+    assert.equal((m.html.match(new RegExp(no, 'g')) || []).length, (m.html.match(new RegExp(`<span style="white-space:nowrap">${no}</span>`, 'g')) || []).length, no);
+  }
+});
+
+test('safe for mail apps, the same words in both versions, and every line from the mock’s own list', () => {
+  const m = composeJudgeMail('remind', { items: items(6), of: 20 });
+  assert.ok(!/<style[\s>]/i.test(m.html));
+  assert.ok(m.html.includes("'Cinzel', Georgia") && m.html.includes("'Cormorant Garamond', Georgia"));
+  // every line of the text version is in the HTML too
+  for (const line of m.text.split('\n').filter(Boolean)) {
+    if (line === '—') continue;
+    for (const part of line.split(/: (?=[A-Z0-9h])/)) assert.ok(seen(m.html).includes(part.replace(/^OPEN THE JUDGING ROOM$/, 'OPEN THE JUDGING ROOM')) || part.startsWith('http'), part);
+  }
+  // no straight apostrophes in any line
+  for (const v of [...Object.values(JUDGE_LINES), ...Object.values(DERIVED_LINES)]) {
+    const s = typeof v === 'function' ? v('X', 'Y', 'Z') : JSON.stringify(v);
+    assert.ok(!s.includes("'"), s);
+  }
+  assert.equal(JUDGE_SUBJECTS.oneLeft, 'Fifty to One: one entry still to score');
+  assert.equal(JUDGE_SUBJECTS.thirdDue, 'Fifty to One: your third reading is due');
+  assert.equal(JUDGE_SUBJECTS.movedMany('three'), 'Fifty to One: three entries for your pile');
+});
+
+// ── when each goes ─────────────────────────────────────────────────────────────────────────
+const OPENED = londonWallToUtcMs('2027-01-15T10:00');
+const at = (wall) => londonWallToUtcMs(wall);
+const NOS = new Set(['F2O-001', 'F2O-002', 'F2O-003', 'F2O-004']);
+const JUDGES = { a: { name: 'A', grantedAt: 1 }, b: { name: 'B', grantedAt: 2 }, c: { name: 'C', grantedAt: 3 } };
+function round(extra = {}) {
+  return {
+    state: 'open', openedAt: OPENED, mail: true,
+    piles: {
+      a: { 'F2O-001': { kind: 'first', at: OPENED }, 'F2O-002': { kind: 'first', at: OPENED } },
+      b: { 'F2O-001': { kind: 'first', at: OPENED }, 'F2O-003': { kind: 'first', at: OPENED } },
+      c: { 'F2O-002': { kind: 'first', at: OPENED }, 'F2O-003': { kind: 'first', at: OPENED } },
+    },
+    ...extra,
+  };
+}
+const keys = (m) => [...m.keys()].sort();
+const plan = (r, now, extra = {}) => planJudgeMail({ round: r, judges: JUDGES, activeNos: NOS, now, ...extra });
+
+test('when each goes: nothing without the markers FTO-3.5 writes, so the deploy sends nothing', () => {
+  const old = round(); delete old.mail;
+  assert.equal(plan(old, OPENED + 60_000).size, 0, 'a round opened before FTO-3.5');
+  assert.equal(plan(null, OPENED).size, 0, 'judges granted before FTO-3.5');
+  assert.equal(plan(old, at('2027-01-21T09:30')).size, 0, 'not even the reminders');
+});
+
+test('when each goes: the welcome; round one is open, each with their own count; within 23 hours of the moment only', () => {
+  const judges = { ...JUDGES, a: { ...JUDGES.a, welcomeAt: OPENED - 3_600_000 } };
+  const p = planJudgeMail({ round: round(), judges, activeNos: NOS, now: OPENED + 60_000 });
+  assert.deepEqual(keys(p), [`open_a_${OPENED}`, `open_b_${OPENED}`, `open_c_${OPENED}`, `welcome_a_${OPENED - 3_600_000}`].sort());
+  assert.deepEqual(p.get(`open_a_${OPENED}`).data, { count: 2 });
+  assert.equal(p.get(`welcome_a_${OPENED - 3_600_000}`).data.opened, true);
+  assert.equal(plan(round(), OPENED + WINDOW_MS).size, 0);
+});
+
+test('when each goes: an entry added, grouped by the moment it came; nothing once scored, gone from the round or the judge removed', () => {
+  const t = OPENED + 86_400_000;
+  const r = round();
+  r.piles.c['F2O-001'] = { kind: 'third', at: t };
+  r.piles.a['F2O-003'] = { kind: 'handover', at: t + 5 };
+  r.piles.a['F2O-004'] = { kind: 'handover', at: t + 5 };
+  const p = plan(r, t + 60_000);
+  assert.deepEqual(p.get(`added_c_${t}`).data, { kind: 'third', nos: ['F2O-001'], due: DUE.later });
+  assert.deepEqual(p.get(`added_a_${t + 5}`).data, { kind: 'moved', nos: ['F2O-003', 'F2O-004'], due: DUE.later });
+  // the entry leaves the round, or the judge scores it, or the judge is removed: nothing
+  assert.ok(!planJudgeMail({ round: r, judges: JUDGES, activeNos: new Set(['F2O-002', 'F2O-003', 'F2O-004']), now: t + 60_000 }).has(`added_c_${t}`));
+  assert.ok(!plan({ ...r, scores: { 'F2O-001': { c: { score: 4, submittedAt: t + 1 } } } }, t + 60_000).has(`added_c_${t}`));
+  const { c, ...noC } = JUDGES; void c;
+  assert.ok(![...planJudgeMail({ round: r, judges: noC, activeNos: NOS, now: t + 60_000 }).values()].some((x) => x.uid === 'c'));
+  // a handed-over entry stepped aside on is no longer that judge's
+  r.piles.a['F2O-004'].steppedAside = t + 10;
+  assert.deepEqual(plan(r, t + 60_000).get(`added_a_${t + 5}`).data.nos, ['F2O-003']);
+});
+
+test('the due dates (rulings 2 and 3): the round’s pile Sunday 24, a third reading or a hand-over Tuesday 26, a tie Wednesday 27', () => {
+  assert.equal(dueOf({ kind: 'first' }), DUE.round);
+  assert.equal(dueOf({ kind: 'stepped', at: OPENED }), DUE.round);
+  assert.equal(dueOf({ kind: 'stepped', at: ROUND_ONE_DEADLINE_MS + 1 }), DUE.later, 'stepped aside after the deadline: as a hand-over');
+  assert.equal(dueOf({ kind: 'third' }), DUE.later);
+  assert.equal(dueOf({ kind: 'handover' }), DUE.later);
+  assert.equal(dueOf({ kind: 'tie' }), DUE.tie);
+});
+
+test('the reminders: the first tick from 09:00 London on Thu 21 and Sun 24 Jan to everyone still reading; 09:00 on the day any other reading is due to its judge; never in the test round', () => {
+  const r = round({ scores: { 'F2O-002': { c: { score: 5, submittedAt: OPENED + 1 } }, 'F2O-003': { c: { score: 5, submittedAt: OPENED + 1 } } } });
+  assert.equal([...plan(r, at('2027-01-21T08:59')).values()].filter((x) => x.kind === 'remind').length, 0, '08:59: not yet');
+  const nine = plan(r, at('2027-01-21T09:00'));
+  assert.deepEqual([...nine.values()].filter((x) => x.kind === 'remind').map((x) => x.key).sort(), ['remind_a_2027-01-21', 'remind_b_2027-01-21'], 'c has scored everything');
+  assert.deepEqual(nine.get('remind_a_2027-01-21').data, reminderFor(r, 'a', NOS));
+  assert.ok(plan(r, at('2027-01-21T23:30')).has('remind_a_2027-01-21'), 'a tick later that day still sends it');
+  assert.ok(!plan(r, at('2027-01-22T09:30')).has('remind_a_2027-01-22'), 'Friday: no reminder');
+  assert.ok(plan(r, at('2027-01-24T09:00')).has('remind_b_2027-01-24'));
+  // the 26th: only a judge who still has a reading due that day
+  const r26 = round({ state: 'open', scores: Object.fromEntries(['F2O-001', 'F2O-002', 'F2O-003'].map((n) => [n, { a: { score: 5, submittedAt: 1 }, b: { score: 5, submittedAt: 1 }, c: { score: 5, submittedAt: 1 } }])) });
+  r26.piles.c['F2O-004'] = { kind: 'handover', at: ROUND_ONE_DEADLINE_MS + 3_600_000 };
+  assert.deepEqual([...plan(r26, at('2027-01-26T09:05')).values()].filter((x) => x.kind === 'remind').map((x) => x.key), ['remind_c_2027-01-26']);
+  assert.deepEqual([...plan(r26, at('2027-01-25T09:05')).values()].filter((x) => x.kind === 'remind'), [], 'Monday 25: nothing is due');
+  r26.piles.b['F2O-004'] = { kind: 'tie', at: ROUND_ONE_DEADLINE_MS + 7_200_000 };
+  assert.deepEqual([...plan(r26, at('2027-01-27T09:00')).values()].filter((x) => x.kind === 'remind').map((x) => x.key), ['remind_b_2027-01-27']);
+  // the test round: no automatic reminders at all
+  assert.equal([...plan(r, at('2027-01-21T09:00'), { test: true }).values()].filter((x) => x.kind === 'remind').length, 0);
+  // closed: none
+  assert.equal([...plan({ ...r, state: 'closed' }, at('2027-01-24T09:00')).values()].filter((x) => x.kind === 'remind').length, 0);
+});
+
+test('"Remind those still reading": a reminder for each judge it marked, in the test round too; the last reminder read from the ledger', () => {
+  const t = OPENED + 3_600_000;
+  const r = round({ reminders: { a: t, c: t } });
+  const p = plan(r, t + 60_000, { test: true });
+  assert.deepEqual([...p.values()].filter((x) => x.kind === 'remind').map((x) => x.key).sort(), [`remind_a_h${t}`, `remind_c_h${t}`]);
+  const ledger = { [`remind_a_h${t}`]: { state: 'sent', sentAt: t + 5 }, 'remind_a_2027-01-21': { state: 'void', firstAt: t + 99 }, [`remind_b_h${t}`]: { state: 'sent', sentAt: t + 9 } };
+  assert.equal(lastRemindedAt(ledger, 'a'), t + 5);
+  assert.equal(lastRemindedAt(ledger, 'c', t), t);
+  assert.equal(lastRemindedAt({}, 'c'), null);
+});
+
+test('round one is closed: every judge on the panel, once the result is final; nothing while tie readings are out', () => {
+  const closedAt = at('2027-01-27T12:00');
+  assert.deepEqual(keys(plan(round({ state: 'closed', closedAt }), closedAt + 60_000)), [`closed_a_${closedAt}`, `closed_b_${closedAt}`, `closed_c_${closedAt}`]);
+  assert.equal([...plan(round({ state: 'settling' }), closedAt).values()].filter((x) => x.kind === 'closed').length, 0);
+});
