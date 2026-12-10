@@ -4,6 +4,121 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-4.1: round two (25 to ten), and the panel's ties recorded (10 Dec 2026)
+
+Live at 17:23 (`f9e23123`). The deploy emailed nobody: the first mail tick on the new build (17:28)
+reported `judges: planned=0 due=0 sent=0 failed=0 gaveUp=0 void=0 raced=0`. No rules deploy was needed
+(`fifty_to_one` stays closed to every client; round two is written by the Functions alone).
+
+### What changed
+
+Round two reuses round one's room, admin and emails, with round two's numbers and dates and the lines
+Ikenna approved on 10 December. Rules 8.4 and 8.7 decide the rest. Round three, the announcements and
+the final are not built.
+
+1. **Opening.** "Open round two" works from 00:00 on Friday 29 January (the test round: any time), once
+   round one's result is **final** (closed, and any tie at 25th settled by the panel), with three judges
+   at least, and every longlisted entry's judges' copy still cleared and current. Every judge gets every
+   longlisted entry, bar any they stepped aside on in round one: the synopsis and the first 15,000
+   words, scored 1 to 10, due 23:59 London time on Thursday 18 February. The record is `rounds/two`,
+   shaped as round one's.
+2. **Marks.** The average of the scores from the judges who scored it, compared exactly, as round
+   one's. The ten highest make the shortlist. A step-aside in round two brings no replacement: the
+   entry leaves that judge's pile and its mark comes from the other judges.
+3. **Closing.** From 00:00 on Friday 19 February, once every judge has scored every entry they haven't
+   stepped aside on. If a judge hasn't finished, a founder can still close with the scores that are in,
+   as long as every entry has at least three; otherwise the round waits. The result is as round one's
+   (every entry's scores by judge, its mark, place and result), and the ten get
+   `entries/{no}/result = { stage: 'shortlist', published: false }`. Founders see every judge's own
+   scores after the close; judges see none of it, and a closed round takes no more saves or scores.
+4. **The panel's ties.** A tie across the cut is marked "Tie: panel votes". A founder records the
+   panel's choice under the result: exactly as many of the tied entries as there are places left. It is
+   saved as `result/panelChoice = { nos, by, at }`, created once, and the result then settles: the
+   chosen join the longlist or shortlist and get their `entries/{no}/result`; the others are out. It
+   serves round one's tie at 25th and round two's at 10th, and is written for round three's at 5th.
+   Round two opens only on a final round one.
+5. **The room.** Round two's words, as approved: "Round two"; "Your 25 entries: the synopsis and the
+   first 15,000 words of each. Scores are due by 23:59 London time on Thursday 18 February." (their own
+   count); "ROUND TWO · DUE THURSDAY 18 FEBRUARY"; "F2O-017 · ROUND TWO"; "The first 15,000 words end
+   here."; and the step-aside line.
+6. **The admin.** A Round two tab: each judge's progress while sealed, last reminded, "Remind those
+   still reading", "Close round two" with the three-score rule, and the result around the cut (places 8
+   to 12, "Show all" for the rest) with the panel's record and every judge's own scores. Round one's
+   result has the same panel record.
+7. **The emails.** Round one's, word for word, with round two's numbers and dates and the kicker
+   "FIFTY TO ONE · ROUND TWO": open, reminders (automatic on the first tick from 09:00 London on Monday
+   15 and Thursday 18 February, by hand with the same 12 hours, counted across both rounds) and closed.
+   And Ikenna's ruling on round one: a judge whose whole pile is one unscored entry gets "A reminder
+   that round one’s scores are due soon. Your one entry is still to go." Every new line is pinned in the
+   words test, in both versions.
+8. **The test round** runs round two too, with test judges and test entries. Its steps are in the
+   runbook in `docs/FIFTY-TO-ONE.md` ("Rehearsing round two in the test round").
+
+### Cases the approved words don't cover
+
+No new email sentence was written. These use the nearest approved wording, or are admin-only:
+
+- **The step-aside confirmation in round two.** Round one's dialog says "It goes to another judge",
+  which isn't true in round two. It now reads "Step aside on this entry? It leaves your pile, and its
+  mark comes from the other judges alone.", built from the approved step-aside line. Worth a look.
+- **Round two's closed email goes when the round closes**, a panel tie at 10th or not, as round one's
+  does. The panel votes off the site afterwards; the email doesn't mention the tie.
+- **A longlisted entry withdrawn or ruled ineligible before round two opens** is left out, not a
+  blocker; every judge's pile is then one fewer.
+- **An entry every judge stepped aside on** has no mark and is out, listed last.
+- **A judge holding round-two entries still to score can't be removed** until round two closes, since
+  round two has no hand-overs.
+- **Admin wording** (founders only): the round-two blockers, the close rule, the panel record box and
+  the "(the panel)" tag on settled rows are mine.
+
+### Tests
+
+Everything under Node 22.
+
+| suite | result |
+|---|---|
+| `test:ci` | 2097: 2096 passed, 1 skipped (the opt-in big-file part) |
+| lint (`lint:ratchet`) | 218, held at the baseline |
+| `test:fto:emulator` | 170 passed (161 + 9 new) |
+| `test:fto:form` (browser) | 33 passed (1 new), 1 skipped (the opt-in screenshots) |
+| build + page suite | `next build` and its stamps passed (the edge-guard step stops locally without the Pages-only `EDGE_LEDGER_KEY`, as always in the codespace); page suite 34 passed |
+| Pages Functions bundle | compiled |
+| `test:account` / `test:account:emulator` | 217 / 33 passed |
+| guard: `test:safety-guard:emulator` / `:wrapped` | 15 / 25 and 27 passed |
+| `test:limits:emulator` | 17 passed |
+| `test:proofs` / `test:proofs:emulator` | 22 / 106 passed |
+| `test:program` (the program guard) / `test:store-webhook:emulator` | 21 / 28 passed |
+
+New tests:
+- **Emulator (`tests/fifty-to-one/round-two.emulator.test.mjs`, 9):** opening only once round one is
+  final, the date and the copies; a round-one step-aside carried into round two; the room's round-two
+  data and its 15,000-word cut; exact marks with a judge stepped aside (6.8 against 6.75, both shown
+  6.8, tenth and eleventh); the three-score close and its refusal below three; a tie at 10th and a tie
+  at 25th recorded by the panel, each settling the result; every round-two email (open with each
+  judge's count, 09:00 on 15 and 18 February, the button and its 12 hours, closed); the test round
+  with "[Test] " and no automatic reminders; entries that leave and a removed judge.
+- **Pure:** round two's dates and rules, the piles, exact marks, the three-score rule and the panel
+  checks (`fifty-to-one-rounds`, 5 new); every round-two email line and the one-entry ruling, in both
+  versions, and when each goes (`fifty-to-one-judge-mail`, 5 new).
+- **Browser (`form.spec.mjs`, 1 new):** round two's room lines, the step-aside without a replacement,
+  and the admin's progress, close, places 8 to 12 and the panel's record.
+- It also caught a regression of my own in the admin: closing round one switched the view to the
+  round-two tab, away from the result. The tab is now chosen once, when the page loads.
+
+### Live checks and runs
+
+- Pushed at 17:17 London; the site served `f9e23123` from 17:23:18 (`/build.json`).
+- GET and HEAD only, before (`~/fto-live/before-fto41.txt`) and after (`~/fto-live/after-fto41.txt`):
+  identical apart from the build.
+- Every run on the new build watched to completion: **23 of 23 succeeded** (reader tests ×2, rules and
+  hygiene ×2, edition ×6, index reconcile ×3, account scrub ×3, covers schedule ×2 and apply, push
+  announce ×2, proofs mail ×2). The 17:22 mail tick started a minute before the new build was served;
+  the 17:28 one is the first on it.
+- No email went to any real judge: there is no real round one yet, and round two's emails need a
+  `rounds/two` record, which only "Open round two" writes.
+
+---
+
 ## FTO-3.5b: a hand-over keeps a reading's kind, reminders 12 hours apart, and Ikenna's four wording rulings (10 Dec 2026)
 
 Live at 13:30 (`cab2789f`). The deploy emailed nobody: the first mail tick on the new build reported
