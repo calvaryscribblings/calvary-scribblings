@@ -203,9 +203,9 @@ export const WINTER_2026 = quizEdition({
   eligibility: { tiers: ['gold', 'platinum'], intervals: ['monthly', 'annual'] },
 
   termsHref: '/leaderboard/winter-2026/terms',
-  // ⭑ THE SWITCH. The terms are a DRAFT until Ikenna has read them in the founder preview. While
-  // false the edition is off everywhere (editionLive). Setting it is its own round: docs/QUIZZES.md §7a.
-  termsApproved: false,
+  // ⭑ THE SWITCH. ON since WIN-1 (19 Dec 2026): Ikenna read the terms in the founder preview and
+  // approved them. While false the edition is off everywhere (editionLive). docs/QUIZZES.md §7a.
+  termsApproved: true,
   provisional: true,
 });
 

@@ -27,7 +27,9 @@ const M = [
   // 2. the gate
   { id: 'G1', name: 'editionLive ignores approval', file: LB, from: 'export const editionLive = (b) => isDated(b) && b.termsApproved === true;', to: 'export const editionLive = (b) => isDated(b);', suite: UNIT },
   { id: 'G2', name: 'approval accepts any truthy value', file: LB, from: 'export const editionLive = (b) => isDated(b) && b.termsApproved === true;', to: 'export const editionLive = (b) => isDated(b) && !!b.termsApproved;', suite: UNIT },
-  { id: 'G3', name: 'termsApproved set to true', file: LB, from: '  termsApproved: false,\n  provisional: true,\n});', to: '  termsApproved: true,\n  provisional: true,\n});', suite: UNIT },
+  // WIN-1 (19 Dec 2026): Winter is approved, so G3 is the switch turned back off by mistake
+  { id: 'G3', name: 'termsApproved set back to false', file: LB, from: '  termsApproved: true,\n  provisional: true,\n});', to: '  termsApproved: false,\n  provisional: true,\n});', suite: UNIT },
+  { id: 'G3a', name: 'the promoter placeholder back in the terms', file: 'app/lib/editionTerms.js', from: '`The promoter is Calvary Media UK Ltd, ${PROMOTER_ADDRESS}.`', to: '`The promoter is Calvary Media UK Ltd, ${PROMOTER_ADDRESS_PLACEHOLDER}.`', suite: UNIT },
   { id: 'G4', name: 'the endpoint\'s list decides from the dates alone', file: QE, from: "b.kind === 'quiz-edition' && editionLive(b)", to: "b.kind === 'quiz-edition' && Number.isFinite(b.startsAt)", suite: UNIT },
   { id: 'G5', name: 'the endpoint scores the unapproved edition (emulator: the shipped config at 5 Jan)', file: QE, from: "b.kind === 'quiz-edition' && editionLive(b)", to: "b.kind === 'quiz-edition' && Number.isFinite(b.startsAt)", suite: QUIZ_EMU },
   { id: 'G6', name: 'the banners skip the gate', file: LB, from: '    if (!editionLive(b)) continue;', to: '    if (!isDated(b)) continue;', suite: UNIT },

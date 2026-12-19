@@ -8,7 +8,7 @@ import {
   WINTER_2026, SUMMER_2026, BOARDS, PROGRAM_PRIZE_POOL, PROGRAM_EDITIONS,
   prizePool, quizEdition, isDated, editionLive, editionInView, londonMidnight,
 } from '../../app/lib/leaderboards.js';
-import { QUIZ_EDITIONS, openEdition, rankKey, compareStanding } from '../../app/lib/quizEditions.js';
+import { QUIZ_EDITIONS, quizEditionsFrom, openEdition, rankKey, compareStanding } from '../../app/lib/quizEditions.js';
 import { editionEligibility, ELIGIBLE_TIERS, ELIGIBLE_INTERVALS } from '../../app/lib/editionEligibility.js';
 import { projectBoard, BOARD_MAX_ROWS, BOARD_PATH } from '../../app/lib/editionBoard.js';
 import { auditEdition } from '../../app/lib/editionAudit.js';
@@ -50,11 +50,17 @@ describe('QUIZ-2 · the config: one place, off until dated AND approved (QUIZ-2.
     assert.ok(PROGRAM_EDITIONS.includes(WINTER_2026) && PROGRAM_EDITIONS.includes(SUMMER_2026));
   });
   test('QUIZ-2.2: dated, terms not approved: no edition open, nothing for the endpoint', () => {
-    assert.equal(isDated(WINTER_2026), true);
-    assert.equal(WINTER_2026.termsApproved, false);
-    assert.equal(editionLive(WINTER_2026), false);
-    assert.deepEqual(QUIZ_EDITIONS, [], 'the endpoint sees no edition until the terms are approved');
-    assert.equal(editionInView(Date.now()), null, 'no banner, no button');
+    const unapproved = { ...WINTER_2026, termsApproved: false };
+    assert.equal(isDated(unapproved), true);
+    assert.equal(editionLive(unapproved), false);
+    assert.deepEqual(quizEditionsFrom([unapproved]), [], 'the endpoint sees no edition until the terms are approved');
+    assert.equal(editionInView(WINTER_2026.startsAt, [unapproved]), null, 'no banner, no button');
+  });
+  test('WIN-1 (19 Dec 2026): Winter is dated and approved, so the endpoint scores it from its opening', () => {
+    assert.equal(WINTER_2026.termsApproved, true);
+    assert.equal(editionLive(WINTER_2026), true);
+    assert.deepEqual(QUIZ_EDITIONS.map((e) => e.id), ['winter-2026']);
+    assert.equal(editionInView(WINTER_2026.startsAt)?.boardId, 'winter-2026');
   });
   test('the eligibility rule lives in the config: Gold or Platinum, monthly or annual', () => {
     assert.deepEqual(WINTER_2026.eligibility.tiers, ELIGIBLE_TIERS);

@@ -1,7 +1,7 @@
 // QUIZ-2 — THE WINTER 2026 BOARD AND ITS TERMS, in a browser, against the emulators. Invented records
 // only; nothing leaves the machine.
-//   · no dates: a reader sees nothing about the edition, on the board or the terms; a founder sees a
-//     preview, and the draft terms;
+//   · the shipped config (WIN-1: dated and approved): everyone sees the board and the approved terms,
+//     with the promoter's line; the founder preview is inert;
 //   · with dates (window.__EDITION_OPENS_AT__, app/lib/editionSeam.js: emulator builds on localhost
 //     only): eligible readers only, no shared ranks, the reader's own row, their own score beneath when
 //     they aren't on it, a withheld name, both not-a-sponsor lines, no join button and no prices;
@@ -78,41 +78,47 @@ const NO_SALE = [/\bjoin\b/i, /subscribe/i, /\/\s*(month|year)\b/i, /per (month|
 
 test.beforeEach(seed);
 
-test.describe('dated, its terms not yet approved (QUIZ-2.2: the shipped config)', () => {
+// WIN-1 (19 Dec 2026): Ikenna approved the terms, so the shipped config is dated AND approved. Everyone
+// sees the board and the approved terms, with the promoter's line; the founder preview is inert. (The
+// gate for an unapproved edition is proved in tests/quiz/edition-gate.test.mjs, on an unapproved copy.)
+const PROMOTER_LINE = 'The promoter is Calvary Media UK Ltd, 1 Grenard Close, Flat 8 Middleton House, London SE15 5GZ.';
+async function approvedTerms(page) {
+  await expect(page.locator(`[data-edition-terms="${ED}"]`)).toBeVisible({ timeout: 60000 });
+  await expect(page.locator('[data-terms-dark]')).toHaveCount(0);
+  await expect(page.locator('[data-terms-draft]')).toHaveCount(0);
+  const text = await visibleText(page);
+  expect(text).toContain(PROMOTER_LINE);
+  expect(text).not.toContain('FOR IKENNA');
+  expect(text).toContain('The Winter 2026 Edition runs 2 – 16 January 2027, London time.');
+  for (const line of winterTerms(WINTER_2026)) expect(text).toContain(line);
+  for (const line of NOT_SPONSORS) expect(text).toContain(line);
+  expect(text).toContain(CONTACT_EMAIL);
+  for (const re of NO_SALE) expect(text).not.toMatch(re);
+}
+
+test.describe('WIN-1: the shipped config, dated and approved', () => {
   for (const [who, as] of [['signed out', null], ['a reader', OFF]]) {
-    test(`${who}: nothing about the edition, on the board or the terms`, async ({ page, context }) => {
+    test(`${who}: the board, and the approved terms with the promoter's line`, async ({ page, context }) => {
       await open(page, context, { as });
-      await expect(page.locator('[data-edition-dark]')).toBeVisible({ timeout: 180000 });
-      const text = await visibleText(page);
-      for (const s of ['Winter', '£50', 'Cy Invented', 'prize']) expect(text).not.toContain(s);
+      await expect(page.locator(`[data-edition-board="${ED}"]`)).toBeVisible({ timeout: 180000 });
+      await expect(page.locator('[data-edition-dark]')).toHaveCount(0);
+      await expect(page.locator('[data-edition-preview]')).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /^the terms$/i })).toHaveCount(1);
+      await expect(page.getByText(/draft, founders only/i)).toHaveCount(0);
+      for (const re of NO_SALE) expect(await visibleText(page)).not.toMatch(re);
       await page.goto(`/leaderboard/${ED}/terms`);
-      await expect(page.locator('[data-terms-dark]')).toBeVisible({ timeout: 60000 });
-      expect(await visibleText(page)).not.toContain('Winter');
+      await approvedTerms(page);
     });
   }
-  // QUIZ-2.1: a founder sees the preview only with the edition preview on (founder_preview/{uid}/edition).
-  test('a founder with the preview off: what readers see', async ({ page, context }) => {
-    await open(page, context, { as: FOUNDER });
-    await expect(page.locator('[data-edition-dark]')).toBeVisible({ timeout: 180000 });
-    await page.goto(`/leaderboard/${ED}/terms`);
-    await expect(page.locator('[data-terms-dark]')).toBeVisible({ timeout: 60000 });
-  });
-  test('a founder with the preview on: the preview, the rows, their own score beneath (founders cannot win), and the draft terms', async ({ page, context }) => {
+  test('a founder with the preview flag on: no preview, the board and terms readers see', async ({ page, context }) => {
     await db.ref(`founder_preview/${FOUNDER}/edition`).set(true);
     await open(page, context, { as: FOUNDER });
-    await expect(page.locator('[data-edition-preview]')).toBeVisible({ timeout: 180000 });
-    await expect(page.locator('[data-edition-row]')).toHaveCount(4);
-    await expect(page.locator('[data-edition-mine]')).toContainText('999');
-    const link = page.getByRole('link', { name: /the terms \(draft, founders only\)/i });
-    await link.click({ timeout: 15000 });
-    await expect(page.locator('[data-terms-draft]')).toBeVisible({ timeout: 60000 });
-    const text = await visibleText(page);
-    // QUIZ-2.2: in the preview the terms are dated at the edition's real dates, 2 – 16 January 2027.
-    expect(text).toContain('The Winter 2026 Edition runs 2 – 16 January 2027, London time.');
-    for (const line of winterTerms(WINTER_2026)) expect(text).toContain(line);
-    for (const line of NOT_SPONSORS) expect(text).toContain(line);
-    expect(text).toContain(CONTACT_EMAIL);
-    for (const re of NO_SALE) expect(text).not.toMatch(re);
+    await expect(page.locator(`[data-edition-board="${ED}"]`)).toBeVisible({ timeout: 180000 });
+    await page.waitForTimeout(1500);
+    await expect(page.locator('[data-edition-preview]')).toHaveCount(0);
+    await expect(page.getByText(/draft, founders only/i)).toHaveCount(0);
+    await page.goto(`/leaderboard/${ED}/terms`);
+    await approvedTerms(page);
   });
 });
 

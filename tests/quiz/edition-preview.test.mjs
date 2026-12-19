@@ -70,7 +70,7 @@ describe('QUIZ-2.1 · the previewed edition', () => {
     const live = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 7), termsApproved: true });
     assert.equal(previewEditionBoard(live, { uid: FA, stored: true, now: NOW }), null);
     // QUIZ-2.2: dated but NOT approved, the preview stays, at the real dates.
-    const dated = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 7) });
+    const dated = quizEdition({ ...WINTER_2026, opensAt: londonMidnight(2026, 12, 7), termsApproved: false });
     assert.equal(previewEditionBoard(dated, { uid: FA, stored: true, now: NOW }).startsAt, londonMidnight(2026, 12, 7));
   });
   test('only a quiz edition is previewed, never a past seasonal board', () => {

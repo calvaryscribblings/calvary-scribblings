@@ -399,31 +399,32 @@ describe('QUIZ-1.1 · an edition counts only inside its window, on the server cl
   });
 });
 
-describe('QUIZ-2.2 · the shipped config: Winter is dated, its terms are not approved, so nothing scores', () => {
+describe('WIN-1 · the shipped config: Winter is dated and approved, so it scores from its opening (19 Dec 2026)', () => {
   // The endpoint's OWN default list (no `editions` passed), at a server clock inside 2 – 16 January 2027.
   const IN_WINTER = Date.UTC(2027, 0, 5, 12);
-  async function shipped(action, body = {}) {
+  const BEFORE = Date.UTC(2027, 0, 1, 23, 59);   // 23:59 London on 1 January: not open yet
+  async function run(action, body = {}, { now = IN_WINTER, editions } = {}) {
     const { ctx, settle } = context(request('/api/quiz', { body: { action, slug: SLUG, ...body }, token: tokenFor(UID) }));
-    const res = await handleQuiz(ctx, { now: () => IN_WINTER });
+    const res = await handleQuiz(ctx, { now: () => now, ...(editions ? { editions } : {}) });
     await settle();
     return { status: res.status, ...(await res.json()) };
   }
-  test('status says no edition, and a whole attempt scores all-time only, writing nothing under editions/', async () => {
-    const st = await shipped('status');
+  test('the shipped list opens Winter at that clock, and not a minute before 2 January', async () => {
+    const st = await run('status');
     assert.equal(st.status, 200);
+    assert.equal(st.edition?.id, 'winter-2026', 'the shipped config does not open the approved edition');
+    assert.equal((await run('status', {}, { now: BEFORE })).edition, null, 'open before 00:00 London on 2 January');
+  });
+  test('TWIN, the gate still holds: the same config UNAPPROVED opens nothing, and an attempt scores all-time only, writing nothing under editions/', async () => {
+    const unapproved = quizEditionsFrom([{ ...WINTER_2026, termsApproved: false }]);
+    assert.deepEqual(unapproved, []);
+    const st = await run('status', {}, { editions: unapproved });
     assert.equal(st.edition, null, 'the endpoint opened an unapproved edition');
-    const h = await shipped('hardball', { answer: 'by the lantern at the harbour' });
+    const h = await run('hardball', { answer: 'by the lantern at the harbour' }, { editions: unapproved });
     assert.equal(h.passed, true, JSON.stringify(h));
-    const r = await shipped('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS });
+    const r = await run('submit', { mcqAnswers: RIGHT, essayAnswers: ESSAYS }, { editions: unapproved });
     assert.equal(r.scored?.edition ?? null, null);
     assert.equal(await get('editions'), null);
-  });
-  test('TWIN: the same config with its terms approved WOULD open at that clock (the check above can fail)', async () => {
-    const approved = quizEditionsFrom([{ ...WINTER_2026, termsApproved: true }]);
-    const { ctx, settle } = context(request('/api/quiz', { body: { action: 'status', slug: SLUG }, token: tokenFor(UID) }));
-    const res = await handleQuiz(ctx, { editions: approved, now: () => IN_WINTER });
-    await settle();
-    assert.equal((await res.json()).edition?.id, 'winter-2026');
   });
 });
 
