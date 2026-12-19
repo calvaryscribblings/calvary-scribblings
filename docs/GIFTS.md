@@ -138,3 +138,12 @@ accepted gift opens on the web and not in the app.
   second gift is used up).
 - How `gift_opened` pushes, and its words in the bell (GIFT-3).
 - `/gifts` and its links from `/account` and Settings.
+
+## Deployed (GIFT-1, 19 Dec 2026)
+
+`GIFT_LINK_KEY` set as a secret on Production and Preview (generated where it was set, never printed);
+the live rules backed up, checked (the only drift was this round's four nodes) and deployed; the
+Functions live from 00:39 London (`3d93abd7`). The STORY-SERVING-CONTRACT §7.4 signed-out probe is in
+the commit that added this section. Its grep for "The rest of this story is in the archive" finds
+nothing on any page now: that line is gone, and the archive lock is drawn in the browser
+(`app/components/StoryGate.js`). The static page's own tell is its preview marker.
