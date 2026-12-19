@@ -7,7 +7,7 @@
 // a headless browser draws this HTML with the house fonts from Google Fonts. Nothing else leaves the
 // machine; nothing is written but the PNG.
 import { chromium } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,26 +15,40 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const OUT = join(ROOT, 'public', 'gift-share.png');
 const mark = `data:image/png;base64,${readFileSync(join(ROOT, 'public', 'cs-logo-512-v3.png')).toString('base64')}`;
 
-// GIFT-4 (ruling 29): the tag scaled up so that it and its bow fill about 85% of the card's height (S, the
-// tag's scale against GIFT-3's 250 × 300), "A STORY FOR YOU" set larger and centred in the tag's body
-// below the hole, the hairline under it. The bow, the ground and the wordmark kept; the wordmark moves to
-// the lower left, since a tag that tall leaves no room under it. A tag body alone at 85% (535px) would put
-// the bow 110px above it, 645px in all: more than the card has.
-const S = Number(process.env.GIFT_TAG_SCALE || 1.5);
-const W = 250 * S, H = 300 * S;            // the tag
-const HOLE = 30 * S;                       // the hole's centre, from the tag's top
-const TOP = Number(process.env.GIFT_TAG_TOP || 92);   // the tag's top edge on the card
-const CX = Number(process.env.GIFT_TAG_CX || 640);    // the tag's centre line
-const EYE = Number(process.env.GIFT_EYEBROW_PX || 52);
-const px = (n) => `${Math.round(n * 100) / 100}px`;
+// GIFT-4 (ruling 29) enlarged the tag; GIFT-5b (ruling 30, Ikenna, 19 Dec 2026) sets the layout as it now
+// stands. The wordmark is one line, centred under the tag: the logo at 32px, then CALVARY SCRIBBLINGS in
+// Cinzel 600 at 20px, tracked 0.2em, #cfc6b6, 12px between them, 32px tall in all. An equal 32px sits
+// above the bow, between the tag and the wordmark, and below the wordmark. The tag (its bow and its −4°
+// turn included) is scaled to fill what is left, "A STORY FOR YOU" with it, and both the tag's bounding
+// box and the wordmark are centred on x 600.
+//
+// THE MEASURE IS THE PIXELS. Each pass renders the card, finds the tag's and the wordmark's inked
+// extents in the PNG itself (anything brighter than the night ground), and moves and scales to the
+// targets; it stops when every edge is within a quarter pixel, and prints the measurements.
+import sharp from 'sharp';
+
+const CARD = { w: 1200, h: 630 };
+const GAP = 32;                                 // above the bow, tag to wordmark, below the wordmark
+const MARK_H = 32;                              // the wordmark's height (the logo's)
+const MARK_TOP = CARD.h - GAP - MARK_H;         // 566
+const TAG_TOP = GAP;                            // 32: the bow's top
+const TAG_BOTTOM = MARK_TOP - GAP;              // 534: the tag's lowest corner, turned
+const CENTRE = CARD.w / 2;                      // 600
+const EYE_PER_S = 52 / 1.5;                     // GIFT-4's 52px at 1.5×: the words scale with the tag
+const INK = 110;                                // a pixel is ink when a channel exceeds this (the ground behind the tag stays under ~80)
+const MARK_INK = 85;                            // …and under the wordmark, where the ground is 65–71, so the logo's soft edges count
+
+const px = (n) => `${Math.round(n * 1000) / 1000}px`;
 const cut = (c) => `polygon(${px(c)} 0,calc(100% - ${px(c)}) 0,100% ${px(c)},100% 100%,0 100%,0 ${px(c)})`;
 
-const html = `<!doctype html><html><head><meta charset="utf-8">
+function html({ S, TOP, CX, DX }) {
+  const W = 250 * S, H = 300 * S, HOLE = 30 * S, EYE = EYE_PER_S * S;
+  return `<!doctype html><html><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Cormorant+Garamond:ital,wght@0,600;1,500&display=block">
 <style>
 html,body{margin:0}
-body{width:1200px;height:630px;overflow:hidden;background:#0c0918;position:relative;font-family:'Cormorant Garamond',Georgia,serif}
-.glow{position:absolute;left:${px(CX)};top:${px(TOP + H / 2)};width:${px(760 * S * 0.9)};height:${px(760 * S * 0.9)};transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(201,168,76,0.20),rgba(201,168,76,0) 60%)}
+body{width:${CARD.w}px;height:${CARD.h}px;overflow:hidden;background:#0c0918;position:relative;font-family:'Cormorant Garamond',Georgia,serif}
+.glow{position:absolute;left:${CENTRE}px;top:${px(TOP + H / 2)};width:${px(684 * S)};height:${px(684 * S)};transform:translate(-50%,-50%);background:radial-gradient(circle,rgba(201,168,76,0.20),rgba(201,168,76,0) 60%)}
 .violet{position:absolute;left:600px;bottom:-330px;width:1300px;height:640px;transform:translateX(-50%);background:radial-gradient(ellipse,rgba(107,47,173,0.34),rgba(107,47,173,0) 65%)}
 .wrap{position:absolute;left:${px(CX - W / 2)};top:${px(TOP)};width:${px(W)};transform:rotate(-4deg);transform-origin:${px(W / 2)} ${px(HOLE)}}
 .cut{clip-path:${cut(42 * S)}}
@@ -44,8 +58,9 @@ body{width:1200px;height:630px;overflow:hidden;background:#0c0918;position:relat
 .eyebrow{margin:0;font-family:'Cinzel',Georgia,serif;font-weight:600;font-size:${px(EYE)};letter-spacing:0.12em;line-height:1.32;color:#6b5520;padding-left:0.12em}
 .rule{display:block;width:${px(72 * S)};height:${px(Math.max(1, 1.2 * S))};background:#9a7b35;margin:${px(EYE * 0.62)} auto 0}
 .deco{position:absolute;left:0;top:${px(-78 * S)};width:${px(W)};height:${px(124 * S)};overflow:visible}
-.brand{position:absolute;left:56px;bottom:44px;display:flex;align-items:center;gap:14px}
-.brand span{font-family:'Cinzel',Georgia,serif;font-weight:600;font-size:22px;letter-spacing:0.22em;color:#cfc6b6;line-height:1.5}
+.brand{position:absolute;top:${MARK_TOP}px;left:${px(CENTRE + DX)};transform:translateX(-50%);height:${MARK_H}px;display:flex;align-items:center;gap:12px;white-space:nowrap}
+.brand img{height:${MARK_H}px;width:auto;display:block}
+.brand span{font-family:'Cinzel',Georgia,serif;font-weight:600;font-size:20px;letter-spacing:0.2em;margin-right:-0.2em;color:#cfc6b6;line-height:${MARK_H}px}
 </style></head><body>
 <div class="glow"></div><div class="violet"></div>
 <div class="wrap">
@@ -61,23 +76,52 @@ body{width:1200px;height:630px;overflow:hidden;background:#0c0918;position:relat
     <circle cx="125" cy="-22" r="4.2" fill="#c9a84c"/>
   </svg>
 </div>
-<div class="brand"><img src="${mark}" width="34" height="36" alt="" style="object-fit:contain"><span>CALVARY<br>SCRIBBLINGS</span></div>
+<div class="brand"><img src="${mark}" alt=""><span>CALVARY SCRIBBLINGS</span></div>
 </body></html>`;
+}
+
+/** The inked extent of rows [y0, y1) of the PNG, sub-pixel by coverage at each edge. */
+async function inkBox(png, y0, y1, threshold = INK) {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  const ink = (x, y) => { const i = (y * info.width + x) * info.channels; return Math.max(data[i], data[i + 1], data[i + 2]) > threshold; };
+  let top = null, bottom = null, left = info.width, right = -1;
+  for (let y = y0; y < y1; y++) {
+    for (let x = 0; x < info.width; x++) {
+      if (!ink(x, y)) continue;
+      if (top === null) top = y;
+      bottom = y + 1;
+      if (x < left) left = x;
+      if (x + 1 > right) right = x + 1;
+    }
+  }
+  return { top, bottom, left, right, cx: (left + right) / 2, height: bottom - top };
+}
 
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  await page.setContent(html, { waitUntil: 'networkidle' });
-  await page.evaluate(() => document.fonts.ready);
-  // the measurements the report quotes: the tag and its bow, the tag's body, the words, the hairline
-  const m = await page.evaluate(() => {
-    const r = (sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height, width: b.width }; };
-    const loops = [...document.querySelectorAll('.deco path')].map((p) => p.getBoundingClientRect());
-    return { outer: r('.outer'), deco: { top: Math.min(...loops.map((b) => b.top)) }, eyebrow: r('.eyebrow'), rule: r('.rule'), brand: r('.brand'),
-      hole: (() => { const b = document.querySelector('.deco circle').getBoundingClientRect(); return { cy: (b.top + b.bottom) / 2, bottom: b.bottom }; })() };
-  });
+  const page = await browser.newPage({ viewport: { width: CARD.w, height: CARD.h }, deviceScaleFactor: 1 });
+  let p = { S: 1.43, TOP: 105, CX: CENTRE, DX: 0 };
+  let tag, mark, png;
+  for (let pass = 1; pass <= 12; pass++) {
+    await page.setContent(html(p), { waitUntil: 'networkidle' });
+    await page.evaluate(() => document.fonts.ready);
+    png = await page.screenshot({ type: 'png' });
+    tag = await inkBox(png, 0, MARK_TOP - 4);
+    mark = await inkBox(png, MARK_TOP - 2, CARD.h, MARK_INK);
+    const off = Math.max(Math.abs(tag.top - TAG_TOP), Math.abs(tag.bottom - TAG_BOTTOM), Math.abs(tag.cx - CENTRE), Math.abs(mark.cx - CENTRE));
+    console.log(`pass ${pass}: S ${p.S.toFixed(4)} tag ${tag.top}–${tag.bottom} centre ${tag.cx} · wordmark ${mark.top}–${mark.bottom} centre ${mark.cx} · worst ${off}`);
+    if (off <= 0.5) break;
+    // the height scales with S; then the box is moved to its top and its centre line
+    p = { ...p, S: p.S * (TAG_BOTTOM - TAG_TOP) / tag.height };
+    p.TOP += TAG_TOP - tag.top;
+    p.CX += CENTRE - tag.cx;
+    p.DX += CENTRE - mark.cx;
+  }
+  const box = await page.evaluate(() => { const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }; return { logo: r('.brand img'), words: r('.brand span') }; });
+  const m = { scale: p.S, box, eyebrowPx: EYE_PER_S * p.S, tag, wordmark: mark,
+    margins: { aboveBow: tag.top, tagToWordmark: mark.top - tag.bottom, belowWordmark: CARD.h - mark.bottom } };
   console.log(JSON.stringify(m));
-  await page.screenshot({ path: process.env.GIFT_SHARE_OUT || OUT, type: 'png' });
+  writeFileSync(process.env.GIFT_SHARE_OUT || OUT, png);
   console.log(`wrote ${process.env.GIFT_SHARE_OUT || OUT}`);
 } finally {
   await browser.close();

@@ -48,6 +48,7 @@ import {
 } from '../lib/membershipPrices';
 import { passesFor } from '../lib/membershipPasses';
 import { capFor, isUnlimitedCap } from '../lib/shelf';
+import { giftPerkLine, giveLine, GIVE_HEADING } from '../lib/membershipGifts';
 import { startMembershipCheckout, idTokenFor, MembershipCheckoutError, checkReturnStatus } from '../lib/membershipCheckout';
 import { returnBanner, RETURN_DEADLINE_MS, HELP_EMAIL } from '../lib/membershipReturn';
 import AuthModal from '../components/AuthModal';
@@ -118,17 +119,16 @@ function shelfLine(tier) {
 // line by line without holding an insertion index in their head.
 const SHELF = Symbol('shelf line');
 
-// ── THE DATED CLAUSE ─────────────────────────────────────────────────────────────────────
+// ── NO DATED CLAUSE ───────────────────────────────────────────────────────────────────────
 //
-// A quiet italic clause on the same line as the bullet — never a badge, never "coming soon",
-// never a separate roadmap block. Deck §3: "'from October' reads as confidence; 'COMING SOON'
-// reads as a placeholder, and a placeholder on a pricing page reads as a page that is not
-// finished."
-//
-// Four perks carry one, and each is a commitment a paying member can hold us to. They are
-// enumerated in deck §9 with what each one actually needs built. If a date is going to slip,
-// the page is edited BEFORE 30 September — not after.
-const When = ({ children }) => <em className="mb-when">{children}</em>;
+// GIFT-5b (rulings 33–36, 19 Dec 2026): the four perks nothing was built for (Island Games, both
+// profile marks, first word) came off the page unbuilt, and the Series is live, so its line lost its
+// date. No line carries a month now, and deck §9 records why. A future dated perk would come back as
+// a quiet italic clause (.mb-when), never a badge or "coming soon".
+
+// GIFT-5b — where the free-gifts line sits: computed by giftPerkLine(tier) from FREE_GIFTS, and
+// dropped from the list while GIFTS_LAUNCHED is false (app/lib/membershipGifts.js).
+const GIFTS = Symbol('free gifts line');
 
 // The three card lists, in the deck's order (§3). Strings are literal deck copy; the SHELF
 // sentinel is replaced with shelfLine(tier) at render.
@@ -141,16 +141,14 @@ const PERKS = {
     SHELF,
   ],
   gold: [
-    'The whole archive: more than a hundred and sixty stories, all the way back',
+    'The whole archive: more than two hundred and thirty stories, all the way back',
     SHELF,
-    <>Island Games in full, <When>from November</When></>,
-    <>A Gold mark on your profile, <When>from October</When></>,
+    GIFTS,
   ],
   platinum: [
     SHELF,
-    <>The <em>Calvary Scribblings Series</em>, <When>from October</When></>,
-    <>A Platinum mark on your profile, <When>from October</When></>,
-    <>First word on what we publish next, <When>from November</When></>,
+    <>The <em>Calvary Scribblings Series</em></>,
+    GIFTS,
   ],
 };
 
@@ -509,7 +507,7 @@ export default function MembershipPage() {
         <p className="mb-subhead">Membership opens everything before that.</p>
         <p className="mb-lede">
           {nb('The island publishes new stories several times a week, and every story published this week is free to everyone — no account, no card, no membership.')}
-          {' On Monday the week’s stories join the archive together, where more than a hundred and sixty stories are waiting. That is what a membership opens.'}
+          {' On Monday the week’s stories join the archive together, where more than two hundred and thirty stories are waiting. That is what a membership opens.'}
         </p>
         <div className="mb-div" aria-hidden="true"><i /><span className="mb-orn">❦</span><i /></div>
 
@@ -592,7 +590,7 @@ export default function MembershipPage() {
                 <div className="mb-card-rule" aria-hidden="true" />
                 <p className="mb-bridge">{BRIDGE[t]}</p>
                 <ul className="mb-perks">
-                  {PERKS[t].map((p, i) => <Perk key={`${t}-${i}`}>{p === SHELF ? shelfLine(t) : p}</Perk>)}
+                  {PERKS[t].filter((p) => p !== GIFTS || giftPerkLine(t)).map((p, i) => <Perk key={`${t}-${i}`}>{p === SHELF ? shelfLine(t) : p === GIFTS ? giftPerkLine(t) : p}</Perk>)}
                 </ul>
                 <div className="mb-cta">
                   {!MEMBERSHIPS_ON_SALE ? (
@@ -672,6 +670,15 @@ export default function MembershipPage() {
             </div>
             {errLine('passes')}
             <p className="mb-sec-close">A pass is a one-off. It ends on its own.</p>
+          </div>
+        )}
+
+        {/* GIFT-5b (ruling 36): GIVE A STORY, in the passes section's style, after the passes. Its price
+            is giftPrice() in the page's currency; it shows only once GIFTS_LAUNCHED is true. */}
+        {giveLine(currency) && (
+          <div className="mb-sec" data-mb-give>
+            <div className="mb-pass-h">{GIVE_HEADING}</div>
+            <p className="mb-sec-p">{giveLine(currency)}</p>
           </div>
         )}
 

@@ -40,6 +40,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MEMBERSHIPS_ON_SALE } from '../../app/lib/membershipPrices.js';
+import { GIFTS_LAUNCHED } from '../../app/lib/giftsLaunch.js';
 
 const ROOT = new URL('../../', import.meta.url);
 const DECK_PATH = fileURLToPath(new URL('audit/membership-copy-deck.md', ROOT));
@@ -55,7 +56,9 @@ const PAGE_PATH = fileURLToPath(new URL('out/membership.html', ROOT));
 // W27: 35. Ruling 108 retired one asserted line (the founding box), and the {{pre-launch}} marker
 // moves the pre-launch line out of this count into its own both-states check. Two lines left the
 // asserted set deliberately; neither is copy lost by accident.
-const MIN_ASSERTED = 35;
+// GIFT-5b: 30. Rulings 33–36 took four dated perks off the page (unbuilt), and the four gift lines
+// are {{gifts-launch}}, checked in both states on their own. 32 asserted today; the floor stays two below.
+const MIN_ASSERTED = 30;
 const MAX_EXEMPT = 8;
 
 // ── the deck ─────────────────────────────────────────────────────────────────────────────
@@ -64,6 +67,10 @@ const EXEMPT_RE = /\{\{not-asserted:\s*([^}]*)\}\}/;
 // not an exemption — it is asserted in both states: present while shut, ABSENT once open, so the
 // pre-launch sentence can neither vanish early nor outlive the switch. See the deck's §0.
 const PRELAUNCH_RE = /\{\{pre-launch\}\}/;
+// GIFT-5b: a line the page carries only once gifts launch: ABSENT while GIFTS_LAUNCHED is false, present
+// once it is true. Both states of its words are held against app/lib/membershipGifts.js in
+// tests/membership/gift-copy.test.mjs.
+const GIFTS_LAUNCH_RE = /\{\{gifts-launch\}\}/;
 
 // Markdown emphasis is presentation, and the page sets it with real tags: the deck's
 // `The *Calvary Scribblings Series*, from October` ships as `The <em>…</em>, from October`,
@@ -82,6 +89,7 @@ function readDeck() {
   const asserted = [];
   const exempt = [];
   const prelaunch = [];
+  const giftsLaunch = [];
   let section = '(preamble)';
 
   for (const [i, line] of src.split('\n').entries()) {
@@ -94,6 +102,10 @@ function readDeck() {
     if (!body) continue;                       // `>` on its own is a paragraph break
 
     const where = `${section} (deck line ${i + 1})`;
+    if (GIFTS_LAUNCH_RE.test(body)) {
+      giftsLaunch.push({ where, text: collapse(stripMarkdown(body.replace(GIFTS_LAUNCH_RE, ''))) });
+      continue;
+    }
     if (PRELAUNCH_RE.test(body)) {
       prelaunch.push({ where, text: collapse(stripMarkdown(body.replace(PRELAUNCH_RE, ''))) });
       continue;
@@ -105,7 +117,7 @@ function readDeck() {
     }
     asserted.push({ where, text: collapse(stripMarkdown(body)) });
   }
-  return { asserted, exempt, prelaunch };
+  return { asserted, exempt, prelaunch, giftsLaunch };
 }
 
 // ── the built page ───────────────────────────────────────────────────────────────────────
@@ -144,7 +156,7 @@ function readPage() {
 }
 
 describe('/membership — the deck and the page say the same thing', () => {
-  const { asserted, exempt, prelaunch } = readDeck();
+  const { asserted, exempt, prelaunch, giftsLaunch } = readDeck();
   const page = readPage();
 
   test('the deck still holds a page worth of copy', () => {
@@ -179,6 +191,19 @@ describe('/membership — the deck and the page say the same thing', () => {
         MEMBERSHIPS_ON_SALE
           ? `memberships are on sale and out/membership.html still says:\n\n  ${text}\n`
           : `memberships are shut and out/membership.html does not say:\n\n  ${text}\n`,
+      );
+    });
+  }
+
+  // GIFT-5b: the gift lines follow GIFTS_LAUNCHED: absent while it is false, present once it is true.
+  test('the deck marks its gift lines, four of them', () => {
+    assert.equal(giftsLaunch.length, 4, 'expected the two free-gift perks and Give a story\'s heading and line');
+  });
+  for (const { where, text } of giftsLaunch) {
+    test(`${where} — gifts, ${GIFTS_LAUNCHED ? 'present now that gifts have launched' : 'ABSENT until gifts launch'}`, () => {
+      assert.equal(
+        page.includes(text), GIFTS_LAUNCHED,
+        GIFTS_LAUNCHED ? `gifts have launched and out/membership.html does not say:\n\n  ${text}\n` : `gifts have not launched and out/membership.html already says:\n\n  ${text}\n`,
       );
     });
   }

@@ -26,6 +26,10 @@ import { LAUNCH_NOTICE } from '../../app/lib/launch.js';
 // below follow it, so the suite holds on both sides of the switch (go-live 6b) rather than
 // pinning the pre-launch answer.
 import { MEMBERSHIPS_ON_SALE } from '../../app/lib/membershipPrices.js';
+import { readFileSync } from 'node:fs';
+// GIFT-5b: the gifts launch switch, read from its source rather than imported (an app/lib module with
+// nested imports can fail to link in Playwright under Node 22, as SAFETY-2B.1 found).
+const GIFTS_LAUNCHED = /export const GIFTS_LAUNCHED = true;/.test(readFileSync(new URL('../../app/lib/giftsLaunch.js', import.meta.url), 'utf8'));
 
 // The selector's own labels, from CURRENCY_LABELS in app/lib/currency.js — '£ GBP', not 'GBP'.
 // The symbol is part of the button text, and a test that matched on the code alone found
@@ -87,7 +91,7 @@ test('hero carries the deck headline, sub-headline and standfirst', async ({ pag
   await expect(page.locator('.mb-subhead')).toHaveText('Membership opens everything before that.');
   // 'several times a week' — never a number. See the footer test for why.
   await expect(page.locator('.mb-lede')).toContainText('The island publishes new stories several times a week');
-  await expect(page.locator('.mb-lede')).toContainText('more than a hundred and sixty stories are waiting');
+  await expect(page.locator('.mb-lede')).toContainText('more than two hundred and thirty stories are waiting');
 });
 
 test('what you keep, and the footer that carries no number', async ({ page }) => {
@@ -129,29 +133,35 @@ test('both boxes lost their headings and kept their sentences', async ({ page })
   await expect(page.locator('body')).not.toContainText('NOT READY TO SUBSCRIBE?');
 });
 
-test('the dated perks carry a month, and no badge anywhere says coming soon', async ({ page }) => {
+test('GIFT-5b: the four unbuilt perks are gone, the Series is undated, and the gift lines follow the launch', async ({ page }) => {
   const gold = cardByName(page, 'GOLD');
   const plat = cardByName(page, 'PLATINUM');
 
-  await expect(gold).toContainText('Island Games in full, from November');
-  await expect(gold).toContainText('A Gold mark on your profile, from October');
-  await expect(plat).toContainText('The Calvary Scribblings Series, from October');
-  await expect(plat).toContainText('A Platinum mark on your profile, from October');
-  await expect(plat).toContainText('First word on what we publish next, from November');
-
-  // Each month is an italic clause, never a badge.
-  //
-  // FIVE, and the number is worth pinning down because two different counts are both correct
-  // and it is easy to assert the wrong one. There are FIVE dated LINES on the page — Island
-  // Games, the Gold mark, the Series, the Platinum mark, first word — but deck §9 enumerates
-  // FOUR dated PROMISES, because 'the profile marks' is one promise blocked by one decision
-  // and it appears on two cards. Lines are what a reader counts; promises are what §9 tracks.
-  await expect(page.locator('.mb-when')).toHaveCount(5);
-  await expect(page.locator('.mb-perk .mb-when')).toHaveCount(5);
+  // Rulings 33–36 (19 Dec 2026): nothing was built for these four, so they came off (deck §9).
+  for (const line of ['Island Games', 'A Gold mark on your profile', 'A Platinum mark on your profile', 'First word on what we publish next']) {
+    await expect(page.locator('body')).not.toContainText(line);
+  }
+  // The Series is live: its line carries no date, and no line on the page carries one.
+  await expect(plat.locator('.mb-perk', { hasText: 'Calvary Scribblings Series' })).toHaveText('The Calvary Scribblings Series');
+  await expect(page.locator('.mb-when')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('from October');
+  await expect(page.locator('body')).not.toContainText('from November');
   await expect(page.locator('body')).not.toContainText('COMING SOON');
+  await expect(page.locator('body')).toContainText('more than two hundred and thirty stories, all the way back');
 
   // The Series title is italicised per house style.
   await expect(plat.locator('em', { hasText: 'Calvary Scribblings Series' })).toHaveCount(1);
+
+  // The gift lines arrive with GIFTS_LAUNCHED (their words, both states: tests/membership/gift-copy.test.mjs).
+  if (GIFTS_LAUNCHED) {
+    await expect(gold).toContainText('Two free gifts a month: any story in the archive, to anyone');
+    await expect(plat).toContainText('Five free gifts a month: any story in the archive, to anyone');
+    await expect(page.locator('[data-mb-give]')).toContainText('Give a story');
+  } else {
+    await expect(page.locator('body')).not.toContainText('free gifts a month');
+    await expect(page.locator('[data-mb-give]')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Give a story');
+  }
 
   // RULING 3: both Book Reader Collection lines are cut. They were undated, so they read as
   // claims about today, and the mechanic does not exist.

@@ -7,6 +7,7 @@
 //   { action: 'link', giftId }                      one gift's link again, for its sender
 //   { action: 'view', token }                       what /gift shows: anyone, signed in or not
 //   { action: 'accept', token }                     signed in, not the sender: the first one keeps it
+//   { action: 'received' }                          the reader's own accepted gifts, newest first (GIFT-5b)
 //
 // Every action but `view` takes a verified idToken (Authorization: Bearer, or `idToken` in the body),
 // and until GIFTS_LAUNCHED answers founders only. Every action is rate-limited (functions/api/_ratelimit.js,
@@ -36,7 +37,8 @@ import {
   GIFTS_ON_SALE, giftPrice, buildGiftReference, GIFT_ORIGIN,
 } from '../../app/lib/gifts.js';
 
-const ACTIONS = ['allowance', 'create', 'checkout', 'status', 'list', 'link', 'view', 'accept'];
+const ACTIONS = ['allowance', 'create', 'checkout', 'status', 'list', 'link', 'view', 'accept', 'received'];
+const RECEIVED_MAX = 50;
 const LIST_MAX = 30;
 const CAS_TRIES = 6;
 
@@ -154,6 +156,7 @@ export async function handleGifts(context, { now = Date.now(), limit = consume, 
     if (action === 'list') return await list(d, env, uid);
     if (action === 'link') return await linkAgain(d, env, uid, body);
     if (action === 'view') return await view(d, env, uid, body);
+    if (action === 'received') return await received(d, uid);
     return await accept(d, env, uid, body, now, launched);
   } catch (e) {
     // an outcome code only: never a token, a gift id, a uid or a slug
@@ -326,6 +329,43 @@ async function view(d, env, uid, body) {
     out.openedByYou = g.state === 'opened' && g.openedBy === uid;
   }
   return json(out);
+}
+
+// ── received: the reader's own accepted gifts (GIFT-5b, ruling 31: the 'Gifted to you' shelf) ──────
+// From gift_grants/{uid}, newest first, at most 50. Each: the story as it stands (title, author, cover),
+// the sender's display name read server-side (null once they have gone), the gift's note (gone with the
+// sender), when it was accepted, and whether the story is still live: a story taken down is listed with
+// available false, and the shelf shows it dimmed. Never a uid or a gift id.
+async function received(d, uid) {
+  const grants = (await d.get(GIFT_PATHS.grants(uid))).value || {};
+  const mine = Object.entries(grants)
+    .filter(([slug, g]) => isId('slug', slug) && g && typeof g === 'object' && isId('giftId', g.giftId))
+    .sort((x, y) => (Number(y[1].at) || 0) - (Number(x[1].at) || 0))
+    .slice(0, RECEIVED_MAX);
+  const field = (slug, f) => d.get(`cms_stories/${slug}/${f}`).then((r) => r.value);
+  const names = new Map();
+  const nameOf = (from) => {
+    if (!names.has(from)) names.set(from, d.get(`users/${from}`).then((r) => senderName(r.value)).catch(() => null));
+    return names.get(from);
+  };
+  const gifts = await Promise.all(mine.map(async ([slug, g]) => {
+    const [gift, exists, title, author, cover, coverSmall, published] = await Promise.all([
+      d.get(GIFT_PATHS.gift(g.giftId)).then((r) => r.value),
+      d.get(`cms_stories/${slug}`, { query: '?shallow=true' }).then((r) => r.value !== null),
+      field(slug, 'title'), field(slug, 'author'), field(slug, 'cover'), field(slug, 'coverSmall'), field(slug, 'published'),
+    ]);
+    const from = gift?.from && isId('uid', gift.from) ? gift.from : null;
+    const str = (v) => (typeof v === 'string' && v ? v : null);
+    return {
+      slug, title: str(title), author: str(author), cover: str(coverSmall) || str(cover),
+      from: from ? await nameOf(from) : null,
+      note: from && typeof gift?.note === 'string' ? gift.note : '',
+      at: Number(g.at) || null,
+      available: exists && isReadableStory({ published }),
+    };
+  }));
+  console.log(`[gifts] received ok (${gifts.length})`);
+  return json({ gifts });
 }
 
 // ── accept: one write decides it ─────────────────────────────────────────────────────────────

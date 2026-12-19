@@ -87,10 +87,11 @@ Every action but `view` takes a verified idToken (`Authorization: Bearer`, or `i
 | `link` | `{ giftId }` | `{ giftId, link }` for its sender; 404 otherwise; 409 `opened` |
 | `view` | `{ token }` | anyone: `{ state, slug, title, author, from, note, opening }`; `from` is the sender's display name read server-side, null when they have gone (the tag then reads from "a Calvary reader"); `opening` is the first sentence of the story's public preview. Signed in, also `yours` and `openedByYou`. `{ state: 'cancelled' }` or `{ state: 'unavailable' }` (the story no longer live); 404 for a bad token |
 | `accept` | `{ token }` | `{ slug, href }` (`already: true` on a repeat by the same reader); 409 `own_gift`, `opened`, `already_yours` (ruling 25); 410 `cancelled`; 404 |
+| `received` | | the reader's own accepted gifts (GIFT-5b, ruling 31): `{ gifts: [{ slug, title, author, cover, from, note, at, available }] }`, newest first by acceptance, 50 at most. `from` is the sender's display name read server-side, null once they have gone (and `note` is then `''`); `cover` is the small cover, else the cover; `available` is false once the story is no longer live (`isReadableStory`, or the record gone), and the shelf shows it dimmed. Never a uid or a gift id |
 
-Founders only until `GIFTS_LAUNCHED`: 403 `not_yet`. Logs carry outcome codes and counts only.
+Founders only until `GIFTS_LAUNCHED`: 403 `not_yet` (every action but `view` and `accept`; `received` included). Logs carry outcome codes and counts only.
 
-**Rate limits** (`consume`, which fails closed): the sender's actions 20 a minute and 200 a day per
+**Rate limits** (`consume`, which fails closed): the sender's actions (`received` among them) 20 a minute and 200 a day per
 uid (`create` 6 and 30); `accept` 10 and 60 per uid and 20 and 300 per IP; `view` 30 and 500 per IP.
 Each can be lowered by an environment variable (`GIFTS_<SCOPE>_MINUTE_CAP` / `_DAY_CAP`), never
 switched off.
@@ -263,6 +264,37 @@ Rulings for GIFT-4 (Ikenna, 19 Dec): paid gifts on for founders only, ready for 
   wordmark moved to the lower left in two lines, since a tag that tall leaves no room beneath it. Downscaled
   to 330 wide, the words stand about 10px tall and read clearly. Rendered as GIFT-3 did
   (`node scripts/gifts/share-image.mjs`, which now prints its measurements).
+
+## GIFT-5b: /membership, the preview, received (19 Dec 2026)
+
+Rulings 30, 31 and 33–36 (Ikenna, 19 Dec). No gift screen changed.
+
+- **/membership** (`app/membership/page.js`, `audit/membership-copy-deck.md`, which change together):
+  - Off the page, never built: 'Island Games in full', 'A Gold mark on your profile', 'A Platinum mark on
+    your profile' and 'First word on what we publish next'. The deck's §9 records the removal.
+  - The Series line is 'The *Calvary Scribblings Series*', undated: it's live.
+  - The archive's figure is 'more than two hundred and thirty stories', in both places. A read-only count
+    through the guard on 19 Dec found 237 stories that can lock, live, published before Monday 14 Dec
+    00:00 London; rounded down to the ten.
+  - **Once `GIFTS_LAUNCHED`** (not yet): Gold 'Two free gifts a month: any story in the archive, to anyone',
+    Platinum 'Five …', and after the passes a 'Give a story' section: 'Send a story from the archive to
+    someone for £1. Whoever accepts it first keeps it for good.' The number comes from `FREE_GIFTS` in
+    words and the price from `giftPrice()` in the page's currency (`app/lib/membershipGifts.js`). The deck
+    carries the four lines with `{{gifts-launch}}`: `deck-parity.test.mjs` asserts them absent before the
+    launch and present after, and `tests/membership/gift-copy.test.mjs` checks the words of both states
+    against the helper.
+- **The preview, ruling 30** (`public/gift-share.png`, `scripts/gifts/share-image.mjs`):
+  - The wordmark is back on one line, centred under the tag: the logo at 32px, 12px, then CALVARY
+    SCRIBBLINGS in Cinzel 600 at 20px, tracked 0.2em, #cfc6b6.
+  - An equal 32px above the bow, between the tag and the wordmark, and below the wordmark.
+  - The tag fills the rest at 1.424× GIFT-3's, with 'A STORY FOR YOU' at 49.4px.
+  - The tag's bounding box (its −4° turn included) and the wordmark are each centred on x 600.
+  - The script measures the inked pixels and corrects until every edge is within half a pixel: bow top
+    32, tag bottom 534, tag centre 600.0; wordmark ink 567–598 (the logo's box 566–598), centre 600.0.
+    Margins 32 / 33 (32 to the logo's box) / 32.
+- **`received`** (above): the 'Gifted to you' shelf's server side. Its screen comes with the finish.
+  Tested in `tests/gifts/gifts.emulator.test.mjs`: none yet; several, newest first; at most 50; a
+  sender who has gone; a story taken down and one deleted; founders only before launch; the sender's caps.
 
 ## The app (Story Island)
 
