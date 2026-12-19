@@ -1,0 +1,286 @@
+// GIFT-1 — POST /api/gifts: a reader gifts a story to one other reader (docs/GIFTS.md; Ikenna's
+// rulings of 18–19 Dec 2026). The rules are pure, in app/lib/gifts.js; this file is the I/O.
+//
+//   { action: 'allowance' }                         the sender's free gifts this London month
+//   { action: 'create', slug, note?, free: true }   a free gift (GIFT-2 builds the paid ones)
+//   { action: 'list' }                              the sender's gifts, newest first, with their links
+//   { action: 'link', giftId }                      one gift's link again, for its sender
+//   { action: 'view', token }                       what /gift shows: anyone, signed in or not
+//   { action: 'accept', token }                     signed in, not the sender: the first one keeps it
+//
+// Every action but `view` takes a verified idToken (Authorization: Bearer, or `idToken` in the body),
+// and until GIFTS_LAUNCHED answers founders only. Every action is rate-limited (functions/api/_ratelimit.js,
+// which fails closed).
+//
+// THE TOKEN (k1.<giftId>.<mac>) IS A SECRET: it arrives in a body, is never logged, and goes back
+// only to the gift's own sender. No response ever carries a uid. Logs carry outcome codes and counts.
+//
+// THE RACES. `accept` is decided by ONE conditional write on gifts/{giftId} (if-match its ETag), from
+// ready to opened: of two at once, one wins and the other is told it has been opened. A free gift is
+// counted by ONE conditional write on gift_allowance/{uid}/{month}: of two at once with one left, one
+// gets it. Both re-read and decide again on a 412.
+
+import { lookupUser, mintAccessToken, dbBase, SCOPES, FIREBASE_TIMEOUT_MS } from './bookstore/_lib.js';
+import { consume, limitResponse, clientIp, capFromEnv } from './_ratelimit.js';
+import { readStoryBody, isReadableStory } from './_story-body.js';
+import { cutPreview } from '../../app/lib/previewCut.js';
+import { isId } from '../../app/lib/ids.js';
+import { recordId } from './_notify.js';
+import {
+  canUseGifts, GIFTS_LAUNCHED, GIFT_PATHS, freeGiftAllowance, giftMonth, isGiftable, cleanNote, newGiftId, giftLink,
+  readGiftToken, openingLine, senderName, giftKey, GIFT_KEY_CURRENT,
+} from '../../app/lib/gifts.js';
+
+const ACTIONS = ['allowance', 'create', 'list', 'link', 'view', 'accept'];
+const LIST_MAX = 30;
+const CAS_TRIES = 6;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+}
+const fail = (code, status, error) => json({ error: error || 'Couldn’t do that just now.', code }, status);
+
+// ── the database, with the service account ───────────────────────────────────────────────────
+function db(env, token) {
+  const url = (p, q = '') => `${dbBase(env)}/${p}.json${q}`;
+  const auth = { Authorization: `Bearer ${token}` };
+  const signal = () => AbortSignal.timeout(FIREBASE_TIMEOUT_MS);
+  return {
+    async get(path, { etag = false, query = '' } = {}) {
+      const res = await fetch(url(path, query), { headers: { ...auth, ...(etag ? { 'X-Firebase-ETag': 'true' } : {}) }, signal: signal() });
+      if (!res.ok) throw new Error(`read_${res.status}`);
+      return { value: await res.json(), etag: res.headers.get('ETag') };
+    },
+    /** PUT only while the path still carries `etag` ('null_etag': only while absent). false on a 412. */
+    async putIf(path, value, etag) {
+      const res = await fetch(url(path), { method: 'PUT', headers: { ...auth, 'Content-Type': 'application/json', 'if-match': etag }, body: JSON.stringify(value), signal: signal() });
+      if (res.status === 412) return false;
+      if (!res.ok) throw new Error(`write_${res.status}`);
+      return true;
+    },
+    async patch(updates) {
+      const res = await fetch(url(''), { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(updates), signal: signal() });
+      if (!res.ok) throw new Error(`patch_${res.status}`);
+    },
+  };
+}
+
+// ── the caps (per uid for the sender's actions; per uid and per IP to accept; per IP to view) ─────
+const caps = (env, scope, kind, id, minute, day) => [
+  { scope, period: 'minute', id, limit: capFromEnv(env, `GIFTS_${scope.toUpperCase()}_MINUTE_CAP`, minute), logAs: kind },
+  { scope, period: 'day', id, limit: capFromEnv(env, `GIFTS_${scope.toUpperCase()}_DAY_CAP`, day), logAs: kind },
+];
+export const GIFT_CAPS = Object.freeze({
+  sender: { minute: 20, day: 200 },
+  create: { minute: 6, day: 30 },
+  acceptUid: { minute: 10, day: 60 },
+  acceptIp: { minute: 20, day: 300 },
+  view: { minute: 30, day: 500 },
+});
+function bucketsFor(env, action, uid, ip) {
+  const c = GIFT_CAPS;
+  if (action === 'view') return caps(env, 'giftview', 'ip', ip || 'unknown', c.view.minute, c.view.day);
+  if (action === 'accept') {
+    return [...caps(env, 'giftaccept', 'uid', uid, c.acceptUid.minute, c.acceptUid.day), ...caps(env, 'giftacceptip', 'ip', ip || 'unknown', c.acceptIp.minute, c.acceptIp.day)];
+  }
+  if (action === 'create') return caps(env, 'giftcreate', 'uid', uid, c.create.minute, c.create.day);
+  return caps(env, 'giftsender', 'uid', uid, c.sender.minute, c.sender.day);
+}
+
+function idTokenOf(request, body) {
+  const auth = request.headers.get('authorization') ?? '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7);
+  return typeof body?.idToken === 'string' && body.idToken ? body.idToken : null;
+}
+
+/** The free gifts this account has this month: { month, eligible, reason, tier, cap, used, left }. */
+async function allowanceOf(d, uid, now) {
+  const month = giftMonth(now);
+  const [scalar, detail, used] = await Promise.all([
+    d.get(`users/${uid}/membership`), d.get(`memberships/${uid}`), d.get(GIFT_PATHS.allowance(uid, month)),
+  ]);
+  const a = freeGiftAllowance(uid, scalar.value, detail.value, { now });
+  const n = Number(used.value?.used) || 0;
+  return { month, eligible: a.eligible, reason: a.reason, tier: a.tier, cap: a.cap, used: n, left: Math.max(0, a.cap - n) };
+}
+
+/**
+ * `limit` and `launched` are for the tests: the limiter, and the switch (GIFTS_LAUNCHED). The deployed
+ * Function (onRequestPost) passes neither.
+ */
+export async function handleGifts(context, { now = Date.now(), limit = consume, launched = GIFTS_LAUNCHED } = {}) {
+  const { request, env } = context;
+  // The link key is checked first: a gift made and counted must never fail for want of its link.
+  if (!env.NEXT_PUBLIC_FIREBASE_API_KEY || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY || !giftKey(env, GIFT_KEY_CURRENT)) {
+    console.error('[gifts] not configured');
+    return fail('misconfigured', 500);
+  }
+  let body;
+  try { body = await request.json(); } catch { return fail('bad_request', 400, 'Invalid request.'); }
+  const action = body?.action;
+  if (!ACTIONS.includes(action)) return fail('bad_request', 400, 'Invalid action.');
+
+  // ── who (optional for `view` only) ──
+  const idToken = idTokenOf(request, body);
+  let uid = null;
+  if (idToken) {
+    const me = await lookupUser(idToken, env.NEXT_PUBLIC_FIREBASE_API_KEY).catch(() => null);
+    uid = me?.localId && isId('uid', me.localId) ? me.localId : null;
+    if (!uid && action !== 'view') return fail('signed_out', 401, 'Sign in again.');
+  } else if (action !== 'view') return fail('signed_out', 401, 'Sign in to send or accept a gift.');
+  if (action !== 'view' && !canUseGifts(uid, launched)) return fail('not_yet', 403, 'Gifts aren’t open yet.');
+
+  // ── the caps ──
+  const verdict = await limit(context, bucketsFor(env, action, uid, clientIp(request)));
+  if (!verdict.ok) return limitResponse(verdict);
+
+  let d;
+  try { d = db(env, await mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY, SCOPES)); }
+  catch { return fail('unavailable', 502); }
+
+  try {
+    if (action === 'allowance') return json(await allowanceOf(d, uid, now));
+    if (action === 'create') return await create(d, env, uid, body, now);
+    if (action === 'list') return await list(d, env, uid);
+    if (action === 'link') return await linkAgain(d, env, uid, body);
+    if (action === 'view') return await view(d, env, uid, body);
+    return await accept(d, env, uid, body, now);
+  } catch (e) {
+    // an outcome code only: never a token, a gift id, a uid or a slug
+    console.error(`[gifts] ${action} failed: ${String(e?.message || e).slice(0, 24)}`);
+    return fail('unavailable', 502);
+  }
+}
+
+// ── create: a free gift ──────────────────────────────────────────────────────────────────────
+async function create(d, env, uid, body, now) {
+  if (body.free !== true) return fail('paid_not_yet', 400, 'Paid gifts aren’t open yet.');
+  const slug = body.slug;
+  if (!isId('slug', slug)) return fail('bad_request', 400, 'Invalid story.');
+  const note = cleanNote(body.note);
+  if (note === null) return fail('note', 400, 'A note is plain text, up to 140 characters.');
+  const story = (await d.get(`cms_stories/${slug}`)).value;
+  if (!isGiftable(story)) return fail('not_giftable', 409, 'This story can’t be sent as a gift.');
+  const a = await allowanceOf(d, uid, now);
+  if (!a.eligible) return fail('no_free_gifts', 403, 'Free gifts come with Gold and Platinum membership.');
+  if (a.left < 1) return fail('none_left', 409, 'You’ve sent all your free gifts this month.');
+
+  // 1. the gift, pending until it is counted
+  const giftId = newGiftId();
+  const gift = { slug, from: uid, kind: 'free', state: 'pending', month: a.month, createdAt: now, ...(note ? { note } : {}) };
+  if (!(await d.putIf(GIFT_PATHS.gift(giftId), gift, 'null_etag'))) return fail('unavailable', 502);
+  // 2. counted: one conditional write on this month's allowance; a 412 re-reads and decides again
+  const path = GIFT_PATHS.allowance(uid, a.month);
+  let counted = false;
+  for (let i = 0; i < CAS_TRIES && !counted; i++) {
+    const { value, etag } = await d.get(path, { etag: true });
+    const used = Number(value?.used) || 0;
+    if (used >= a.cap) break;
+    counted = await d.putIf(path, { used: used + 1, gifts: { ...(value?.gifts || {}), [giftId]: true } }, etag);
+  }
+  if (!counted) {
+    await d.patch({ [`${GIFT_PATHS.gift(giftId)}/state`]: 'cancelled', [`${GIFT_PATHS.gift(giftId)}/cancelledAt`]: now, [`${GIFT_PATHS.gift(giftId)}/cancelReason`]: 'no_free_left' });
+    return fail('none_left', 409, 'You’ve sent all your free gifts this month.');
+  }
+  // 3. ready, and on the sender's list
+  await d.patch({
+    [`${GIFT_PATHS.gift(giftId)}/state`]: 'ready', [`${GIFT_PATHS.gift(giftId)}/readyAt`]: now,
+    [GIFT_PATHS.sent(uid, giftId)]: { slug, kind: 'free', at: now, state: 'ready', ...(note ? { note } : {}) },
+  });
+  console.log('[gifts] create ok');
+  return json({ giftId, link: await giftLink(env, giftId), state: 'ready', allowance: { ...a, used: a.used + 1, left: a.left - 1 } });
+}
+
+// ── list and link: the sender's own ──────────────────────────────────────────────────────────
+// The sender's list is gifts_sent/{uid}: each entry carries its gift's state, kept in step by the
+// writes that change it (create, accept; GIFT-2's refunds), so the list is one read and a title each.
+async function list(d, env, uid) {
+  const all = (await d.get(GIFT_PATHS.sentAll(uid))).value || {};
+  const mine = Object.entries(all).filter(([id, g]) => isId('giftId', id) && g && typeof g === 'object')
+    .sort((x, y) => (Number(y[1].at) || 0) - (Number(x[1].at) || 0)).slice(0, LIST_MAX);
+  const slugs = [...new Set(mine.map(([, g]) => g.slug).filter((s) => isId('slug', s)))];
+  const titles = Object.fromEntries(await Promise.all(slugs.map(async (s) => [s, (await d.get(`cms_stories/${s}/title`)).value])));
+  const gifts = await Promise.all(mine.map(async ([giftId, g]) => ({
+    giftId, slug: g.slug, title: typeof titles[g.slug] === 'string' ? titles[g.slug] : null, kind: g.kind, state: g.state,
+    note: g.note || '', createdAt: g.at || null, openedAt: g.openedAt || null,
+    ...(g.state === 'ready' ? { link: await giftLink(env, giftId) } : {}),
+  })));
+  return json({ gifts });
+}
+
+async function linkAgain(d, env, uid, body) {
+  const giftId = body.giftId;
+  if (!isId('giftId', giftId)) return fail('not_found', 404, 'There is no such gift.');
+  const g = (await d.get(GIFT_PATHS.gift(giftId))).value;
+  if (!g || g.from !== uid) return fail('not_found', 404, 'There is no such gift.');
+  if (g.state === 'opened') return fail('opened', 409, 'This gift has been opened.');
+  if (g.state !== 'ready') return fail('not_ready', 409, 'This gift isn’t ready.');
+  return json({ giftId, link: await giftLink(env, giftId) });
+}
+
+// ── view: what /gift shows ───────────────────────────────────────────────────────────────────
+async function view(d, env, uid, body) {
+  const giftId = await readGiftToken(env, body.token);
+  if (!giftId) return fail('not_found', 404, 'This gift link isn’t right.');
+  const g = (await d.get(GIFT_PATHS.gift(giftId))).value;
+  if (!g || g.state === 'pending') return fail('not_found', 404, 'This gift link isn’t right.');
+  if (g.state === 'cancelled') return json({ state: 'cancelled' });
+  const story = isId('slug', g.slug) ? (await d.get(`cms_stories/${g.slug}`)).value : null;
+  if (!isReadableStory(story)) return json({ state: 'unavailable' });
+  const [user, opening] = await Promise.all([
+    g.from && isId('uid', g.from) ? d.get(`users/${g.from}`).then((r) => r.value) : null,
+    readStoryBody(env, g.slug).then((b) => openingLine(cutPreview(b.content).html)).catch(() => ''),
+  ]);
+  const out = {
+    state: g.state, slug: g.slug, title: typeof story.title === 'string' ? story.title : null,
+    author: typeof story.author === 'string' ? story.author : null,
+    // null when the sender has gone (or shows no name): the tag reads from "a Calvary reader"
+    from: g.from ? senderName(user) : null, note: g.from && g.note ? g.note : '', opening,
+  };
+  if (uid) {
+    out.yours = g.from === uid;
+    out.openedByYou = g.state === 'opened' && g.openedBy === uid;
+  }
+  return json(out);
+}
+
+// ── accept: one write decides it ─────────────────────────────────────────────────────────────
+async function accept(d, env, uid, body, now) {
+  const giftId = await readGiftToken(env, body.token);
+  if (!giftId) return fail('not_found', 404, 'This gift link isn’t right.');
+  const path = GIFT_PATHS.gift(giftId);
+  for (let i = 0; i < CAS_TRIES; i++) {
+    const { value: g, etag } = await d.get(path, { etag: true });
+    if (!g || g.state === 'pending') return fail('not_found', 404, 'This gift link isn’t right.');
+    if (g.state === 'cancelled') return fail('cancelled', 410, 'This gift was cancelled.');
+    if (g.from && g.from === uid) return fail('own_gift', 409, 'You can’t accept your own gift.');
+    if (g.state === 'opened') {
+      if (g.openedBy !== uid) return fail('opened', 409, 'This gift has already been opened.');
+      // theirs already: make sure the grant is there (a retry after a failed write heals it)
+      await grantAndTell(d, uid, giftId, g, Number(g.openedAt) || now);
+      return json({ slug: g.slug, href: `/stories/${g.slug}`, already: true });
+    }
+    if (g.state !== 'ready' || !isId('slug', g.slug)) return fail('not_found', 404, 'This gift link isn’t right.');
+    if (await d.putIf(path, { ...g, state: 'opened', openedAt: now, openedBy: uid }, etag)) {
+      await grantAndTell(d, uid, giftId, g, now);
+      console.log('[gifts] accept ok');
+      return json({ slug: g.slug, href: `/stories/${g.slug}` });
+    }
+  }
+  return fail('busy', 409, 'Try again in a moment.');
+}
+
+/** The reader's grant, the sender's list, and the sender's note that it was opened: never who by. */
+async function grantAndTell(d, uid, giftId, g, at) {
+  const sender = g.from && isId('uid', g.from) ? g.from : null;   // gone when the sender deleted their account
+  await d.patch({
+    [GIFT_PATHS.grant(uid, g.slug)]: { giftId, at },
+    ...(sender ? { [`${GIFT_PATHS.sent(sender, giftId)}/state`]: 'opened', [`${GIFT_PATHS.sent(sender, giftId)}/openedAt`]: at } : {}),
+  });
+  if (sender) {
+    const id = recordId('gift_opened', giftId);
+    await d.putIf(`inbox/${g.from}/${id}`, { kind: 'gift_opened', subject: { giftId, slug: g.slug }, at }, 'null_etag');
+  }
+}
+
+export const onRequestPost = (context) => handleGifts(context);

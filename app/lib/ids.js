@@ -72,6 +72,10 @@ Object.assign(ID_RULES, {
   // never touches the counter (rulings F3, F10).
   entryNo: { re: /^F2O-\d{3}$/, max: 7 },
   testEntryNo: { re: /^T-\d{3}$/, max: 5 },
+  // GIFT-1: a gift's id. Minted by /api/gifts alone (app/lib/gifts.js newGiftId), never typed: 16
+  // random bytes as base64url, exactly 22 characters. It rides inside the link's token and keys
+  // gifts/{giftId} and gifts_sent/{uid}/{giftId}.
+  giftId: { re: /^[A-Za-z0-9_-]{22}$/, max: 22 },
 });
 
 export { ID_RULES, isId };

@@ -480,7 +480,7 @@ describe('the scrub and deletion', () => {
     assert.ok(!Object.keys(u).some((k) => k.includes('..')));
     assert.equal(u[`shop_handoff_codes/${H('a')}`], null, 'a used marker goes by its uid too');
     assert.ok(!(`shop_handoff_codes/${H('b')}` in u));
-    assert.equal(STEP_COST.owned, 16);
+    assert.equal(STEP_COST.owned, 18, 'GIFT-1 added gifts_sent and gift_grants to the step’s reads');
   });
   test('the scrub\'s backstop takes an index entry still pointing at a deleted reader', () => {
     const plan = planScrub(UID, { print_order_index: { 'CS-LATE01': UID, 'CS-KEEP01': OTHER }, userNode: null });

@@ -136,4 +136,8 @@ export const INBOX_KINDS = Object.freeze({
   open_pages_live: { pref: 'open_pages', push: PUSH.AT_ONCE, group: null, written: 'P7', ruling: '309' },
   open_pages_declined: { pref: null, push: PUSH.LIST_ONLY, group: null, written: 'P7', ruling: '321' },
   square_opens: { pref: 'square_opens', push: PUSH.OPT_IN, group: null, written: 'P7', ruling: '199' },
+  // GIFT-1: one of your gifts was opened. No sender, and never the opener: subject is { giftId, slug }.
+  // Written by /api/gifts on accept, create-only. The bell doesn't draw it until GIFT-3 words it, and it
+  // never pushes until Ikenna rules how it should.
+  gift_opened: { pref: null, push: PUSH.LIST_ONLY, group: null, written: 'GIFT-1', ruling: '18 Dec 2026' },
 });

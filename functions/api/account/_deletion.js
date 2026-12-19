@@ -98,6 +98,12 @@ export const OWNED_NODES = [
   'quiz_resets',       // QUIZ-1 ruling 1: what a founder reset of their quiz left for the retake — theirs alone
   'print_orders',      // SHOP-B1 (ruling 404): the paperback orders kept in their account. Ours goes with the
                        // account; the shop's own record of a paid order is the shop's (docs/ACCOUNT-CONTRACT.md §6.2).
+  // GIFT-1 (Ikenna, 19 Dec 2026): a sender's list and allowance go with the account; a reader who
+  // deletes their account loses their grants with it. The gifts themselves (gifts/{giftId}, keyed by
+  // gift) stay: an unopened one still works, its sender's name and note removed (planOwned below).
+  'gift_grants',       // GIFT-1: the stories gifts gave them — theirs, and gone with them
+  'gifts_sent',        // GIFT-1: the gifts they sent — the list goes; the gifts stay, unsigned
+  'gift_allowance',    // GIFT-1: their free gifts used each London month — nothing to keep
 ].filter((v, i, a) => a.indexOf(v) === i);
 
 // Kept on purpose, keyed by the same uid. Listed so the test can prove every uid-keyed node in
@@ -173,7 +179,7 @@ const sameEmail = (a, b) => typeof a === 'string' && typeof b === 'string' && a.
  * @param reads { user, following, followers, handles: {handle: value}, subscribers, waitlist }
  * @param email the Auth email, or null
  */
-export function planOwned(uid, { user, following, followers, handles, subscribers, waitlist, instalments, codes, orders }, email) {
+export function planOwned(uid, { user, following, followers, handles, subscribers, waitlist, instalments, codes, orders, giftsSent, giftGrants }, email) {
   // LIVE-PATHS-1 (SAFETY-1 audit #9): '' here would null ~40 whole nodes. A verified token makes it
   // impossible today; this makes it impossible whatever calls it tomorrow.
   assertId('uid', uid);
@@ -202,6 +208,18 @@ export function planOwned(uid, { user, following, followers, handles, subscriber
   // well-formed order number is built into a path. The scrub catches an order filed after this read.
   for (const orderNo of Object.keys(orders || {})) {
     if (isId('orderNo', orderNo)) u[`print_order_index/${orderNo}`] = null;
+  }
+  // GIFT-1 — the gifts they sent stay and still work, with their name and note removed: the tag then
+  // reads from "a Calvary reader". The gifts they accepted keep working for nobody (their grants go
+  // whole, above), and lose the record of who opened them. Only a well-formed gift id is built into
+  // a path.
+  for (const id of Object.keys(giftsSent || {})) {
+    if (!isId('giftId', id)) continue;
+    u[`gifts/${id}/from`] = null;
+    u[`gifts/${id}/note`] = null;
+  }
+  for (const g of Object.values(giftGrants || {})) {
+    if (g && typeof g === 'object' && isId('giftId', g.giftId)) u[`gifts/${g.giftId}/openedBy`] = null;
   }
   // The other half of every follow: they follow me → following/{them}/{me}; I follow them →
   // followers/{them}/{me}.
@@ -258,7 +276,8 @@ export class StepError extends Error {
 //               transactions, the outcome write and the mark. Then 2 more per cancellation, checked
 //               before each one (a cancel is idempotent at both providers, so a pause mid-step is
 //               safe: the next call finds what is left).
-//   owned      16: the profile, seven reads (SHOP-B1 added shop_handoff_codes, SHOP-B3 print_orders/{uid}), up to six handle reads,
+//   owned      18: the profile, nine reads (SHOP-B1 added shop_handoff_codes, SHOP-B3 print_orders/{uid}, GIFT-1
+//               gifts_sent/{uid} and gift_grants/{uid}), up to six handle reads,
 //               the one update, the mark.
 //   storage     1 per list page and 1 per object, each checked with the mark's 1 kept back. Deletes
 //               are idempotent (404 is done), so a paused step resumes by listing again.
@@ -266,7 +285,7 @@ export class StepError extends Error {
 //               an entry ENTRY_COST, each checked when found and before anything is written
 //               (functions/api/fifty-to-one/_house.js), so an account that never entered pays 2.
 //   auth        2: the delete and the mark.
-export const STEP_COST = { membership: 6, owned: 16, fiftyToOne: WITHDRAW_BASE + 1, auth: 2 };
+export const STEP_COST = { membership: 6, owned: 18, fiftyToOne: WITHDRAW_BASE + 1, auth: 2 };
 export const CANCEL_COST = 2;
 
 /** Thrown when the next piece of work would not fit the budget. Not a failure: call again. */
@@ -340,7 +359,7 @@ export async function runDeletion(uid, email, io, log = console, { budget = new 
     async owned() {
       need(STEP_COST.owned, 'owned');
       const user = await io.get(`users/${uid}`);
-      const [following, followers, subscribers, waitlist, instalments, codes, orders] = await Promise.all([
+      const [following, followers, subscribers, waitlist, instalments, codes, orders, giftsSent, giftGrants] = await Promise.all([
         io.get(`following/${uid}`), io.get(`followers/${uid}`),
         email ? io.get('subscribers') : null, email ? io.get('bookstore_waitlist') : null,
         io.get('series_instalments'),
@@ -349,10 +368,12 @@ export async function runDeletion(uid, email, io, log = console, { budget = new 
         io.get('shop_handoff_codes'),
         // SHOP-B3: their orders, to find their order-number index entries.
         io.get(`print_orders/${uid}`),
+        // GIFT-1: the gifts they sent (to unsign them) and the gifts they accepted (to forget them).
+        io.get(`gifts_sent/${uid}`), io.get(`gift_grants/${uid}`),
       ]);
       const handles = {};
       await Promise.all(handlesOf(user).map(async (h) => { handles[h] = await io.get(`usernames/${h}`); }));
-      await io.patch(planOwned(uid, { user, following, followers, handles, subscribers, waitlist, instalments, codes, orders }, email));
+      await io.patch(planOwned(uid, { user, following, followers, handles, subscribers, waitlist, instalments, codes, orders, giftsSent, giftGrants }, email));
     },
     async storage() {
       // LIMITS-1: deleted page by page AS it is listed, so a call that pauses has made progress

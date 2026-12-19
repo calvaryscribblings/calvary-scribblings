@@ -50,6 +50,7 @@ import {
 } from './bookstore/_lib.js';
 import { effectiveTier } from '../../app/lib/membership.js';
 import { grantFor, readerShapeError } from '../../app/lib/storyAccess.js';
+import { giftGrantPath, isGiftGrant } from '../../app/lib/gifts.js';
 import { isFounder } from '../../app/lib/founders.js';
 import { previewInForce, founderPreviewPath } from '../../app/lib/gatePreviewPolicy.js';
 import { indexReadTime } from '../../app/lib/storyIndex.js';
@@ -196,24 +197,32 @@ async function handlePost(context) {
 
   let tier = 'free';
   let entitlementDegraded = false;
+  // GIFT-1: a story given to this reader as a gift (gift_grants/{uid}/{slug}), read beside the
+  // membership and under the same conditions. It never reaches grantFor: the policy stays as it is.
+  let gifted = false;
   // Under the founder preview the read is skipped too: the preview is the NON-MEMBER view, by
   // ruling, so it is judged at 'free' whatever the founder's own membership (W4b).
   if (provisional.access === 'preview' && uid && !forceGate) {
     try {
-      const [scalar, detail] = await Promise.all([
+      const [scalar, detail, gift] = await Promise.all([
         readJson(env, token, `users/${encodeURIComponent(uid)}/membership`),
         readJson(env, token, `memberships/${encodeURIComponent(uid)}`),
+        readJson(env, token, giftGrantPath(uid, slug)),
       ]);
       tier = effectiveTier(scalar, detail, now);
+      gifted = isGiftGrant(gift);
     } catch (e) {
       console.error(`[story] membership read failed for ${uid}:`, e.message || e);
       entitlementDegraded = true;
     }
   }
 
-  const grant = entitlementDegraded
+  const tierGrant = entitlementDegraded
     ? provisional
     : grantFor(story, { tier, now, forceGate });
+  const grant = gifted && tierGrant.access === 'preview'
+    ? { access: 'full', reason: 'gift', freeUntilMs: tierGrant.freeUntilMs }
+    : tierGrant;
 
   const base = {
     slug,
