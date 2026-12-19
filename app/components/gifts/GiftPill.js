@@ -8,8 +8,7 @@
 import { useRef, useState } from 'react';
 import { isGiftable, canUseGifts, GIFTS_LAUNCHED } from '../../lib/gifts';
 import { GIFT_COPY as C } from '../../lib/giftUi';
-import { STORY_PILL, INK_GOLD_WASH } from '../../lib/storyPills';
-import { GiftGlyph } from './GiftReady';
+import { GiftIcon } from './GiftIcons';
 import GiftSheet from './GiftSheet';
 
 export default function GiftPill({ story, sheetStory, user, onSignIn }) {
@@ -20,12 +19,11 @@ export default function GiftPill({ story, sheetStory, user, onSignIn }) {
   const close = () => { setOpen(false); requestAnimationFrame(() => pill.current?.focus()); };
   return (
     <>
-      <button ref={pill} type="button" data-gift-pill style={STORY_PILL}
+      {/* GIFT-5c: the capsule (app/lib/storyPills.js), its states in CSS */}
+      <button ref={pill} type="button" data-gift-pill className="sp-pill"
         aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => (user ? setOpen(true) : onSignIn?.())}
-        onMouseEnter={(e) => { e.currentTarget.style.background = INK_GOLD_WASH; }}
-        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}>
-        <GiftGlyph size={12} stroke={1.6} />{C.pill}
+        onClick={() => (user ? setOpen(true) : onSignIn?.())}>
+        <GiftIcon size={16} />{C.pill}
       </button>
       {open && <GiftSheet story={sheetStory} user={user} onClose={close} />}
     </>

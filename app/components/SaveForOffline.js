@@ -1,9 +1,9 @@
 'use client';
-// ⤓ SAVE FOR OFFLINE — the save gesture, on the story page.
+// SAVE FOR OFFLINE — the save gesture, on the story page.
 //
 // ── WHY IT LIVES IN back-link-row ────────────────────────────────────────────────────────
 // The row above the prose already holds "← {Category}" and, for reader-mode stories, the
-// gold-outlined "📖 Read in Book Reader" pill. This is a sibling of that pill and borrows
+// "Read in Book Reader" capsule. This is a sibling of that pill and borrows
 // its exact visual language, so the affordance arrives in a place the page already uses for
 // affordances rather than inventing chrome.
 //
@@ -24,7 +24,7 @@
 // button collides with the existing back-to-top control and puts chrome over prose; and
 // end-of-story reads as "save what you just read" when the reader wanting the tube wants it
 // before the read, not after.
-import { STORY_PILL, INK_GOLD_BORDER, INK_GOLD_BORDER_ON, INK_GOLD_WASH, INK_GOLD_WASH_ON } from '../lib/storyPills';
+import { BookmarkIcon, WifiOffIcon, TurningRing } from './gifts/GiftIcons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   isSaved, saveStory, removeSaved, restoreSaved, listSaved, capFor, ShelfFullError,
@@ -36,8 +36,8 @@ import { useMembership } from '../lib/MembershipContext';
 
 const SERIF = "'Cormorant Garamond', Georgia, serif";
 
-// GIFT-3 (ruling 13): ink gold on the cream page, the pill the Book Reader and Gift pills share
-const pill = { ...STORY_PILL, fontFamily: SERIF };
+// GIFT-5c: the capsule the Book Reader and Gift buttons share (app/lib/storyPills.js), every state in
+// CSS: saving, saved (filled) and no connection (dashed) are data-state values, not inline styles.
 
 export default function SaveForOffline({ slug, story, user, readingTime = 0, onSignIn }) {
   const offline = useOffline();
@@ -128,32 +128,31 @@ export default function SaveForOffline({ slug, story, user, readingTime = 0, onS
   // the only case where it is ever true (the signed-out shape carries loading: false). The
   // signed-out button stays live so it can still open the sign-in sheet.
   const disabled = busy || tierLoading || (offline && !saved);
-
-  const label = busy ? '⤓ Saving…'
-    : saved ? '✓ On your shelf'
-    : offline ? '⤓ Needs a connection'
-    : '⤓ Save for offline';
+  const state = busy ? 'saving' : saved ? 'saved' : offline ? 'offline' : 'idle';
+  const label = {
+    saving: <><TurningRing size={16} />Saving…</>,
+    saved: <><BookmarkIcon size={16} filled />On your shelf</>,
+    offline: <><WifiOffIcon size={16} />Needs a connection</>,
+    idle: <><BookmarkIcon size={16} />Save for offline</>,
+  }[state];
 
   return (
     <span data-shelf-pop style={{ position: 'relative', display: 'inline-flex' }}>
+      {/* aria-disabled, never the disabled attribute: a focused button keeps its focus while it works */}
       <button
         type="button"
-        disabled={disabled}
+        className="sp-pill"
+        data-save-pill
+        data-state={state}
+        aria-disabled={disabled ? 'true' : undefined}
+        aria-busy={busy ? 'true' : undefined}
         aria-expanded={open ? true : undefined}
         onClick={() => {
+          if (disabled && !saved) return;
           if (saved) { setOpen(open === 'saved' ? null : 'saved'); return; }
           if (shelf.length >= cap && uid) { setOpen('full'); return; }
           doSave();
         }}
-        style={{
-          ...pill,
-          opacity: disabled ? 0.5 : 1,
-          cursor: disabled ? 'default' : 'pointer',
-          borderColor: saved ? INK_GOLD_BORDER_ON : INK_GOLD_BORDER,
-          background: saved ? INK_GOLD_WASH_ON : 'transparent',
-        }}
-        onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = INK_GOLD_WASH; }}
-        onMouseLeave={(e) => { e.currentTarget.style.background = saved ? INK_GOLD_WASH_ON : 'transparent'; }}
       >
         {label}
       </button>

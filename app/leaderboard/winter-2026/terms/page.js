@@ -1,6 +1,7 @@
 'use client';
 
-// The Winter 2026 Edition — terms (QUIZ-2). DRAFT until Ikenna has read it: while
+// The Winter 2026 Edition — terms (QUIZ-2). Approved 19 Dec 2026 (WIN-1), so it renders at once and is in
+// the static HTML (ruling 38). Before that it was a DRAFT: while
 // WINTER_2026.termsApproved is false only founders see this page, and readers get the same plain
 // "nothing here yet" as the board. QUIZ-2.1: a founder sees it with the edition preview on
 // (app/lib/editionPreview.js), dated as if the edition had opened today; with it off, what readers see. Adapted from the Summer 2026 terms; the dates, the prizes and the
@@ -33,7 +34,10 @@ export default function WinterEditionTermsPage() {
   const founder = isFounder(user?.uid);
   const { known: previewKnown } = useEditionPreviewState(user);
 
-  if (loading || (founder && !previewKnown)) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
+  // GIFT-5c (ruling 38, 19 Dec 2026): approved terms render at once, with no wait for sign-in, so they are
+  // in the static HTML. The founder preview applies only while an edition is unapproved.
+  const approved = WINTER_2026.termsApproved === true;
+  if (!approved && (loading || (founder && !previewKnown))) return <><Navbar /><div style={{ minHeight: '100vh', background: '#0a0a0a' }} /></>;
   if (!board.termsApproved && !previewed) {
     return (
       <>

@@ -277,6 +277,10 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           from { opacity: 0; transform: translateY(20px); }
           to   { opacity: 1; transform: translateY(0); }
         }
+        /* GIFT-5c: under Reduce Motion the fade-and-rise is a 120ms fade; nothing moves. */
+        @media (prefers-reduced-motion: reduce) {
+          .auth-backdrop, .auth-modal { animation: am-fade 120ms linear; }
+        }
 
         .auth-top-bar { height: 3px; background: #6b2fad; }
         .auth-inner { padding: 2.25rem 2.25rem 1.75rem; }

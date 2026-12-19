@@ -83,7 +83,7 @@ Every action but `view` takes a verified idToken (`Authorization: Bearer`, or `i
 | `create` | `{ slug, note?, free: true }` | `{ giftId, link, state: 'ready', allowance }`; 400 `paid_not_yet` without `free: true` (paid gifts go through `checkout`), `note`, `bad_request`; 409 `not_giftable`, `none_left`; 403 `no_free_gifts` |
 | `checkout` | `{ slug, note?, currency }` | `{ url, giftId, rail }` (GIFT-2); 409 `not_configured` while `GIFTS_ON_SALE` is off, `not_giftable`; 400 `currency`, `note`, `no_email` (naira) |
 | `status` | `{ giftId }` | the sender's own: `{ giftId, state: 'waiting' }` until the payment has made it, then `{ giftId, state, link? }` |
-| `list` | | `{ gifts: [{ giftId, slug, title, kind, state, note, createdAt, openedAt, link? }] }`, newest first, 30 at most; `link` only while `ready` |
+| `list` | | `{ gifts: [{ giftId, slug, title, author, cover, kind, state, note, createdAt, openedAt, link? }] }` (`author` and `cover`, the small cover first, since GIFT-5c), newest first, 30 at most; `link` only while `ready` |
 | `link` | `{ giftId }` | `{ giftId, link }` for its sender; 404 otherwise; 409 `opened` |
 | `view` | `{ token }` | anyone: `{ state, slug, title, author, from, note, opening }`; `from` is the sender's display name read server-side, null when they have gone (the tag then reads from "a Calvary reader"); `opening` is the first sentence of the story's public preview. Signed in, also `yours` and `openedByYou`. `{ state: 'cancelled' }` or `{ state: 'unavailable' }` (the story no longer live); 404 for a bad token |
 | `accept` | `{ token }` | `{ slug, href }` (`already: true` on a repeat by the same reader); 409 `own_gift`, `opened`, `already_yours` (ruling 25); 410 `cancelled`; 404 |
@@ -295,6 +295,73 @@ Rulings 30, 31 and 33–36 (Ikenna, 19 Dec). No gift screen changed.
 - **`received`** (above): the 'Gifted to you' shelf's server side. Its screen comes with the finish.
   Tested in `tests/gifts/gifts.emulator.test.mjs`: none yet; several, newest first; at most 50; a
   sender who has gone; a story taken down and one deleted; founders only before launch; the sender's caps.
+
+## GIFT-5c: the premium finish (19 Dec 2026)
+
+Built to Claude's v2 mock, which Ikenna approved on 19 Dec with rulings 38 and 40–44, answering GIFT-5a's 22
+Premium Bar findings. `GIFTS_LAUNCHED` stays false.
+
+- **One look, one place.** `app/lib/giftLook.js` (with `components/gifts/GiftStyle.js` and the icon family in
+  `components/gifts/GiftIcons.js`) is the only source of type, space, colour and motion for every gift
+  screen:
+  - **Type:** Cormorant Garamond for words; labels in Cinzel 600 at 12px, tracked 0.2em. Sizes 14, 16, 18,
+    20, 26 and 36 only. Headings balance and prose wraps pretty. The tag artwork keeps its own sizes.
+  - **Space and corners:** space in 8s. Corners 12 (buttons, fields, rows, cards), 20 (the sheet's top),
+    16 (the dialog); capsules are round.
+  - **Buttons:** the gold button (ruling 42) is 52px in sentence case, pressed at 98.5%, and busy with
+    `aria-busy` and a sliding foot bar, never `disabled`. The second-rank button is 44px. Every target is
+    44px or more.
+  - **Colours:** night, paper, body, soft, quiet #a8a093, gold, light gold, rose for failures, sage for
+    opened, stamp.
+- **Motion, one grammar.** 120ms press, 240ms swap, 360ms the sheet arriving, 600ms the tag. Arrivals ease
+  out (0.22,1,0.36,1); departures ease in (0.4,0,1,1). Under Reduce Motion each is a 120ms fade and nothing
+  moves, turns or draws; `tests/gifts/ui.spec.mjs` checks that no running animation carries a transform.
+  AuthModal's fade-and-rise has the same guard; nothing else in it changed.
+- **The story page's buttons** (`app/lib/storyPills.js`):
+  - Capsules 36px tall with a 44px hit area, in #6f5a21 (ruling 41), Cormorant 600 at 15px, sentence case.
+  - One 16px icon family (bookmark, gift, open book); no emoji or text glyphs.
+  - Every state is in CSS: hover (pointer devices only), pressed, focus, saving, saved (filled) and no
+    connection (dashed, `aria-disabled`).
+  - On a phone the group takes its own line under the back link, 8px apart.
+- **The words** (`giftUi.failureWords`): every failure says what happened and what to do, by code, and no
+  server or browser message reaches the screen. `callGifts` turns a request that never reached the server
+  into code `offline`, and a reply that isn't the endpoint's JSON into `unavailable`. none_left and
+  no_free_gifts turn the free button into the pay button. signed_out opens the site's sign-in inside the
+  sheet, so the note survives it.
+- **The sheet:**
+  - The page dims as the sheet rises (from 600px wide, the dialog fades up 12px). States cross-fade and the
+    sheet's height eases between them.
+  - The action block keeps its height. Loading shows a skeleton button, never a price before the allowance
+    is known. An allowance that can't be read says so, offers Try again, and offers no paying.
+  - Escape closes the sheet from anywhere, including while it sends (the GIFT-5a defect).
+  - Ready is centred. Share the link (ruling 40) shares the link alone and appears only where
+    `navigator.share` exists. Copy announces itself, and a failed copy selects the link.
+- **/gift:**
+  - The brand is centred at the top, as a 44px link. Loading is the tag's outline, pulsing.
+  - The tag drops in and its bow draws.
+  - Accepted: the tag lifts away as a tick draws, then one centred column. "yours." never stands alone.
+  - Spent gifts carry a stamp (ruling 43): OPENED, WITHDRAWN or ALREADY YOURS, in #7a1f2b on the tag at 38%.
+  - A bad link (404 only) and a gift that couldn't load (offline, 5xx, 429) are different screens.
+  - An accept that fails for any reason but the four known codes keeps the tag and says so.
+- **/gifts:**
+  - Every part loads, fails and retries on its own. "You haven't sent a gift yet." appears only when the
+    list truly answered empty.
+  - Members see a gift glyph per free gift.
+  - Rows carry the story's 40×60 cover and a status dot. `list` now answers each gift's `author` and
+    `cover` for this.
+  - With no recent reads, a card says where gifts start.
+  - After paying, the wait stops at 2 minutes with Check again, and a withdrawn gift ends it.
+- **The /gifts ground, a ruled divergence.** /gifts stays on the account pages' ground (#0d0d0d) with its
+  tab bar, as /account and /settings do. The sheet and /gift keep the night ground (#0c0918).
+- **My Library, Gifted to you** (ruling 31):
+  - Shown in STORIES above the saved shelf, from `received`, only when the reader has a gift.
+  - Each gift is a volume in the shelf's own grammar with a gift seal, who it's from in light gold, and
+    the note held to two lines so the READs sit level.
+  - A story no longer live stays in place, dimmed, saying so, with no READ.
+  - Gifts live on the account, not the device, so they never count against the offline cap.
+  - The saved shelf has its own head, SAVED FOR OFFLINE.
+- **The Winter terms** (ruling 38): an approved edition's terms render at once, without waiting for
+  sign-in, so they're in the static HTML. The founder preview applies only while an edition is unapproved.
 
 ## The app (Story Island)
 

@@ -84,6 +84,8 @@ test('a free gift: the allowance, create with a note, list, link again; the send
   assert.deepEqual(await get(GIFT_PATHS.allowance(sender.uid, MONTH)), { used: 1, gifts: { [r.body.giftId]: true } });
   const l = await call(sender, { action: 'list' });
   assert.deepEqual(l.body.gifts.map((x) => [x.giftId, x.title, x.state, x.link]), [[r.body.giftId, 'An Invented Story', 'ready', r.body.link]]);
+  // GIFT-5c: each row carries its story's author and cover (null when it has none)
+  assert.deepEqual(l.body.gifts.map((x) => [x.author, x.cover]), [['A. Writer', null]]);
   assert.equal((await call(sender, { action: 'link', giftId: r.body.giftId })).body.link, r.body.link);
   assert.equal((await call(readerA, { action: 'link', giftId: r.body.giftId })).status, 404, 'only its sender');
   assert.deepEqual((await call(readerA, { action: 'list' })).body.gifts, []);

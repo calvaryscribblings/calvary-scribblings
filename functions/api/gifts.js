@@ -286,9 +286,14 @@ async function list(d, env, uid) {
   const mine = Object.entries(all).filter(([id, g]) => isId('giftId', id) && g && typeof g === 'object')
     .sort((x, y) => (Number(y[1].at) || 0) - (Number(x[1].at) || 0)).slice(0, LIST_MAX);
   const slugs = [...new Set(mine.map(([, g]) => g.slug).filter((s) => isId('slug', s)))];
-  const titles = Object.fromEntries(await Promise.all(slugs.map(async (s) => [s, (await d.get(`cms_stories/${s}/title`)).value])));
+  // GIFT-5c: each row shows its story's cover and author too (a 40×60 cover, 'by …')
+  const str = (v) => (typeof v === 'string' && v ? v : null);
+  const stories = Object.fromEntries(await Promise.all(slugs.map(async (s) => {
+    const [title, author, cover, coverSmall] = await Promise.all(['title', 'author', 'cover', 'coverSmall'].map((f) => d.get(`cms_stories/${s}/${f}`).then((r) => r.value)));
+    return [s, { title: str(title), author: str(author), cover: str(coverSmall) || str(cover) }];
+  })));
   const gifts = await Promise.all(mine.map(async ([giftId, g]) => ({
-    giftId, slug: g.slug, title: typeof titles[g.slug] === 'string' ? titles[g.slug] : null, kind: g.kind, state: g.state,
+    giftId, slug: g.slug, title: stories[g.slug]?.title ?? null, author: stories[g.slug]?.author ?? null, cover: stories[g.slug]?.cover ?? null, kind: g.kind, state: g.state,
     note: g.note || '', createdAt: g.at || null, openedAt: g.openedAt || null,
     ...(g.state === 'ready' ? { link: await giftLink(env, giftId) } : {}),
   })));

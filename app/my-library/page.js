@@ -40,6 +40,9 @@ import { heldBookView, heldBookHref } from '../lib/bookstore/heldBook';
 import { registerShelfWorker, sealShelf } from '../lib/shelfWorker';
 import { useOffline } from '../lib/useOffline';
 import { toastRemoved } from '../lib/saveToast';
+import { canUseGifts } from '../lib/giftsLaunch';
+import { GIFT_COPY as GC, callGifts } from '../lib/giftUi';
+import { GiftIcon } from '../components/gifts/GiftIcons';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
 const LABEL = "'Cinzel', 'Cormorant Garamond', Georgia, serif";
@@ -227,6 +230,45 @@ function ShelfStoryCard({ record, onRemove, busy, index }) {
   );
 }
 
+// GIFT-5c (ruling 31) — 'GIFTED TO YOU'. A story someone gave the reader, from /api/gifts `received`:
+// a volume in the shelf's own grammar (boards, sheen, spine, ledge) with a gift seal where a saved story
+// carries ✦. Under it the title, the author, who it is from (light gold), the note in italics clamped to
+// two lines (both lines held open on every gifted volume, so each row's READ sits level) and READ. A
+// story no longer live stays in its place, dimmed, saying so, with no READ. Gifts live on the reader's
+// account, not on this device, so they never count against the offline cap.
+function GiftedVolume({ gift, index }) {
+  const href = `/stories/${gift.slug}`;
+  const boards = (
+    <span className="ml-boards" style={{ background: gradientFor(gift.slug || gift.title || '') }}>
+      {gift.cover
+        // eslint-disable-next-line @next/next/no-img-element -- a shelf cover; the export has no image optimiser
+        ? <img src={gift.cover} alt="" className="ml-art" loading="lazy" decoding="async" />
+        : <span className="ml-art-t">{gift.title}</span>}
+      <span className="ml-sheen" aria-hidden="true" />
+      <span className="ml-spine" aria-hidden="true" />
+      <span className="ml-foreedge" aria-hidden="true" />
+      <span className="ml-gseal" aria-hidden="true"><GiftIcon size={13} stroke={1.6} /></span>
+    </span>
+  );
+  return (
+    <article className={`ml-vol ml-gifted${gift.available ? '' : ' is-withdrawn'}`} style={{ '--i': index }} data-gifted={gift.slug} data-available={gift.available ? 'true' : 'false'}>
+      <div className="ml-stage">
+        {gift.available
+          ? <a className="ml-book" href={href} aria-label={gift.title || gift.slug}>{boards}</a>
+          : <span className="ml-book" aria-label={`${gift.title || gift.slug}, ${GC.noLongerAvailable.toLowerCase()}`}>{boards}</span>}
+        <span className="ml-ledge" aria-hidden="true" />
+      </div>
+      <h3 className="ml-vol-t">{gift.title || '—'}</h3>
+      {gift.author && <p className="ml-vol-a">{gift.author}</p>}
+      <p className="ml-from">{gift.from ? `From ${gift.from}` : GC.fromReaderCap}</p>
+      <p className="ml-gnote">{gift.note || ''}</p>
+      {gift.available
+        ? <div className="ml-vol-foot"><a className="ml-gild" href={href}>{GC.read}</a></div>
+        : <div className="ml-withdrawn">{GC.noLongerAvailable.toUpperCase()}</div>}
+    </article>
+  );
+}
+
 // Capacity as slots, not a fraction. Two filled pips out of two says "your shelf is full" at
 // a glance in a way "2 of 2" never did.
 //
@@ -276,6 +318,15 @@ export default function MyLibraryPage() {
   const [opensLabel, setOpensLabel] = useState(() => (doorsOpen() ? null : LAUNCH_TEXT));
   // titleId -> fraction (0–1). {} once read; a titleId absent from it has never been opened.
   const [progress, setProgress] = useState({});
+
+  // ── STORIES — gifted to you (GIFT-5c, ruling 31): founders only until launch, as `received` answers.
+  // null while loading or for a reader who can't have any; [] a real empty answer.
+  const giftsLoad = useReliableLoad(async () => {
+    if (loading || !user || !canUseGifts(user.uid)) return null;
+    const r = await callGifts(user, { action: 'received' });
+    return Array.isArray(r?.gifts) ? r.gifts : [];
+  }, [user, loading]);
+  const gifted = giftsLoad.phase === 'ready' ? giftsLoad.data : null;
 
   // ── STORIES — the offline shelf ────────────────────────────────────────────────────────
   const offline = useOffline();
@@ -646,6 +697,23 @@ export default function MyLibraryPage() {
           clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 48%, 0 100%);
         }
 
+        /* GIFT-5c — the gifted shelf's heads, its seal, and the two lines under each gifted volume. */
+        .ml-shelf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 20px; }
+        .ml-shelf-h { margin: 0; font-family: 'Cinzel', Georgia, serif; font-weight: 600; font-size: 12px; letter-spacing: .2em; color: #c9a84c; }
+        .ml-shelf-note { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 14px; color: rgba(245,240,232,.62); }
+        .ml-gseal {
+          position: absolute; left: 7px; bottom: 7px; width: 24px; height: 24px; box-sizing: border-box;
+          display: grid; place-items: center; border-radius: 50%; color: #c9a84c;
+          background: #0c0918; border: 1.5px solid #c9a84c;
+          box-shadow: 0 2px 5px rgba(0,0,0,.6);
+        }
+        .ml-from { margin: 4px 0 0; font-size: 12.5px; line-height: 1.35; color: #e2c876; }
+        .ml-gnote { margin: 2px 0 0; font-style: italic; font-size: 12.5px; line-height: 1.35; color: rgba(245,240,232,.72);
+          min-height: calc(2 * 1.35em); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        /* every gifted volume is the row's height, its foot at the bottom, so each row's READ sits level */
+        .ml-gifted { display: flex; flex-direction: column; }
+        .ml-gifted > .ml-withdrawn, .ml-gifted > .ml-vol-foot { margin-top: auto; padding-top: 8px; }
+
         /* THE SEAL — stories. Pressed into the lower-left corner of the boards. */
         .ml-seal {
           position: absolute; left: 7px; bottom: 7px; width: 20px; height: 20px;
@@ -891,6 +959,27 @@ export default function MyLibraryPage() {
                   </div>
                 )}
 
+                {/* GIFT-5c — GIFTED TO YOU, above the saved shelf, only when the reader has a gift */}
+                {giftsLoad.phase === 'failed' && (
+                  <Unavailable kind={giftsLoad.failure} onRetry={giftsLoad.retry} refreshing={giftsLoad.refreshing} subject="your gifts" />
+                )}
+                {gifted && gifted.length > 0 && (
+                  <section aria-labelledby="ml-gifted-h" data-gifted-shelf>
+                    <div className="ml-shelf-head">
+                      <h2 id="ml-gifted-h" className="ml-shelf-h">{GC.giftedHead}</h2>
+                      <span className="ml-shelf-note">{GC.giftedEverywhere}</span>
+                    </div>
+                    <div className="ml-grid">
+                      {gifted.map((g, i) => <GiftedVolume key={g.slug} gift={g} index={i} />)}
+                    </div>
+                  </section>
+                )}
+                {(gifted?.length > 0 || (saved && saved.length > 0)) && (
+                  <div className="ml-shelf-head" style={{ marginTop: gifted?.length > 0 ? 40 : 20 }} data-saved-head>
+                    <h2 className="ml-shelf-h">{GC.savedHead}</h2>
+                  </div>
+                )}
+
                 {saved === null && (
                   <div className="ml-grid" aria-hidden="true">
                     {Array.from({ length: skeletons }).map((_, i) => (
@@ -964,7 +1053,7 @@ export default function MyLibraryPage() {
                     <div className="ml-empty-g" aria-hidden="true">✦</div>
                     <div className="ml-empty-h">Nothing on your shelf yet</div>
                     <p className="ml-empty-p">
-                      Open any story and tap <i>⤓ Save for offline</i>. It stays readable with no signal — on the tube, on the bus, anywhere.
+                      Open any story and tap <i>Save for offline</i>. It stays readable with no signal — on the tube, on the bus, anywhere.
                     </p>
                     {/* The honesty line, in the empty state as well as the full one: the
                         constraint should be known BEFORE the first save, not discovered after. */}

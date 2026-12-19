@@ -21,12 +21,44 @@ export const GIFT_COPY = Object.freeze({
   readyLead: 'Send this link to the person you have in mind. Whoever accepts it first keeps ',
   copy: 'Copy',
   copied: 'Copied',
-  share: 'Share…',
-  readyFoot: 'We’ll tell you when it’s opened. Your gifts stay on your ',
+  share: 'Share the link',
+  copyFailed: 'Couldn’t copy. Select the link and copy it yourself.',
+  copiedAnnounce: 'Link copied.',
+  readyFoot: 'We’ll tell you when it’s opened. It stays on your ',
   giftsPage: 'Gifts page',
   readyFootTail: ', link and all.',
   wrapping: 'Wrapping your gift…',
   slow: 'This is taking longer than usual. Your gift will appear here as soon as it’s ready.',
+  paid: 'Your payment went through. The link appears here in a moment.',
+  stillWrapping: 'Still wrapping. You can leave this page: your gift will be under Sent when it’s ready.',
+  checkAgain: 'Check again',
+  tryAgain: 'Try again',
+  signIn: 'Sign in',
+  settings: 'Settings',
+  allowanceFailed: 'We couldn’t check your free gifts.',
+  // receiving
+  opening: 'Opening your gift…',
+  inLibrary: 'It’s in My Library too, under Gifted to you.',
+  openedOnce: 'Each gift opens once, for the first reader who accepts it.',
+  loadFailed: 'We couldn’t open your gift just now.',
+  loadFailedNext: 'Nothing is lost. Check your connection, then try again.',
+  acceptFailed: 'We couldn’t accept it just now. Your gift is safe: try again.',
+  stampOpened: 'OPENED',
+  stampWithdrawn: 'WITHDRAWN',
+  stampAlready: 'ALREADY YOURS',
+  // /gifts
+  recentFailed: 'We couldn’t load your recent stories.',
+  listFailed: 'We couldn’t load your gifts.',
+  noRecentTitle: 'Gifts start from a story.',
+  noRecentBody: 'Open any story in the archive and tap Gift this story. The stories you read will wait here, ready to send.',
+  findStory: 'Find a story',
+  // My Library
+  giftedHead: 'GIFTED TO YOU',
+  giftedEverywhere: 'On every device',
+  savedHead: 'SAVED FOR OFFLINE',
+  fromReaderCap: 'From a Calvary reader',
+  noLongerAvailable: 'No longer available',
+  read: 'READ',
   // receiving (/gift)
   brand: 'CALVARY SCRIBBLINGS',
   tagEyebrow: 'A STORY FOR YOU',
@@ -80,6 +112,8 @@ export function renewDate(when) {
 export const renewLine = (when) => `Your free gifts renew on ${renewDate(when)}.`;
 /** "One of your two free gifts left this month. They renew on 1 January." on /gifts. */
 export const monthLine = (left, total, when) => `${freeLeftLine(left, total)} They renew on ${renewDate(when)}.`;
+/** /gifts (GIFT-5c): the renewal on its own line, under the pips. */
+export const renewShort = (when) => `They renew on ${renewDate(when)}.`;
 
 /** The day pass price as the reader's currency shows it. */
 export const PRICE_TEXT = Object.freeze({ gbp: '£1', usd: '$1.49', ngn: '₦300' });
@@ -97,23 +131,53 @@ export function sentState(g) {
   return GIFT_COPY.waiting;
 }
 
-/** POST /api/gifts with the reader's token. Throws { code, status, message } on a refusal. */
+/**
+ * POST /api/gifts with the reader's token. Throws { code, status } on a refusal; a request that never
+ * reached the server is code 'offline' (status 0), and a reply that isn't the endpoint's JSON is
+ * 'unavailable'. The server's own words never reach the screen: failureWords(code) says what happened.
+ */
 export async function callGifts(user, body) {
+  const fail = (code, status) => { const e = new Error(code); e.code = code; e.status = status; return e; };
   const headers = { 'Content-Type': 'application/json' };
-  if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
-  const res = await fetch('/api/gifts', { method: 'POST', headers, body: JSON.stringify(body) });
-  const j = await res.json().catch(() => null);
-  if (!res.ok) {
-    const e = new Error(j?.error || 'Couldn’t do that just now.');
-    e.code = j?.code || null;
-    e.status = res.status;
-    throw e;
+  let res;
+  try {
+    if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
+    res = await fetch('/api/gifts', { method: 'POST', headers, body: JSON.stringify(body) });
+  } catch {
+    throw fail('offline', 0);
   }
+  const j = await res.json().catch(() => null);
+  if (!res.ok) throw fail(typeof j?.code === 'string' ? j.code : (res.status >= 500 ? 'unavailable' : 'unknown'), res.status);
+  if (j === null) throw fail('unavailable', res.status);
   return j;
 }
 
+// ── GIFT-5c: what each failure says (the approved v2 mock, §7). Every message says what happened and
+// what to do next; none is the server's or the browser's own text. `price` is the reader's price.
+export function failureWords(code, { price = '£1' } = {}) {
+  switch (code) {
+    case 'offline': return 'You’re offline, so nothing was sent. Your note is kept: send it again when you’re back.';
+    case 'rate_limited': return 'That’s a lot of gifts in a short time. Try again in a minute.';
+    case 'none_left': return `That was your last free gift this month. You can still send this one for ${price}.`;
+    case 'no_free_gifts': return `There’s no free gift on your account this month. You can still send this one for ${price}.`;
+    case 'not_giftable': return 'This story can’t be gifted any more.';
+    case 'signed_out': return 'You’ve been signed out. Sign in to send your gift: your note is kept.';
+    case 'note': return 'That note can’t be sent. Keep it to 140 characters of plain text.';
+    case 'not_yet': return 'Gifts aren’t open yet.';
+    case 'not_configured': return 'Paid gifts aren’t open yet.';
+    case 'provider': return 'We couldn’t reach the payment page. Nothing was charged. Try again.';
+    case 'no_email': return 'Paying in naira needs an email address on your account. Add one in Settings, then come back.';
+    case 'currency': return 'That currency can’t be used here. Choose pounds, dollars or naira on the Book Store page.';
+    case 'unavailable': case 'limiter_unavailable': default:
+      return 'Something went wrong on our side and nothing was sent. Try again in a moment.';
+  }
+}
+/** Codes after which the sheet turns its button into the pay button. */
+export const PAY_INSTEAD = Object.freeze(['none_left', 'no_free_gifts']);
+
 /** The night ground's palette (the mock's). */
 export const GIFT_INK = Object.freeze({
-  night: '#0c0918', gold: '#c9a84c', paper: '#f5f0e8', body: '#e6e0d6', soft: '#cfc6b6', quiet: '#b3aca3',
-  inkGold: '#7f6726', inkGoldBorder: 'rgba(127,103,38,0.45)',
+  night: '#0c0918', gold: '#c9a84c', lightGold: '#e2c876', paper: '#f5f0e8', body: '#e6e0d6', soft: '#cfc6b6', quiet: '#a8a093',
+  rose: '#e8a3a3', sage: '#9cc0a4', stamp: '#7a1f2b', stone: '#6d675f',
+  inkGold: '#6f5a21', inkGoldBorder: 'rgba(127,103,38,0.45)',
 });

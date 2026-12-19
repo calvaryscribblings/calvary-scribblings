@@ -32,7 +32,8 @@ import { tagSubheads } from '../../lib/subheadTag';
 import { tagParagraphs } from '../../lib/paragraphTag';
 import { proseCSS } from '../../lib/proseCSS';
 import GiftPill from '../../components/gifts/GiftPill';
-import { STORY_PILL, INK_GOLD_WASH } from '../../lib/storyPills';
+import { STORY_PILLS_CSS } from '../../lib/storyPills';
+import { OpenBookIcon } from '../../components/gifts/GiftIcons';
 import SaveForOffline from '../../components/SaveForOffline';
 import { requestStory, bodyOf } from '../../lib/story';
 import { useGatePreview, readGatePreview } from '../../lib/gatePreview';
@@ -1319,7 +1320,7 @@ useEffect(() => {
         .back-link-row { margin-bottom: 2.2rem; padding-bottom: 1.2rem; border-bottom: 1px solid #e0dbd2; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
         .back-link { display: inline-flex; align-items: center; gap: 0.4em; font-size: 0.78rem; letter-spacing: 0.1em; text-transform: uppercase; color: ${accentColor}; text-decoration: none; font-family: Cormorant Garamond, Georgia, serif; }
         .back-link:hover { text-decoration: underline; }
-        .story-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+        ${STORY_PILLS_CSS}
         /* The prose typography lives in app/lib/proseCSS.js so the offline shelf reader
            renders the identical stylesheet instead of a copy that can drift. Extracted
            verbatim; it lands in the same position in this block, so the cascade is
@@ -1501,10 +1502,8 @@ useEffect(() => {
       link; all three in ink gold (ruling 13). */}
   <span className="story-pills" data-story-pills>
   {story.readerMode && (
-    <a href={`/reader/${slug}`} style={STORY_PILL}
-    onMouseEnter={e => e.currentTarget.style.background = INK_GOLD_WASH}
-    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-      📖 Read in Book Reader
+    <a href={`/reader/${slug}`} className="sp-pill" data-reader-pill>
+      <OpenBookIcon size={16} />Read in Book Reader
     </a>
   )}
   {/* The shelf gesture — a sibling of the Book Reader pill, in the row the page already
