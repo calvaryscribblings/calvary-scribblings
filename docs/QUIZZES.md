@@ -331,7 +331,11 @@ closed only when it is dated **and** `termsApproved` is true: `editionLive(b)` i
 | `/editions.json` | `editionsFeed()` | `{"editions":[]}` | `edition-gate.test.mjs`; `tests/build/editions-export.test.mjs` |
 | the audit (`scripts/leaderboard-audit.mjs`) | `editionLive` | refuses: nothing to audit | `edition-gate.test.mjs` |
 
-The founder preview keeps working, at the real dates (below). **Switching it on** is setting
+**WIN-1 (19 Dec 2026): Winter is switched on** (step 5 below). The table above is the gate's behaviour
+for an unapproved edition; the shipped Winter entry is now approved, and the tests prove the gate on an
+unapproved copy.
+
+The founder preview keeps working, at the real dates (below), while an edition is unapproved. **Switching it on** is setting
 `termsApproved: true`, after Ikenna has read the terms in the preview and the promoter's address
 placeholder has been replaced (a test refuses approval while it stands), and pushing outside
 19:30–00:00 London.
@@ -502,10 +506,18 @@ allowance.
 3. List any test accounts in `ops/edition_test_accounts/{uid}: true` (through the guard). The W17 test
    reader and any `ops/test_buyers` are excluded already.
 4. ~~Set `opensAt`.~~ QUIZ-2.2: 2 January 2027, fifteen days.
-5. Ikenna reads the terms in the founder preview and supplies the promoter's address; replace the
+5. ~~Ikenna reads the terms in the founder preview and supplies the promoter's address; replace the
    placeholder, set `termsApproved: true`, push (outside 19:30–00:00 London; before 26 December, when
-   the lead-in starts). From the deploy the banners point at the edition (a week ahead), `/editions.json`
-   lists it, the endpoint scores it from the opening, the board refreshes, and the close runs itself.
+   the lead-in starts).~~ **Done in WIN-1, 19 Dec 2026 (`75d8c661`).** Ikenna read and approved the terms
+   in the founder preview on 19 Dec. The promoter's line reads "The promoter is Calvary Media UK Ltd, 1
+   Grenard Close, Flat 8 Middleton House, London SE15 5GZ." (`PROMOTER_ADDRESS` in
+   `app/lib/editionTerms.js`; the placeholder is kept only so `tests/quiz/edition-gate.test.mjs` can refuse
+   approval if it ever comes back into the terms). From the deploy the banners point at the edition (a week
+   ahead, from 26 December), `/editions.json` lists it, the endpoint scores it from the opening, the board
+   refreshes, and the close runs itself. The test-account lists were left as they were: a read-only count
+   through the guard on 19 Dec found `ops/edition_test_accounts` 0 and `ops/test_buyers` 0. The tests that
+   pinned the edition OFF now pin it ON, and prove the gate on an explicitly unapproved copy; the founder
+   preview is inert for an approved edition, so its browser spec now checks what readers see.
 
 ## 8. Going live (the go round): DONE, 29 Nov 2026
 
