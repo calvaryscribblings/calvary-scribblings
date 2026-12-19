@@ -108,9 +108,43 @@ const giftSession = (giftId, over = {}) => ({
 const failures = async () => Object.values((await get('ops/money_failures')) || {});
 const tokenOf = (giftId) => signGiftToken(ENV, giftId);
 
+// GIFT-4: while GIFTS_LAUNCHED is off, checkout answers founders only WHATEVER GIFTS_ON_SALE says. A
+// non-founder is refused (403 not_yet) before the limiter, the database and any provider: on both
+// rails, in every currency, with the switch on and off, as a listed test buyer on test keys, and
+// through the Function's own defaults (the module's switches, exactly as onRequestPost runs it).
+test('GIFT-4: until launch, checkout is founders only whatever GIFTS_ON_SALE says; a non-founder never reaches a provider', async () => {
+  await put(`ops/test_buyers/${reader.uid}`, true);   // test keys + a listed test buyer: still refused
+  const direct = async (who, body, opts) => {
+    let limited = 0;
+    const res = await handleGifts({ env: ENV, request: new Request('https://x.test/api/gifts', { method: 'POST', headers: { 'Content-Type': 'application/json', authorization: `Bearer ${who.idToken}` }, body: JSON.stringify(body) }) },
+      { limit: async () => { limited++; return { ok: true }; }, ...opts });
+    return { status: res.status, body: await res.json(), limited };
+  };
+  const runs = [{ launched: false, onSale: true }, { launched: false, onSale: false }, {} /* the deployed defaults */];
+  for (const opts of runs) {
+    for (const currency of ['gbp', 'usd', 'ngn']) {
+      for (const extra of [{}, { idToken: reader.idToken }, { free: true, uid: FOUNDER_UIDS[0] }]) {
+        const r = await direct(reader, { action: 'checkout', slug: SLUG, currency, note: 'x', ...extra }, opts);
+        assert.deepEqual([r.status, r.body.code, r.limited], [403, 'not_yet', 0], `${JSON.stringify(opts)} ${currency}`);
+      }
+    }
+  }
+  assert.deepEqual([stripeCalls.length, paystackCalls.length], [0, 0], 'no provider was called for a non-founder');
+  assert.equal(await get('gifts'), null);
+  // the same calls from a founder do reach the provider once on sale (the deployed defaults included,
+  // now that GIFTS_ON_SALE is on), so the refusal above is the founder check and nothing else
+  for (const currency of ['gbp', 'ngn']) {
+    const f = await direct(sender, { action: 'checkout', slug: SLUG, currency }, { launched: false, onSale: true });
+    assert.equal(f.status, 200, currency);
+  }
+  const d = await direct(sender, { action: 'checkout', slug: SLUG, currency: 'gbp' }, {});
+  assert.equal(d.status, 200, 'the deployed defaults: on sale, founders through');
+  assert.deepEqual([stripeCalls.length, paystackCalls.length], [2, 1]);
+});
+
 test('checkout is refused while GIFTS_ON_SALE is off, before any provider is called', async () => {
   for (const currency of ['gbp', 'usd', 'ngn']) {
-    const r = await gifts(sender, { action: 'checkout', slug: SLUG, currency });
+    const r = await gifts(sender, { action: 'checkout', slug: SLUG, currency }, { onSale: false });
     assert.deepEqual([r.status, r.body.code], [409, 'not_configured'], currency);
   }
   assert.deepEqual([stripeCalls.length, paystackCalls.length], [0, 0]);

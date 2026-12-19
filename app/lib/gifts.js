@@ -23,11 +23,13 @@ export { GIFTS_LAUNCHED, canUseGifts } from './giftsLaunch.js';
 
 // ── paid gifts (GIFT-2) ──────────────────────────────────────────────────────────────────────
 /**
- * The on-sale switch for PAID gifts. OFF: only Ikenna's word turns it on. While it is off, checkout
- * refuses the way memberships did before they opened (409, code not_configured); on test keys a
- * listed test buyer (ops/test_buyers) may still pass, as with passes. Free gifts don't need it.
+ * The on-sale switch for PAID gifts. ON since GIFT-4 (19 Dec 2026, Ikenna's word), for Ikenna's live
+ * £1 and ₦300 test. While GIFTS_LAUNCHED is off, checkout still answers founders only (403 not_yet,
+ * before any provider: tests/gifts/payments.emulator.test.mjs proves it). Off, checkout refuses the way
+ * memberships did before they opened (409, code not_configured); on test keys a listed test buyer
+ * (ops/test_buyers) may still pass, as with passes. Free gifts don't need it.
  */
-export const GIFTS_ON_SALE = false;
+export const GIFTS_ON_SALE = true;
 /** What a paid gift costs: the day pass price, from the server's catalogue (app/lib/membershipPasses.js). */
 export const GIFT_PASS_KIND = 'day';
 export const GIFT_CURRENCIES = Object.freeze({ gbp: 'stripe', usd: 'stripe', ngn: 'paystack' });

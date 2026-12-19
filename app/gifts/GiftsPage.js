@@ -59,7 +59,9 @@ async function recentGiftable(uid) {
 }
 
 /** After paying: wait on the status action until the payment's webhook has made the gift. */
-function Sent({ user, giftId, titleFor }) {
+// GIFT-4: the list was read before the payment made the gift, so on ready it is read again (onReady):
+// without that the ready block's sentence ended "…keeps ." with no title.
+function Sent({ user, giftId, titleFor, onReady }) {
   const [state, setState] = useState({ phase: 'waiting', slow: false });
   useEffect(() => {
     let off = false;
@@ -68,7 +70,7 @@ function Sent({ user, giftId, titleFor }) {
       try {
         const s = await callGifts(user, { action: 'status', giftId });
         if (off) return;
-        if (s.state === 'ready' && s.link) { setState({ phase: 'ready', link: s.link }); return; }
+        if (s.state === 'ready' && s.link) { setState({ phase: 'ready', link: s.link }); onReady?.(); return; }
       } catch { /* keep waiting */ }
       if (off) return;
       setState((x) => ({ ...x, slow: Date.now() - started >= SLOW_MS }));
@@ -76,7 +78,7 @@ function Sent({ user, giftId, titleFor }) {
     };
     tick();
     return () => { off = true; };
-  }, [user, giftId]);
+  }, [user, giftId]); // eslint-disable-line react-hooks/exhaustive-deps -- onReady is a fresh closure each render; one poll per gift
   if (state.phase === 'ready') return <div style={{ marginTop: 24 }}><GiftReady link={state.link} title={titleFor(giftId)} /></div>;
   return (
     <div data-gift-wrapping style={{ marginTop: 24 }}>
@@ -126,7 +128,7 @@ export default function GiftsPage() {
   const titleFor = (id) => data.gifts.find((g) => g.giftId === id)?.title || '';
   return (
     <Page state="ready">
-      {sentId && <Sent user={user} giftId={sentId} titleFor={titleFor} />}
+      {sentId && <Sent user={user} giftId={sentId} titleFor={titleFor} onReady={() => setReload((n) => n + 1)} />}
       {a?.eligible && <p data-gifts-month style={{ margin: '1rem 0 0', fontFamily: SERIF, fontSize: 18, color: K.soft }}>{monthLine(a.left, a.cap, a.month)}</p>}
 
       <h2 className="gp-h2">{C.sendHeading.toUpperCase()}</h2>

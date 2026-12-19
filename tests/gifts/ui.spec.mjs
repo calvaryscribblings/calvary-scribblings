@@ -403,7 +403,9 @@ test('/gifts?sent=: "Wrapping your gift…", after 30 seconds the longer line, t
   await fence(page);
   let ready = false;
   await mock(page, {
-    allowance: { month: '2026-12', eligible: true, cap: 5, used: 0, left: 5, tier: 'platinum' }, list: { gifts: SENT },
+    // GIFT-4: as it really happens, the list doesn't hold the paid gift until its payment has made it
+    allowance: { month: '2026-12', eligible: true, cap: 5, used: 0, left: 5, tier: 'platinum' },
+    list: () => [200, { gifts: ready ? SENT : SENT.filter((g) => g.giftId !== GIFT_ID) }],
     status: () => [200, ready ? { giftId: GIFT_ID, state: 'ready', link: LINK } : { giftId: GIFT_ID, state: 'waiting' }],
   });
   await page.clock.install();

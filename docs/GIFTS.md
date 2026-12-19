@@ -3,7 +3,8 @@
 A reader gifts one story to one other reader, as The Atlantic's gift links work. GIFT-0 (19 Dec 2026)
 was the recon; **GIFT-1** built the server (records, link, free gifts, accepting, the grant), with nothing
 visible to readers. **GIFT-2** built paying (switched off: `GIFTS_ON_SALE`), the payment ledger that closed
-the two pass holes, and ruling 25. **GIFT-3** built the screens (below). Code: `app/lib/gifts.js` (pure),
+the two pass holes, and ruling 25. **GIFT-3** built the screens (below). **GIFT-4** turned `GIFTS_ON_SALE` on,
+with checkout still founders only until `GIFTS_LAUNCHED`, for Ikenna's live £1 and ₦300 test (below). Code: `app/lib/gifts.js` (pure),
 `functions/api/gifts.js` (the endpoint), `functions/api/story.js` (the grant). Tests:
 `tests/ci/gifts.test.mjs`, `tests/ci/gifts-story.test.mjs`, `tests/gifts/gifts.emulator.test.mjs`
 (`npm run test:gifts:emulator`).
@@ -32,7 +33,7 @@ the two pass holes, and ruling 25. **GIFT-3** built the screens (below). Code: `
 - **Deleting an account:** a sender's unopened gifts still work, with their name and note removed (the
   tag reads from "a Calvary reader"); their sent list and allowance go with the account. A reader who
   deletes their account loses their grants with it.
-- **Until a launch switch** (`GIFTS_LAUNCHED` in `app/lib/gifts.js`) that a later round flips on
+- **Until a launch switch** (`GIFTS_LAUNCHED` in `app/lib/giftsLaunch.js`) that a later round flips on
   Ikenna's word, every action except `view` answers founders only.
 
 ## The link
@@ -117,8 +118,8 @@ The static page needs nothing: the lock script only locks the signed-out view, a
 ## Payments (GIFT-2, built 19 Dec 2026)
 
 Rulings for GIFT-2 (Ikenna, 19 Dec): a paid gift costs the day pass price, bought by anyone signed in, on
-Stripe or Paystack the way a pass is, behind **`GIFTS_ON_SALE`** (`app/lib/gifts.js`), **off**, which
-only Ikenna's word turns on. A full refund or a dispute cancels an unopened gift; an opened gift stays
+Stripe or Paystack the way a pass is, behind **`GIFTS_ON_SALE`** (`app/lib/gifts.js`), off until GIFT-4
+turned it on at Ikenna's word (founders only while `GIFTS_LAUNCHED` is off). A full refund or a dispute cancels an unopened gift; an opened gift stays
 with the reader; a partial refund keeps the gift.
 
 - **Checkout** is `POST /api/gifts { action: 'checkout', slug, note?, currency }` (`gbp`/`usd` on
@@ -214,7 +215,7 @@ Story Island.
   (`components/gifts/GiftTag.js`), the note in single quotes, HOW IT BEGINS, Accept your gift, and the other
   states: opened by someone else, opened by you (the accepted view), your own (with Copy), withdrawn, a bad
   link, already yours. **The shared preview** is `public/gift-share.png` (1200 × 630, rendered once by
-  `scripts/gifts/share-image.mjs`), og:title "A story for you", og:description "Someone has sent you a
+  `scripts/gifts/share-image.mjs`; enlarged by ruling 29 in GIFT-4), og:title "A story for you", og:description "Someone has sent you a
   story on Calvary Scribblings."; the page's static markup carries no story title.
 - **/gifts** (`app/gifts/`): the month's free gifts with their renewal date, Send a gift from the reader's
   recently read giftable stories (`reading_position`, `cms_stories_index`), Sent with each gift's state
@@ -233,6 +234,35 @@ Story Island.
   emulators, /api/gifts mocked): every state at 320, 375, 390, 768 and 1280 wide, the pills wrapping as one
   group with no overlap, no overflow at 320 × 568, text contrast at or above 4.5:1 (3:1 at 24px and over),
   the dialog's focus and Escape, the bell row, the shared preview with no title in the markup.
+
+## GIFT-4: on sale for founders, the live test (19 Dec 2026)
+
+Rulings for GIFT-4 (Ikenna, 19 Dec): paid gifts on for founders only, ready for his live £1 (Stripe) and ₦300
+(Paystack) test; **29** the shared preview enlarged.
+
+- **Founders only, proved before the switch moved.** `functions/api/gifts.js` refuses every action but
+  `view` and `accept` with 403 `not_yet` for anyone `canUseGifts` refuses, *before* the rate limiter, the
+  database token and `checkout()`, so `GIFTS_ON_SALE` is never consulted for a non-founder.
+  `tests/gifts/payments.emulator.test.mjs` (GIFT-4) sends a non-founder's checkout on both rails, in all three
+  currencies, with `GIFTS_ON_SALE` on and off and with the Function's own deployed defaults, as a listed test
+  buyer on test keys, and with a forged `uid` in the body: 27 refusals, the limiter never reached, no call
+  to Stripe or Paystack, nothing written. The same founder calls reach the stubbed provider, so the refusal
+  is the founder check and nothing else. `tests/ci/gifts.test.mjs` pins the gate's place in the source, and that
+  no other Function that opens a Stripe session or a Paystack transaction can carry `kind: 'gift'` or a `gf.`
+  reference. No path let a non-founder through; nothing needed closing.
+- **The switch:** `GIFTS_ON_SALE = true`; `GIFTS_LAUNCHED` stays `false`. The sheet offers "Pay £1 and get
+  the link" (or $1.49, ₦300 by the reader's currency) only when the free gifts are gone.
+- **/gifts?sent= names the story.** The page read the sent list before the payment had made the gift, so the
+  ready block read "Whoever accepts it first keeps ." with no title. It now reads the list again when the gift
+  turns ready; the UI spec's mock no longer lists the paid gift before then.
+- **The preview (ruling 29).** The tag is drawn at 1.5× GIFT-3's (body 375 × 450 before its −4° turn), so the
+  tag and its bow run from y 26 to y 554: 528 of 630, 84%. A body alone at 85% (535px) would have put the bow
+  110px above it, 645px in all, more than the card has. "A STORY FOR YOU" is Cinzel 600 at 52px (cap height 38px),
+  centred in the body below the hole (the block's centre at y 341, the body's below the hole at about y 345),
+  the hairline 108px wide under it. Ink #6b5520 on the tag measures 5.69:1 at its darker lower ground. The
+  wordmark moved to the lower left in two lines, since a tag that tall leaves no room beneath it. Downscaled
+  to 330 wide, the words stand about 10px tall and read clearly. Rendered as GIFT-3 did
+  (`node scripts/gifts/share-image.mjs`, which now prints its measurements).
 
 ## The app (Story Island)
 

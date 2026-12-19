@@ -181,7 +181,31 @@ import { isBookPayment } from '../../functions/api/bookstore/stripe-webhook.js';
 import { GROUP_CAP } from '../../app/lib/searchIndex.js';
 
 describe('GIFT-2: paid gifts, pure', () => {
-  test('the switch is off: only Ikenna’s word turns it on', () => assert.equal(GIFTS_ON_SALE, false));
+  test('GIFT-4: on sale (Ikenna’s word, 19 Dec 2026), and still founders only: GIFTS_LAUNCHED is off', () => {
+    assert.equal(GIFTS_ON_SALE, true);
+    assert.equal(GIFTS_LAUNCHED, false);
+  });
+  test('GIFT-4: checkout is gated on the founder check before any provider, and no other checkout can start a gift payment', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../functions/api/gifts.js', import.meta.url), 'utf8');
+    const gate = src.indexOf("if (action !== 'view' && action !== 'accept' && !canUseGifts(uid, launched))");
+    assert.ok(gate > 0, 'the founders-only gate');
+    for (const later of ['await limit(', 'mintAccessToken(env.', "action === 'checkout') return await checkout("]) {
+      assert.ok(src.indexOf(later) > gate, `the gate comes before ${later}`);
+    }
+    // every other Function that opens a Stripe session or a Paystack transaction sets its own kind
+    // (never 'gift') and builds its own reference (never gf.), so only /api/gifts can make a gift's payment
+    const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+    const root = new URL('../../functions/', import.meta.url).pathname;
+    const openers = walk(root).filter((f) => f.endsWith('.js') && !f.endsWith('/api/gifts.js'))
+      .filter((f) => /checkout\/sessions['"`]|transaction\/initialize/.test(readFileSync(f, 'utf8')))
+      .filter((f) => !/webhook|return-status/.test(f));
+    assert.ok(openers.length >= 6, `found the other checkouts (${openers.length})`);
+    for (const f of openers) {
+      const t = readFileSync(f, 'utf8');
+      assert.ok(!/kind\]?['"]?\s*[,:]\s*['"]gift['"]/.test(t) && !/buildGiftReference|['"`]gf\./.test(t), f.slice(root.length));
+    }
+  });
   test('the price is the day pass’s, from the catalogue, by currency; nothing else is a price', () => {
     assert.deepEqual(giftPrice('gbp'), { currency: 'gbp', rail: 'stripe', amount: 100 });
     assert.deepEqual(giftPrice('USD'), { currency: 'usd', rail: 'stripe', amount: 149 });
