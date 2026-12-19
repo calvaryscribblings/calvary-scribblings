@@ -14,11 +14,65 @@ import { isFounder } from './founders.js';
 import { membershipState, PAID_RAILS } from './editionEligibility.js';
 import { isReadableStory, isGateable } from './storyAccess.js';
 import { utcToLondonWall } from './londonTime.js';
+import { parseBlocks } from './htmlBlocks.js';
+import { isExcludedBlock, walkToProse } from './prosePredicate.js';
+import { passAmount } from './membershipPasses.js';
 
 // ── the launch switch ─────────────────────────────────────────────────────────────────────────
 /** Until a later round flips this on Ikenna's word, every action but `view` answers founders only. */
 export const GIFTS_LAUNCHED = false;
 export const canUseGifts = (uid, launched = GIFTS_LAUNCHED) => launched === true || isFounder(uid);
+
+// ── paid gifts (GIFT-2) ──────────────────────────────────────────────────────────────────────
+/**
+ * The on-sale switch for PAID gifts. OFF: only Ikenna's word turns it on. While it is off, checkout
+ * refuses the way memberships did before they opened (409, code not_configured); on test keys a
+ * listed test buyer (ops/test_buyers) may still pass, as with passes. Free gifts don't need it.
+ */
+export const GIFTS_ON_SALE = false;
+/** What a paid gift costs: the day pass price, from the server's catalogue (app/lib/membershipPasses.js). */
+export const GIFT_PASS_KIND = 'day';
+export const GIFT_CURRENCIES = Object.freeze({ gbp: 'stripe', usd: 'stripe', ngn: 'paystack' });
+export function giftPrice(currency) {
+  const c = typeof currency === 'string' ? currency.toLowerCase() : '';
+  if (!GIFT_CURRENCIES[c]) return null;
+  const amount = passAmount(GIFT_PASS_KIND, c);
+  return Number.isInteger(amount) && amount > 0 ? { currency: c, rail: GIFT_CURRENCIES[c], amount } : null;
+}
+/** Does a paid amount match the catalogue exactly, in its own currency? */
+export function giftPaidRight(amount, currency) {
+  const p = giftPrice(currency);
+  return !!p && Number(amount) === p.amount;
+}
+
+// Paystack references allow only letters, digits, '-', '.' and '='; a gift id is base64url, which
+// can carry '_'. So the reference carries the id's 16 bytes as hex: gf.<32 hex>.<nonce>. Kept apart
+// from mp. (passes), ms. (memberships) and cs. (books).
+const GIFT_REF_RE = /^gf\.([0-9a-f]{32})\.([0-9a-f]{8,32})$/;
+const hexToId = (hex) => {
+  const bytes = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return b64url(bytes);
+};
+const idToHex = (id) => {
+  const b = atob(id.replace(/-/g, '+').replace(/_/g, '/') + '==');
+  return [...b].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+};
+export function buildGiftReference(giftId, nonce) {
+  if (!GIFT_ID_RE.test(giftId || '')) throw new Error('gift id');
+  const n = nonce || [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `gf.${idToHex(giftId)}.${n}`;
+}
+/** The gift id a gf. reference names, or null. */
+export function parseGiftReference(ref) {
+  const m = GIFT_REF_RE.exec(typeof ref === 'string' ? ref : '');
+  if (!m) return null;
+  const giftId = hexToId(m[1]);
+  return GIFT_ID_RE.test(giftId) ? { giftId } : null;
+}
+export const isGiftReference = (ref) => parseGiftReference(ref) !== null;
+/** A Stripe Checkout Session for a gift: a one-off payment carrying kind 'gift'. */
+export const isGiftSession = (session) => session?.mode === 'payment' && session?.metadata?.kind === 'gift';
 
 // ── the records (all .read false, .write false: the server alone) ─────────────────────────────
 export const GIFT_PATHS = Object.freeze({
@@ -178,26 +232,32 @@ const decode = (s) => s.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+\d*);/gi, (all, e) => 
   return all;
 });
 export const OPENING_MAX = 240;
+const plainText = (html) => decode(String(html || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+/** The first sentence of a line of text, cut at a word with "…" past OPENING_MAX. */
+function firstSentence(text) {
+  // a sentence ends at . ! ? or …, after any closing quote, where the next word doesn't carry on in
+  // lowercase (“Who’s there?” she asked. — the question is not the end of the sentence)
+  const m = /^[\s\S]*?[.!?…](?:['"’”)\]]*)(?=\s+[^\s\p{Ll}]|\s*$)/u.exec(text);
+  const line = (m ? m[0] : text).trim();
+  if ([...line].length <= OPENING_MAX) return line;
+  const cut = [...line].slice(0, OPENING_MAX).join('');
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).replace(/[\s,;:–—-]+$/, '')}…`;
+}
 /**
  * The story's opening line, from its public preview (the HTML the story page already prints): the
- * first paragraph's first sentence, as plain text. Longer than OPENING_MAX, cut at a word with "…".
- * '' when there is none.
+ * first sentence of the first PROSE paragraph, found the way the drop cap finds it
+ * (app/lib/prosePredicate.js: the excluded blocks, then the front-matter walk), so an epigraph, a
+ * content note or a heading is never the opening line (GIFT-2). Plain text; '' when there is none.
  */
 export function openingLine(previewHtml) {
-  if (typeof previewHtml !== 'string') return '';
-  const paras = previewHtml.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || [];
-  for (const p of paras) {
-    const text = decode(p.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
-    if (!text) continue;
-    // a sentence ends at . ! ? or …, after any closing quote, where the next word doesn't carry on in
-    // lowercase (“Who’s there?” she asked. — the question is not the end of the sentence)
-    const m = /^[\s\S]*?[.!?…](?:['"’”)\]]*)(?=\s+[^\s\p{Ll}]|\s*$)/u.exec(text);
-    const line = (m ? m[0] : text).trim();
-    if ([...line].length <= OPENING_MAX) return line;
-    const cut = [...line].slice(0, OPENING_MAX).join('');
-    return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).replace(/[\s,;:–—-]+$/, '')}…`;
-  }
-  return '';
+  if (typeof previewHtml !== 'string' || !previewHtml) return '';
+  let blocks;
+  try { blocks = parseBlocks(previewHtml); } catch { return ''; }
+  const candidates = blocks.filter((b) => !isExcludedBlock(b));
+  const { targetIndex } = walkToProse(candidates);
+  if (targetIndex === null) return '';
+  const text = plainText(candidates[targetIndex].html);
+  return text ? firstSentence(text) : '';
 }
 
 /** The sender's name as the tag shows it: their display name, else their handle, else null. */

@@ -226,6 +226,25 @@ test('the limiter, for real: a sender’s 21st call in a minute is refused', asy
   assert.ok(rs.includes(429), 'refused at the cap');
 });
 
+test('ruling 25: a reader who already holds the story through a gift is refused a second gift of it, which stays ready', async () => {
+  const one = await free(sender);
+  const two = await free(sender);
+  assert.equal((await call(readerA, { action: 'accept', token: tokenOf(one.body.link) })).status, 200);
+  const again = await call(readerA, { action: 'accept', token: tokenOf(two.body.link) });
+  assert.deepEqual([again.status, again.body.code], [409, 'already_yours']);
+  assert.equal((await get(GIFT_PATHS.gift(two.body.giftId))).state, 'ready', 'still there for someone else');
+  assert.equal((await call(readerB, { action: 'accept', token: tokenOf(two.body.link) })).status, 200, 'and someone else can have it');
+});
+
+test('a member may still accept a gift: a gift outlasts a membership', async () => {
+  await put(`users/${readerA.uid}/membership`, 'gold');
+  await put(`memberships/${readerA.uid}`, { tier: 'gold', interval: 'monthly', rail: 'stripe', stripeSubscriptionId: 'sub_test', status: 'active', currentPeriodEnd: NOW + 20 * DAY });
+  const made = await free(sender);
+  const a = await call(readerA, { action: 'accept', token: tokenOf(made.body.link) });
+  assert.equal(a.status, 200);
+  assert.ok(await get(GIFT_PATHS.grant(readerA.uid, SLUG)), 'the grant, beside the membership');
+});
+
 test('nothing reached outside the emulators', () => {
   assert.deepEqual(refused, []);
 });

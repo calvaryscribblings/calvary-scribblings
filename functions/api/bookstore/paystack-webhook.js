@@ -36,6 +36,7 @@
 // WHY THE ADMIN TOKEN: database.rules.json gates bookstore_purchases writes to the two
 // founder UIDs, so no client can grant itself a book. R8.2 changed no rules and needs none.
 
+import { isGiftPaystackEvent, handleGiftPaystackEvent } from '../_giftPayments.js';
 import {
   json,
   mintAccessToken,
@@ -483,6 +484,17 @@ export async function onRequestPost(context) {
   // disputes whose reference is NOT a book's `cs.`: a membership's or a pass's, including a
   // renewal's, whose reference Paystack generated. The membership module re-reads the
   // transaction to decide.
+  // GIFT-2: a GIFT's events (a gf. reference) go to the gift handler before anything else, so
+  // neither the membership code nor the book code ever sees one.
+  if (isGiftPaystackEvent(data)) {
+    let giftToken = null;
+    const getGiftToken = async () => (giftToken ||= await mintAccessToken(env.FIREBASE_CLIENT_EMAIL, env.FIREBASE_PRIVATE_KEY));
+    return settleWebhook(env, {
+      run: () => handleGiftPaystackEvent(env, getGiftToken, event),
+      rail: 'paystack', eventType: event.event, eventKey: `${event.event}-gift`, label: LABEL, json,
+    });
+  }
+
   const refundNotABook = REVOKE_EVENTS.has(event.event) && !parsePaystackReference(extractReference(data));
   const toMembership = refundNotABook || isMembershipEvent(event.event, data);
   if (!toMembership && !GRANT_EVENTS.has(event.event) && !REVOKE_EVENTS.has(event.event)) {

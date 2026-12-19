@@ -908,14 +908,20 @@ curl -s -X POST https://calvaryscribblings.co.uk/api/story \
   | head -c 400
 
 # 2. the static page, signed out — this is the half a JS-less reader gets,
-#    and the half no unit test covers.
+#    and the half no unit test covers. The page's own preview marker: the build
+#    sets contentIsPreview on a page that carries only the preview.
 curl -s https://calvaryscribblings.co.uk/stories/<old-slug> \
-  | grep -c 'The rest of this story is in the archive'
+  | grep -c 'contentIsPreview\\":true'
 ```
 
 Expected with the gate **off**: `"access":"full","reason":"gating_off"`, a
 full-length `content`, and `0` from the grep. Expected with it **on**:
 `"access":"preview","reason":"archive"`, a short `content`, and `1`.
+
+(GIFT-2, 19 Dec 2026: this grep used to look for "The rest of this story is in the
+archive", a sentence the static page no longer prints anywhere: the archive lock is
+drawn in the browser, `app/components/StoryGate.js`. The preview marker is what the
+static HTML itself says. Print the counts only, never the story's text.)
 
 `reason` is what makes this worth running: `gating_off` cannot appear unless the
 switch is actually deployed, so it distinguishes "the gate is off" from "my change

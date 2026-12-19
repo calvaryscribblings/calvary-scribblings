@@ -2,7 +2,8 @@
 
 A reader gifts one story to one other reader, as The Atlantic's gift links work. GIFT-0 (19 Dec 2026)
 was the recon; **GIFT-1** built the server (records, link, free gifts, accepting, the grant), with nothing
-visible to readers. GIFT-2 builds paying; GIFT-3 the screens. Code: `app/lib/gifts.js` (pure),
+visible to readers. **GIFT-2** built paying (switched off: `GIFTS_ON_SALE`), the payment ledger that closed
+the two pass holes, and ruling 25. GIFT-3 builds the screens. Code: `app/lib/gifts.js` (pure),
 `functions/api/gifts.js` (the endpoint), `functions/api/story.js` (the grant). Tests:
 `tests/ci/gifts.test.mjs`, `tests/ci/gifts-story.test.mjs`, `tests/gifts/gifts.emulator.test.mjs`
 (`npm run test:gifts:emulator`).
@@ -55,7 +56,7 @@ visible to readers. GIFT-2 builds paying; GIFT-3 the screens. Code: `app/lib/gif
 
 | node | shape |
 |---|---|
-| `gifts/{giftId}` | `{ slug, from, note?, kind: 'free'\|'paid', state: 'pending'\|'ready'\|'opened'\|'cancelled', month?, createdAt, readyAt?, openedAt?, openedBy?, cancelledAt?, cancelReason? }` |
+| `gifts/{giftId}` | `{ slug, from, note?, kind: 'free'\|'paid', state: 'pending'\|'ready'\|'opened'\|'cancelled', month?, payment?: { rail, ref, currency, amount, pi? }, createdAt, readyAt?, openedAt?, openedBy?, cancelledAt?, cancelReason? }` (`payment` on a paid gift, for matching its refunds) |
 | `gift_grants/{uid}/{slug}` | `{ giftId, at }`: read by `/api/story` |
 | `gifts_sent/{uid}/{giftId}` | `{ slug, kind, at, state, note?, openedAt? }`: the sender's list, its `state` kept in step by every write that changes the gift's |
 | `gift_allowance/{uid}/{YYYY-MM}` | `{ used, gifts: { giftId: true } }`: free gifts counted against a London month |
@@ -78,11 +79,13 @@ Every action but `view` takes a verified idToken (`Authorization: Bearer`, or `i
 | action | body | answers |
 |---|---|---|
 | `allowance` | | `{ month, eligible, reason, tier, cap, used, left }` |
-| `create` | `{ slug, note?, free: true }` | `{ giftId, link, state: 'ready', allowance }`; 400 `paid_not_yet` without `free: true` (GIFT-2), `note`, `bad_request`; 409 `not_giftable`, `none_left`; 403 `no_free_gifts` |
+| `create` | `{ slug, note?, free: true }` | `{ giftId, link, state: 'ready', allowance }`; 400 `paid_not_yet` without `free: true` (paid gifts go through `checkout`), `note`, `bad_request`; 409 `not_giftable`, `none_left`; 403 `no_free_gifts` |
+| `checkout` | `{ slug, note?, currency }` | `{ url, giftId, rail }` (GIFT-2); 409 `not_configured` while `GIFTS_ON_SALE` is off, `not_giftable`; 400 `currency`, `note`, `no_email` (naira) |
+| `status` | `{ giftId }` | the sender's own: `{ giftId, state: 'waiting' }` until the payment has made it, then `{ giftId, state, link? }` |
 | `list` | | `{ gifts: [{ giftId, slug, title, kind, state, note, createdAt, openedAt, link? }] }`, newest first, 30 at most; `link` only while `ready` |
 | `link` | `{ giftId }` | `{ giftId, link }` for its sender; 404 otherwise; 409 `opened` |
 | `view` | `{ token }` | anyone: `{ state, slug, title, author, from, note, opening }`; `from` is the sender's display name read server-side, null when they have gone (the tag then reads from "a Calvary reader"); `opening` is the first sentence of the story's public preview. Signed in, also `yours` and `openedByYou`. `{ state: 'cancelled' }` or `{ state: 'unavailable' }` (the story no longer live); 404 for a bad token |
-| `accept` | `{ token }` | `{ slug, href }` (`already: true` on a repeat by the same reader); 409 `own_gift`, `opened`; 410 `cancelled`; 404 |
+| `accept` | `{ token }` | `{ slug, href }` (`already: true` on a repeat by the same reader); 409 `own_gift`, `opened`, `already_yours` (ruling 25); 410 `cancelled`; 404 |
 
 Founders only until `GIFTS_LAUNCHED`: 403 `not_yet`. Logs carry outcome codes and counts only.
 
@@ -111,18 +114,73 @@ The static page needs nothing: the lock script only locks the signed-out view, a
 `/api/story` with the reader's token on load and when the reader changes
 (`app/stories/[slug]/page-client.js:957-982`).
 
-## Payments (GIFT-2)
+## Payments (GIFT-2, built 19 Dec 2026)
 
-- Stripe `gift-checkout` cloned from `membership/pass-checkout.js` (`mode=payment`, inline price from
-  `passAmount('day', currency)`, metadata `{ uid, kind: 'gift', giftId }` on the session and the
-  PaymentIntent); Paystack `paystack-gift-checkout`, reference `gf.<giftId>.<nonce>`.
-- The bookstore Stripe webhook skips only `kind === 'pass'` (`bookstore/stripe-webhook.js:241`): it must
-  skip `'gift'` too. Paystack must route `gf.` before the membership and book split.
-- `pending → ready` by compare-and-swap, only when the amount and currency match (Paystack through
-  `/transaction/verify`, as books do). A redelivery finds `ready` and writes nothing.
-- A full refund or a dispute cancels an unopened gift (`gifts` and `gifts_sent` both); an opened gift
-  stays opened and the event goes to review. A partial refund keeps the gift.
-- A `GIFTS_ON_SALE` interlock, off until Ikenna says.
+Rulings for GIFT-2 (Ikenna, 19 Dec): a paid gift costs the day pass price, bought by anyone signed in, on
+Stripe or Paystack the way a pass is, behind **`GIFTS_ON_SALE`** (`app/lib/gifts.js`), **off**, which
+only Ikenna's word turns on. A full refund or a dispute cancels an unopened gift; an opened gift stays
+with the reader; a partial refund keeps the gift.
+
+- **Checkout** is `POST /api/gifts { action: 'checkout', slug, note?, currency }` (`gbp`/`usd` on
+  Stripe, `ngn` on Paystack). While `GIFTS_ON_SALE` is off it answers 409 `not_configured`, as
+  memberships did before they opened (on test keys a listed test buyer at `ops/test_buyers` may still
+  pass, as with passes), before any provider is called. The uid is the verified idToken's; the price
+  is `giftPrice(currency)`, the day pass's from `membershipPasses.js`, never the browser's; the
+  giftable check runs again. **Nothing is written at checkout.** A new gift id rides in the payment's
+  own metadata with the sender, the story and the note: Stripe `metadata { uid, kind: 'gift', giftId,
+  slug, note? }` on the session and `{ uid, kind, giftId }` on the PaymentIntent; Paystack reference
+  `gf.<the id's 16 bytes as hex>.<nonce>` (Paystack refuses `_`) and the same metadata.
+- **The gift is made by its payment** (`functions/api/_giftPayments.js`), once the provider confirms the
+  exact amount and currency: Stripe's session `amount_total` and `currency`; Paystack's
+  `/transaction/verify`, as books do. Anything else is refused, logged loudly (`REFUSED`) and sent to a
+  human (`ops/money_failures`, emailed). The gift is created create-only and its reference counted once,
+  so a redelivered event can never make a second gift or touch an opened one. The return page waits
+  with `{ action: 'status', giftId }`: `waiting` until the webhook has made it, then its state and link.
+- **Recognised by its own kind.** The membership Stripe webhook claims `kind: 'gift'` sessions and
+  charges (`isGiftSession`); the one Paystack webhook hands every `gf.` event to the gift handler before
+  the membership and book split, so neither ever sees one. **The book webhook acts only on books**
+  (`isBookPayment` in `bookstore/stripe-webhook.js`): a book's payment is the one that carries no kind,
+  so a pass, a gift or anything marked later is never its business, without a skip list.
+- **Refunds and disputes:** a full refund or a dispute moves a ready gift to `cancelled` (`gifts` and
+  `gifts_sent`): `view` answers `{ state: 'cancelled' }` and `accept` 410. An opened gift stays opened
+  (`kept`). A partial refund keeps the gift. A refund that arrives before its payment's own event marks
+  the reference counted, so the gift is never made.
+
+## Each payment reference counts once (GIFT-2, ruling 23)
+
+`functions/api/_paymentRefs.js`: `payment_refs/{sha256("<rail>:<ref>")} = { state, kind, at, verdict? }`.
+Server-only, with no rules entry (the rules' root grants nothing, so no client can reach it), and
+keyed by a hash so no payment reference is a database key. `countOnce` reads the entry; `done` is a
+replay; absent is claimed with `claimOnce` (`_ledger.js`); the grant runs; only then is it marked
+`done`. A grant that fails leaves it `pending`, and a retry after 10 minutes takes it over: every grant
+behind it is safe to run twice on one reference, so a takeover only finishes what a failure left.
+Paid gifts and **every pass** go through it (`applyPassPurchase`, both rails).
+
+**The two pass holes GIFT-0 found, closed:**
+1. **The Paystack pass webhook now verifies the transaction** (`/transaction/verify`) and checks its
+   amount and currency against the catalogue before granting (`_paystack.js`). Before, it trusted the
+   event's own status.
+2. **An older pass payment delivered again can't extend a pass.** The old guard remembered only the
+   latest reference on the pass; the ledger remembers every one.
+
+**References from before the ledger** (paid before `LEDGER_FROM_MS`, 18:00 UTC on 19 Dec 2026, after
+GIFT-2's deploy) have no entry, and nothing can say whether they were granted. A pass whose reference
+is still the one on record is a plain replay and skipped, as before. Any other goes to a human
+(`review`, recorded and emailed) and is **never applied automatically**. In practice this is a
+redelivery within a provider's retry window (Stripe up to three days, Paystack 72 hours) of a pass paid
+before the deploy.
+
+## Accepting (GIFT-2, ruling 25)
+
+A reader who already holds a story through a gift (`gift_grants/{uid}/{slug}`) is refused a second gift
+of it (409 `already_yours`), and that gift stays ready for someone else. A member may still accept a
+gift, since a gift outlasts a membership.
+
+## The opening line (GIFT-2)
+
+`view`'s `opening` is the first sentence of the first **prose** paragraph of the story's public preview,
+found the way the drop cap finds it (`app/lib/prosePredicate.js`: the excluded blocks, then the
+front-matter walk), so an epigraph, a content note or a part heading is never the opening line.
 
 ## The app (Story Island)
 
@@ -134,8 +192,6 @@ accepted gift opens on the web and not in the app.
 
 ## Still to rule
 
-- Whether a reader who already holds a story by a gift may accept a second gift of it (today: yes; the
-  second gift is used up).
 - How `gift_opened` pushes, and its words in the bell (GIFT-3).
 - `/gifts` and its links from `/account` and Settings.
 

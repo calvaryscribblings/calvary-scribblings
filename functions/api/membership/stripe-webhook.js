@@ -46,6 +46,8 @@
 // member's founding date is the day they joined, not the day they last changed plan.
 
 import { json, bytesToHex, hexToBytes, timingSafeEqual, mintAccessToken } from '../bookstore/_lib.js';
+import { grantPaidGift, cancelPaidGift } from '../_giftPayments.js';
+import { isGiftSession } from '../../../app/lib/gifts.js';
 import {
   applyMembershipChange, applyPassPurchase, readDetail, buildDetail, endMembershipNow, endPassNow,
 } from './_membership.js';
@@ -290,6 +292,8 @@ async function handlePassCompleted(env, getToken, session, now) {
   const ref = session.id;
   return applyPassPurchase(env, token, uid, {
     ref,
+    rail: 'stripe',
+    paidAt: typeof session.created === 'number' ? session.created * 1000 : null,
     label: LABEL,
     buildPassFor: (existing) => buildPass({
       kind,
@@ -302,10 +306,28 @@ async function handlePassCompleted(env, getToken, session, now) {
   });
 }
 
+/**
+ * GIFT-2 — a paid gift: the money confirmed at the exact amount and currency makes the gift
+ * (functions/api/_giftPayments.js). Its kind is the session's own marker, set by /api/gifts checkout.
+ */
+async function handleGiftCompleted(env, getToken, session, now) {
+  if (session.payment_status && session.payment_status !== 'paid' && session.payment_status !== 'no_payment_required') {
+    console.error(`[${LABEL}] a gift session is not paid yet — nothing made`);
+    return { verdict: 'ignored' };
+  }
+  const m = session.metadata || {};
+  return grantPaidGift(env, await getToken(), { uid: extractUid(session), giftId: m.giftId, slug: m.slug, note: m.note }, {
+    rail: 'stripe', ref: session.id, pi: asId(session.payment_intent),
+    amount: session.amount_total, currency: session.currency,
+    paidAt: typeof session.created === 'number' ? session.created * 1000 : null,
+  }, now);
+}
+
 async function handleCheckoutCompleted(env, getToken, session, now) {
   // OURS, and the one payment-mode session this endpoint claims. Checked before the mode
   // guard below, which would otherwise send every pass straight to 'ignored'.
   if (isPassSession(session)) return handlePassCompleted(env, getToken, session, now);
+  if (isGiftSession(session)) return handleGiftCompleted(env, getToken, session, now);
 
   // Not ours — the bookstore endpoint owns every other payment-mode session.
   if (session?.mode !== 'subscription') return { verdict: 'ignored' };
@@ -325,6 +347,7 @@ async function handleCheckoutCompleted(env, getToken, session, now) {
 
 /** MON-15 — a delayed-method pass settles here, not at completed. */
 async function handleAsyncSucceeded(env, getToken, session, now) {
+  if (isGiftSession(session)) return handleGiftCompleted(env, getToken, session, now);
   if (!isPassSession(session)) return { verdict: 'ignored' };
   return handlePassCompleted(env, getToken, session, now);
 }
@@ -416,6 +439,16 @@ async function handleRefundOrDispute(env, getToken, obj, now, eventType) {
   const full = dispute || charge?.refunded === true;
   const reason = dispute ? 'disputed' : 'refunded';
   const pi = asId(charge?.payment_intent);
+
+  // GIFT-2 (rulings of 19 Dec 2026): a full refund or a dispute cancels an unopened gift; an opened
+  // one stays; a partial refund keeps it.
+  if (meta.kind === 'gift') {
+    if (!full) { console.log(`[${LABEL}] partial refund on a gift — the gift is kept`); return { verdict: 'kept' }; }
+    if (!pi) return { verdict: 'review', ref: charge?.id, why: `${LABEL}: ${reason} gift charge ${charge?.id} has no payment intent.` };
+    const sessions = await stripe(env, '/checkout/sessions', { query: { payment_intent: pi, limit: '1' } });
+    if (!sessions.ok) throw new MoneyTransientError(`session lookup for ${pi} failed: ${sessions.status}`);
+    return cancelPaidGift(env, await getToken(), { giftId: meta.giftId, rail: 'stripe', grantRef: sessions.body?.data?.[0]?.id || null, pi, reason }, now);
+  }
 
   if (meta.kind === 'pass') {
     const uid = typeof meta.uid === 'string' && meta.uid ? meta.uid : null;

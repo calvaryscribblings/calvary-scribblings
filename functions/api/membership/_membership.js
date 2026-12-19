@@ -67,6 +67,7 @@ import {
 } from '../bookstore/_lib.js';
 import { TIERS, isTier, normaliseTier, needsScalarRepair } from '../../../app/lib/membership.js';
 import { MoneyTransientError, faultArmed } from '../_money.js';
+import { countOnce } from '../_paymentRefs.js';
 
 export const SCALAR_PATH = (uid) => `users/${uid}/membership`;
 export const DETAIL_PATH = (uid) => `memberships/${uid}`;
@@ -636,7 +637,7 @@ export async function writePass(env, token, uid, pass) {
  * says so loudly: the line carries the reference and the uid so the remainder can be restored
  * without hunting. Both branches are bad; only one of them takes money and gives nothing back.
  */
-export async function applyPassPurchase(env, token, uid, { buildPassFor, ref, label = 'membership/pass', now = Date.now() }) {
+export async function applyPassPurchase(env, token, uid, { buildPassFor, ref, rail = null, paidAt = null, label = 'membership/pass', now = Date.now() }) {
   let existing;
   try {
     existing = await readPass(env, token, uid);
@@ -661,8 +662,22 @@ export async function applyPassPurchase(env, token, uid, { buildPassFor, ref, la
     return { verdict: 'stale' };
   }
 
-  const pass = buildPassFor(existing);
-  await writePass(env, token, uid, pass);
+  // GIFT-2 (ruling 23): EVERY PASS REFERENCE COUNTS ONCE, through the payment ledger
+  // (functions/api/_paymentRefs.js). The check above remembers only the LATEST reference, so an
+  // older pass payment delivered again after a newer purchase would have extended the pass a second
+  // time. A reference paid before the ledger existed has no entry: if it isn't the one on record
+  // (that case was skipped above), nobody can say whether it was granted, so it goes to a human.
+  if (!rail || !ref) throw new Error(`[${label}] applyPassPurchase: rail and ref are required`);
+  const counted = await countOnce(env, token, { rail, ref, kind: 'pass', paidAt, now, label }, async () => {
+    const p = buildPassFor(existing);
+    await writePass(env, token, uid, p);
+    return { verdict: 'written', pass: p };
+  }, async () => ({
+    verdict: 'review', uid, ref,
+    why: `${label}: a pass payment (${ref}) from before the payment ledger (19 Dec 2026) arrived again, and it isn't the pass on record. NOT applied — check by hand whether it was ever granted.`,
+  }));
+  if (counted.verdict !== 'written') return counted;
+  const { pass } = counted;
   if (await isDeletedAccount(env, token, uid)) {
     return {
       verdict: 'paid_after_deletion', uid, ref,

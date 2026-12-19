@@ -68,7 +68,7 @@ import {
 } from './_membership.js';
 import { MoneyTransientError } from '../_money.js';
 import {
-  buildPass, parsePassReference, isPassReference, PAYSTACK_PASS_CURRENCY,
+  buildPass, parsePassReference, isPassReference, PAYSTACK_PASS_CURRENCY, passAmount,
 } from '../../../app/lib/membershipPasses.js';
 import {
   describePlan, modeOf, domainOf, parseMembershipReference, isMembershipReference,
@@ -415,9 +415,30 @@ export async function handleMembershipPaystackEvent(env, getToken, event, now = 
     // The on-sale gate lives at checkout CREATION (_onSale.js) and nowhere downstream of a
     // payment. If a pass charge arrives here, money has moved: the reader gets the pass they paid
     // for. Taking money and delivering nothing is worse than a pass sold before its day.
+    // GIFT-2 (ruling 23): THE TRANSACTION IS RE-READ FROM PAYSTACK and the amount and currency
+    // checked against the catalogue before anything is granted, as books always were
+    // (bookstore/paystack-webhook.js handleGrant). Until now a pass trusted the event's own status.
+    const v = await paystackGet(env, `/transaction/verify/${encodeURIComponent(passRef)}`);
+    if (!v.ok || !v.body?.data) throw new MoneyTransientError(`verify ${passRef} failed: ${v.status}`);
+    const txn = v.body.data;
+    if (txn.status !== 'success') {
+      console.error(`[${LABEL}] pass charge ${passRef} verified as '${txn.status}' — NOT granted`);
+      return { verdict: 'ignored' };
+    }
+    const expected = passAmount(parsedPass.kind, PAYSTACK_PASS_CURRENCY);
+    const currency = String(txn.currency || '').toLowerCase();
+    if (currency !== PAYSTACK_PASS_CURRENCY || !Number.isInteger(expected) || Number(txn.amount) !== expected) {
+      console.error(`[${LABEL}] REFUSED: pass charge ${passRef} paid the wrong amount or currency — NOT granted`);
+      return {
+        verdict: 'review', uid: parsedPass.uid, ref: passRef,
+        why: `${LABEL}: pass ${passRef} paid ${txn.amount} ${currency.toUpperCase() || '—'}; the ${parsedPass.kind} pass costs ${expected} ${PAYSTACK_PASS_CURRENCY.toUpperCase()}. NOT granted — resolve by hand.`,
+      };
+    }
     const passToken = await getToken();
     return applyPassPurchase(env, passToken, parsedPass.uid, {
       ref: passRef,
+      rail: 'paystack',
+      paidAt: Date.parse(txn.paid_at || txn.paidAt || txn.created_at || txn.createdAt || '') || null,
       label: LABEL,
       buildPassFor: (existing) => buildPass({
         kind: parsedPass.kind,

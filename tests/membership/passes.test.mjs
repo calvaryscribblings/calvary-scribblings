@@ -324,14 +324,23 @@ describe('the checkout contracts — the price is never the client\'s to choose'
 // End to end, against a stubbed database.
 // ─────────────────────────────────────────────────────────────────────────────────────────
 
-function host({ pass = null, failRead = false, txnAmount = 30000 } = {}) {
+// GIFT-2: the verified transaction carries its currency and, unless a test says otherwise, the
+// catalogue's amount for the reference's kind; the payment ledger (payment_refs) is held in memory.
+function host({ pass = null, failRead = false, txnAmount = null, txnCurrency = 'NGN' } = {}) {
   const calls = [];
+  const refs = new Map();
   const real = globalThis.fetch;
   globalThis.fetch = async (url, opts = {}) => {
     const u = String(url);
     calls.push({ url: u, method: opts.method || 'GET', body: opts.body });
     const ok = (v) => new Response(JSON.stringify(v), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (u.includes('oauth2.googleapis.com')) return ok({ access_token: 'tok' });
+    if (u.includes('/payment_refs/')) {
+      const k = u.split('/payment_refs/')[1];
+      if ((opts.method || 'GET') === 'GET') return new Response(JSON.stringify(refs.get(k) ?? null), { status: 200, headers: { 'Content-Type': 'application/json', ETag: refs.has(k) ? 'e1' : 'null_etag' } });
+      refs.set(k, JSON.parse(opts.body));
+      return ok({});
+    }
     if (opts.method === 'PATCH') return ok({});
     if (u.includes('/pass.json')) {
       if (failRead) return new Response('boom', { status: 500 });
@@ -339,12 +348,17 @@ function host({ pass = null, failRead = false, txnAmount = 30000 } = {}) {
     }
     if (u.includes('paystack_membership_index/')) return ok(null);
     if (u.includes('/memberships/')) return ok(null);
-    if (u.includes('/transaction/verify/')) return ok({ status: true, data: { status: 'success', amount: txnAmount, reference: decodeURIComponent(u.split('/').pop()) } });
+    if (u.includes('/transaction/verify/')) {
+      const reference = decodeURIComponent(u.split('/').pop());
+      const amount = txnAmount ?? passAmount(parsePassReference(reference)?.kind, 'ngn');
+      // paid after the payment ledger began (19 Dec 2026), as every payment from now on is
+      return ok({ status: true, data: { status: 'success', amount, currency: txnCurrency, paid_at: '2027-01-02T10:00:00.000Z', reference } });
+    }
     if (u.includes('/ops/')) return ok(null);
     throw new Error(`unstubbed: ${u}`);
   };
   return {
-    calls, restore() { globalThis.fetch = real; },
+    calls, refs, restore() { globalThis.fetch = real; },
     patches() { return calls.filter((c) => c.method === 'PATCH').map((c) => JSON.parse(c.body)); },
   };
 }

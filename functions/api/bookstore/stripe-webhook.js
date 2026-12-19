@@ -207,6 +207,16 @@ async function verifyStripeSignature(rawBody, header, secret) {
 // metadata onto the Charge, so refunds and disputes arrive identifiable.
 // ──────────────────────────────────────────────────────────────────────────
 
+/**
+ * GIFT-2 — is this a BOOK's payment (a session or a charge)? A book carries no `kind` in its metadata
+ * (or, should a book ever be marked, 'book'); every other one-off payment on this account is marked
+ * with its own kind. Exported for tests.
+ */
+export function isBookPayment(obj) {
+  const k = obj?.metadata?.kind;
+  return k === undefined || k === null || k === '' || k === 'book';
+}
+
 function extractIdentity(obj) {
   const meta = (obj && obj.metadata) || {};
   const fromRef = typeof obj?.client_reference_id === 'string' ? obj.client_reference_id : '';
@@ -238,7 +248,12 @@ async function handleGrant(env, session) {
   // and log an error — training everyone to ignore the line that means a real book purchase
   // could not be attributed. The marker is explicit rather than inferred from a missing
   // titleId, precisely so that branch keeps meaning what it says.
-  if (session?.metadata?.kind === 'pass') return;
+  //
+  // GIFT-2: and NOT A SKIP LIST. This endpoint acts on BOOKS ONLY: a book's payment is the one
+  // payment that carries no kind of its own (bookstore/checkout.js sets uid and titleId and no
+  // kind), so anything marked with another kind (a pass, a gift, whatever comes next) is never
+  // this endpoint's, without anyone having to remember to add it here.
+  if (!isBookPayment(session)) return;
 
   const { uid, titleId } = extractIdentity(session);
 
@@ -388,6 +403,8 @@ export function refundKeepsBook(reason, obj) {
 }
 
 async function handleRevoke(env, obj, reason) {
+  // GIFT-2: books only. A charge marked with another kind (a pass, a gift) is never a book's.
+  if (!isBookPayment(obj)) return { verdict: 'ignored' };
   const { uid, titleId } = extractIdentity(obj);
 
   if (!uid || !titleId) {

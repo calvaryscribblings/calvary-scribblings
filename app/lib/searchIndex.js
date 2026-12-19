@@ -297,9 +297,10 @@ export function highlightParts(text, rawQuery) {
 // it clipped "drama" with a "2 more" line, which is the worst of both: it interrupts the one
 // query most likely to be typed and saves nothing worth saving. W37 (11 Oct 2026): Drama
 // reached 51, so the cap moved to 60, the same headroom again. CLOCK-5 (20 Nov 2026): Drama
-// reached 60, so the cap moved to 69, nine above it as W37 left it. If the largest subject passes
-// it, raise it — tests/ci/search-index.test.mjs measures the live shelf and fails first.
-export const GROUP_CAP = 69;
+// reached 60, so the cap moved to 69, nine above it as W37 left it. GIFT-2 (19 Dec 2026, Ikenna's
+// ruling 27): Drama reached 69, so the cap moved to 78, nine above it again. If the largest subject
+// passes it, raise it — tests/ci/search-index.test.mjs measures the live shelf and fails first.
+export const GROUP_CAP = 78;
 
 /** The rows a group paints, and how many it is holding back. Never hides the true count. */
 export function capGroup(rows) {

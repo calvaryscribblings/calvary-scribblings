@@ -170,3 +170,57 @@ describe('the switch and the grant', () => {
     for (const v of [null, true, 'x', { giftId: 'short' }, {}]) assert.equal(isGiftGrant(v), false);
   });
 });
+
+// ── GIFT-2 ──────────────────────────────────────────────────────────────────────────────────
+import {
+  GIFTS_ON_SALE, giftPrice, giftPaidRight, buildGiftReference, parseGiftReference, isGiftReference, isGiftSession,
+} from '../../app/lib/gifts.js';
+import { isPassReference, buildPassReference } from '../../app/lib/membershipPasses.js';
+import { parsePaystackReference } from '../../functions/api/bookstore/_lib.js';
+import { isBookPayment } from '../../functions/api/bookstore/stripe-webhook.js';
+import { GROUP_CAP } from '../../app/lib/searchIndex.js';
+
+describe('GIFT-2: paid gifts, pure', () => {
+  test('the switch is off: only Ikenna’s word turns it on', () => assert.equal(GIFTS_ON_SALE, false));
+  test('the price is the day pass’s, from the catalogue, by currency; nothing else is a price', () => {
+    assert.deepEqual(giftPrice('gbp'), { currency: 'gbp', rail: 'stripe', amount: 100 });
+    assert.deepEqual(giftPrice('USD'), { currency: 'usd', rail: 'stripe', amount: 149 });
+    assert.deepEqual(giftPrice('ngn'), { currency: 'ngn', rail: 'paystack', amount: 30000 });
+    for (const c of ['eur', '', null, 'gbpx']) assert.equal(giftPrice(c), null, String(c));
+    assert.equal(giftPaidRight(100, 'gbp'), true);
+    assert.equal(giftPaidRight(99, 'gbp'), false, 'underpaid');
+    assert.equal(giftPaidRight(100, 'eur'), false, 'wrong currency');
+    assert.equal(giftPaidRight(100, 'usd'), false, 'the pound amount in dollars');
+    assert.equal(giftPaidRight(30000, 'ngn'), true);
+    assert.equal(giftPaidRight('30000', 'NGN'), true);
+  });
+  test('a Paystack gift reference: gf.<hex>.<nonce>, back to its gift id; apart from mp., ms. and cs.', () => {
+    for (let i = 0; i < 40; i++) {
+      const id = newGiftId();
+      const ref = buildGiftReference(id);
+      assert.match(ref, /^gf\.[0-9a-f]{32}\.[0-9a-f]{12}$/);
+      assert.deepEqual(parseGiftReference(ref), { giftId: id });
+      assert.equal(isPassReference(ref), false);
+      assert.equal(parsePaystackReference(ref), null, 'never a book’s');
+    }
+    assert.equal(isGiftReference(buildPassReference('abc123', 'day', 'aaaaaaaaaaaa')), false);
+    for (const bad of ['gf.', 'gf.zz.aaaaaaaa', `gf.${'0'.repeat(31)}.aaaaaaaa`, 'ms.x', 'cs.x', null]) assert.equal(isGiftReference(bad), false, String(bad));
+  });
+  test('a gift session is marked by its own kind; the book webhook acts only on books', () => {
+    assert.equal(isGiftSession({ mode: 'payment', metadata: { kind: 'gift' } }), true);
+    assert.equal(isGiftSession({ mode: 'payment', metadata: { kind: 'pass' } }), false);
+    assert.equal(isBookPayment({ metadata: { uid: 'u', titleId: 't' } }), true, 'a book carries no kind');
+    assert.equal(isBookPayment({ metadata: { kind: 'book' } }), true);
+    for (const kind of ['gift', 'pass', 'anything-new']) assert.equal(isBookPayment({ metadata: { kind } }), false, kind);
+  });
+  test('the opening line skips front matter the way the drop cap does: an epigraph, a content note, a part heading', () => {
+    const html = '<p><em>“An invented epigraph, entirely in italics.”</em></p>'
+      + '<p class="intro-note">A made-up content note.</p>'
+      + '<p>PART ONE</p>'
+      + '<p>The real opening of an invented story begins here. It goes on.</p>';
+    assert.equal(openingLine(html), 'The real opening of an invented story begins here.');
+    assert.equal(openingLine('<blockquote><p>A quoted block first.</p></blockquote><p>Then the story starts. More.</p>'), 'Then the story starts.');
+    assert.equal(openingLine('<p class="intro-note">Only a note.</p>'), '', 'no prose at all: no opening line');
+  });
+  test('ruling 27: the search group cap is 78, nine above Drama’s 69', () => assert.equal(GROUP_CAP, 78));
+});

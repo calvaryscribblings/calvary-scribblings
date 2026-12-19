@@ -20,7 +20,9 @@
 // counted by ONE conditional write on gift_allowance/{uid}/{month}: of two at once with one left, one
 // gets it. Both re-read and decide again on a 412.
 
-import { lookupUser, mintAccessToken, dbBase, SCOPES, FIREBASE_TIMEOUT_MS } from './bookstore/_lib.js';
+import { lookupUser, mintAccessToken, dbBase, SCOPES, FIREBASE_TIMEOUT_MS, PROVIDER_TIMEOUT_MS } from './bookstore/_lib.js';
+import { stripe } from './_stripe.js';
+import { isTestEnv, isTestBuyer } from './_money.js';
 import { consume, limitResponse, clientIp, capFromEnv } from './_ratelimit.js';
 import { readStoryBody, isReadableStory } from './_story-body.js';
 import { cutPreview } from '../../app/lib/previewCut.js';
@@ -29,9 +31,10 @@ import { recordId } from './_notify.js';
 import {
   canUseGifts, GIFTS_LAUNCHED, GIFT_PATHS, freeGiftAllowance, giftMonth, isGiftable, cleanNote, newGiftId, giftLink,
   readGiftToken, openingLine, senderName, giftKey, GIFT_KEY_CURRENT,
+  GIFTS_ON_SALE, giftPrice, buildGiftReference, GIFT_ORIGIN,
 } from '../../app/lib/gifts.js';
 
-const ACTIONS = ['allowance', 'create', 'list', 'link', 'view', 'accept'];
+const ACTIONS = ['allowance', 'create', 'checkout', 'status', 'list', 'link', 'view', 'accept'];
 const LIST_MAX = 30;
 const CAS_TRIES = 6;
 
@@ -83,7 +86,7 @@ function bucketsFor(env, action, uid, ip) {
   if (action === 'accept') {
     return [...caps(env, 'giftaccept', 'uid', uid, c.acceptUid.minute, c.acceptUid.day), ...caps(env, 'giftacceptip', 'ip', ip || 'unknown', c.acceptIp.minute, c.acceptIp.day)];
   }
-  if (action === 'create') return caps(env, 'giftcreate', 'uid', uid, c.create.minute, c.create.day);
+  if (action === 'create' || action === 'checkout') return caps(env, 'giftcreate', 'uid', uid, c.create.minute, c.create.day);
   return caps(env, 'giftsender', 'uid', uid, c.sender.minute, c.sender.day);
 }
 
@@ -108,7 +111,7 @@ async function allowanceOf(d, uid, now) {
  * `limit` and `launched` are for the tests: the limiter, and the switch (GIFTS_LAUNCHED). The deployed
  * Function (onRequestPost) passes neither.
  */
-export async function handleGifts(context, { now = Date.now(), limit = consume, launched = GIFTS_LAUNCHED } = {}) {
+export async function handleGifts(context, { now = Date.now(), limit = consume, launched = GIFTS_LAUNCHED, onSale = GIFTS_ON_SALE } = {}) {
   const { request, env } = context;
   // The link key is checked first: a gift made and counted must never fail for want of its link.
   if (!env.NEXT_PUBLIC_FIREBASE_API_KEY || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY || !giftKey(env, GIFT_KEY_CURRENT)) {
@@ -123,8 +126,9 @@ export async function handleGifts(context, { now = Date.now(), limit = consume, 
   // ── who (optional for `view` only) ──
   const idToken = idTokenOf(request, body);
   let uid = null;
+  let me = null;
   if (idToken) {
-    const me = await lookupUser(idToken, env.NEXT_PUBLIC_FIREBASE_API_KEY).catch(() => null);
+    me = await lookupUser(idToken, env.NEXT_PUBLIC_FIREBASE_API_KEY).catch(() => null);
     uid = me?.localId && isId('uid', me.localId) ? me.localId : null;
     if (!uid && action !== 'view') return fail('signed_out', 401, 'Sign in again.');
   } else if (action !== 'view') return fail('signed_out', 401, 'Sign in to send or accept a gift.');
@@ -141,6 +145,8 @@ export async function handleGifts(context, { now = Date.now(), limit = consume, 
   try {
     if (action === 'allowance') return json(await allowanceOf(d, uid, now));
     if (action === 'create') return await create(d, env, uid, body, now);
+    if (action === 'checkout') return await checkout(d, env, uid, body, { onSale, email: typeof me?.email === 'string' && me.email ? me.email : null });
+    if (action === 'status') return await status(d, env, uid, body);
     if (action === 'list') return await list(d, env, uid);
     if (action === 'link') return await linkAgain(d, env, uid, body);
     if (action === 'view') return await view(d, env, uid, body);
@@ -189,6 +195,80 @@ async function create(d, env, uid, body, now) {
   });
   console.log('[gifts] create ok');
   return json({ giftId, link: await giftLink(env, giftId), state: 'ready', allowance: { ...a, used: a.used + 1, left: a.left - 1 } });
+}
+
+// ── checkout: a paid gift (GIFT-2) ───────────────────────────────────────────────────────────
+// The day pass price on Stripe (GBP, USD) or Paystack (NGN), as a pass is bought: the uid from the
+// verified idToken, the price from the server's catalogue, never the browser. Nothing is written
+// here: the gift is made by the payment's own webhook, from this metadata, once the provider
+// confirms the exact amount and currency (functions/api/_giftPayments.js). The return page waits
+// for it with `status`.
+async function checkout(d, env, uid, body, { onSale, email }) {
+  if (onSale !== true && !(isTestEnv(env) && (await isTestBuyer(env, uid)))) {
+    console.error('[gifts] checkout refused: gifts are not on sale');
+    return json({ error: 'Gifts aren’t on sale yet.', code: 'not_configured' }, 409);
+  }
+  const slug = body.slug;
+  if (!isId('slug', slug)) return fail('bad_request', 400, 'Invalid story.');
+  const note = cleanNote(body.note);
+  if (note === null) return fail('note', 400, 'A note is plain text, up to 140 characters.');
+  const price = giftPrice(body.currency);
+  if (!price) return fail('currency', 400, 'Choose pounds, dollars or naira.');
+  // the giftable check again, at checkout
+  if (!isGiftable((await d.get(`cms_stories/${slug}`)).value)) return fail('not_giftable', 409, 'This story can’t be sent as a gift.');
+  const giftId = newGiftId();
+  const origin = (env.SITE_ORIGIN || GIFT_ORIGIN).replace(/\/$/, '');
+  const back = `${origin}/gifts?sent=${giftId}`;
+  if (price.rail === 'stripe') {
+    if (!env.STRIPE_SECRET_KEY) return fail('misconfigured', 500);
+    const form = new URLSearchParams();
+    form.set('mode', 'payment');
+    form.set('client_reference_id', uid);
+    form.set('success_url', back);
+    form.set('cancel_url', `${origin}/stories/${slug}`);
+    form.set('line_items[0][quantity]', '1');
+    form.set('line_items[0][price_data][currency]', price.currency);
+    form.set('line_items[0][price_data][unit_amount]', String(price.amount));
+    form.set('line_items[0][price_data][product_data][name]', 'A gift of a story');
+    // the payment's own metadata: what the webhook makes the gift from, on the session and on the
+    // PaymentIntent (which is what a refund or a dispute carries)
+    for (const [k, v] of Object.entries({ uid, kind: 'gift', giftId, slug, ...(note ? { note } : {}) })) form.set(`metadata[${k}]`, v);
+    for (const [k, v] of Object.entries({ uid, kind: 'gift', giftId })) form.set(`payment_intent_data[metadata][${k}]`, v);
+    const r = await stripe(env, '/checkout/sessions', { form });
+    if (!r.ok || typeof r.body?.url !== 'string') {
+      console.error(`[gifts] Stripe checkout failed (${r.status})`);
+      return fail('provider', 502, 'Checkout couldn’t be opened. Please try again.');
+    }
+    return json({ url: r.body.url, giftId, rail: 'stripe' });
+  }
+  if (!env.PAYSTACK_SECRET_KEY) return fail('misconfigured', 500);
+  // Paystack's initialize needs an email: the account's own, from the verified token, never the body
+  if (!email) return fail('no_email', 400, 'Your account needs an email address to pay in naira.');
+  const res = await fetch('https://api.paystack.co/transaction/initialize', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email, amount: price.amount, currency: 'NGN', reference: buildGiftReference(giftId), callback_url: back,
+      metadata: { uid, kind: 'gift', giftId, slug, ...(note ? { note } : {}) },
+    }),
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  });
+  const j = await res.json().catch(() => null);
+  if (!res.ok || j?.status !== true || typeof j?.data?.authorization_url !== 'string') {
+    console.error(`[gifts] Paystack initialize failed (${res.status})`);
+    return fail('provider', 502, 'Checkout couldn’t be opened. Please try again.');
+  }
+  return json({ url: j.data.authorization_url, giftId, rail: 'paystack' });
+}
+
+/** The return page's wait: 'waiting' until the payment's webhook has made the gift. */
+async function status(d, env, uid, body) {
+  const giftId = body.giftId;
+  if (!isId('giftId', giftId)) return fail('not_found', 404, 'There is no such gift.');
+  const g = (await d.get(GIFT_PATHS.gift(giftId))).value;
+  if (!g) return json({ giftId, state: 'waiting' });
+  if (g.from !== uid) return fail('not_found', 404, 'There is no such gift.');
+  return json({ giftId, state: g.state, ...(g.state === 'ready' ? { link: await giftLink(env, giftId) } : {}) });
 }
 
 // ── list and link: the sender's own ──────────────────────────────────────────────────────────
@@ -261,6 +341,10 @@ async function accept(d, env, uid, body, now) {
       return json({ slug: g.slug, href: `/stories/${g.slug}`, already: true });
     }
     if (g.state !== 'ready' || !isId('slug', g.slug)) return fail('not_found', 404, 'This gift link isn’t right.');
+    // Ruling 25 (19 Dec 2026): a reader who already holds this story through a gift is refused a
+    // second gift of it, and the gift stays ready for someone else. A member may still accept one:
+    // a gift outlasts a membership.
+    if ((await d.get(GIFT_PATHS.grant(uid, g.slug))).value) return fail('already_yours', 409, 'This story is already yours, from another gift.');
     if (await d.putIf(path, { ...g, state: 'opened', openedAt: now, openedBy: uid }, etag)) {
       await grantAndTell(d, uid, giftId, g, now);
       console.log('[gifts] accept ok');
