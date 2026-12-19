@@ -224,3 +224,12 @@ describe('GIFT-2: paid gifts, pure', () => {
   });
   test('ruling 27: the search group cap is 78, nine above Drama’s 69', () => assert.equal(GROUP_CAP, 78));
 });
+
+// ── GIFT-2.1: the ledger's start is the moment it went live, never later ──────────────────────
+import { LEDGER_FROM_MS } from '../../functions/api/_paymentRefs.js';
+describe('GIFT-2.1: the payment ledger’s start time', () => {
+  test('it is 08:46 UTC on 19 Dec 2026, when GIFT-2 was first served, and not after the deploy', () => {
+    assert.equal(LEDGER_FROM_MS, Date.parse('2026-12-19T08:46:00Z'));
+    assert.ok(LEDGER_FROM_MS <= Date.parse('2026-12-19T08:46:35Z'), 'no later than the moment 3e68b109 was seen served');
+  });
+});

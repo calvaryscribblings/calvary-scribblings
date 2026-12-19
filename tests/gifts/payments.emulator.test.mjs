@@ -282,6 +282,26 @@ test('a naira pass: underpaid and wrong currency refused loudly; an older pass p
   assert.equal((await failures()).length, before + 1, 'sent to review');
 });
 
+test('GIFT-2.1: a pass paid after the ledger went live (09:00 UTC on 19 Dec), first delivery, is granted, not reviewed; one paid before it, again and not on record, still goes to review', async () => {
+  const pay = (kind, nonce, paidAt) => {
+    const ref = buildPassReference(reader.uid, kind, nonce);
+    txns[ref] = { status: 'success', reference: ref, amount: kind === 'day' ? 30000 : 50000, currency: 'NGN', paid_at: paidAt };
+    return ref;
+  };
+  const before = (await failures()).length;
+  // paid at 09:00 UTC on 19 Dec: after the ledger went live, before GIFT-2's wrong 18:00 cutoff
+  const fresh = pay('day', 'f1f1f1f1f1f1', '2026-12-19T09:00:00.000Z');
+  assert.equal((await paystackEvent('charge.success', { reference: fresh, status: 'success' })).status, 200);
+  const pass = await get(`memberships/${reader.uid}/pass`);
+  assert.equal(pass?.ref, fresh, 'granted on its first delivery');
+  assert.equal((await failures()).length, before, 'not sent to review');
+  // paid at 08:00 UTC, before the ledger, delivered again and not the pass on record
+  const old = pay('day', 'f2f2f2f2f2f2', '2026-12-19T08:00:00.000Z');
+  await paystackEvent('charge.success', { reference: old, status: 'success' });
+  assert.deepEqual(await get(`memberships/${reader.uid}/pass`), pass, 'not applied');
+  assert.equal((await failures()).length, before + 1, 'sent to review');
+});
+
 test('nothing reached outside the emulators', () => {
   assert.deepEqual(refused, []);
 });

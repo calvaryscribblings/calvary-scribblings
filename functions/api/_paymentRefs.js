@@ -16,7 +16,8 @@
 // this is itself safe to run twice on the same reference (a pass checks its own ref, a gift is
 // created once), so a takeover never doubles anything; it only finishes what a failure left.
 //
-// REFERENCES FROM BEFORE THE LEDGER. A reference paid before LEDGER_FROM_MS has no entry, and the
+// REFERENCES FROM BEFORE THE LEDGER. A reference paid before LEDGER_FROM_MS (when the ledger went
+// live) has no entry, and the
 // ledger cannot say whether it was granted. countOnce() hands it to `beforeLedger` instead of the
 // grant: a pass whose reference is still the one on record is a plain replay (skipped); any other
 // goes to a human (review), never silently extends a pass.
@@ -26,8 +27,16 @@ import { dbBase, FIREBASE_TIMEOUT_MS } from './bookstore/_lib.js';
 import { MoneyTransientError } from './_money.js';
 
 export const PAYMENT_REFS = 'payment_refs';
-/** Every payment before this instant predates the ledger (set after GIFT-2's deploy, 19 Dec 2026). */
-export const LEDGER_FROM_MS = Date.parse('2026-12-19T18:00:00Z');
+/**
+ * The moment the ledger went live: GIFT-2 was first served at 08:46 UTC on 19 Dec 2026 (its deploy
+ * record: 3e68b109 seen on /build.json at 08:46:35; the minute is used, so nothing served by the
+ * ledger's code falls before it). A payment from before this has no entry and goes to beforeLedger.
+ *
+ * GIFT-2.1: GIFT-2 set this to 18:00 UTC, ten hours AFTER its own deploy, so every new pass paid in
+ * between was "before the ledger" on its FIRST delivery, went to review and was marked done: the
+ * reader paid and got no pass. It must never be later than the deploy that brought the ledger in.
+ */
+export const LEDGER_FROM_MS = Date.parse('2026-12-19T08:46:00Z');
 export const STALE_MS = 10 * 60_000;
 
 /** The entry's key: SHA-256 of "<rail>:<ref>", hex. */

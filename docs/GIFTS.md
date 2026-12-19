@@ -163,12 +163,17 @@ Paid gifts and **every pass** go through it (`applyPassPurchase`, both rails).
 2. **An older pass payment delivered again can't extend a pass.** The old guard remembered only the
    latest reference on the pass; the ledger remembers every one.
 
-**References from before the ledger** (paid before `LEDGER_FROM_MS`, 18:00 UTC on 19 Dec 2026, after
-GIFT-2's deploy) have no entry, and nothing can say whether they were granted. A pass whose reference
-is still the one on record is a plain replay and skipped, as before. Any other goes to a human
-(`review`, recorded and emailed) and is **never applied automatically**. In practice this is a
+**References from before the ledger** (paid before `LEDGER_FROM_MS`, 08:46 UTC on 19 Dec 2026, the
+moment GIFT-2 was first served) have no entry, and nothing can say whether they were granted. A pass
+whose reference is still the one on record is a plain replay and skipped, as before. Any other goes to
+a human (`review`, recorded and emailed) and is **never applied automatically**. In practice this is a
 redelivery within a provider's retry window (Stripe up to three days, Paystack 72 hours) of a pass paid
 before the deploy.
+
+**GIFT-2.1 (19 Dec 2026):** GIFT-2 first set the cutoff to 18:00 UTC, ten hours after its own deploy,
+so from 08:46 every new pass's first delivery counted as "before the ledger", went to review and was
+marked done, and the reader got no pass. It was moved to 08:46 UTC. The cutoff must never be later than
+the deploy that brought the ledger in (`tests/ci/gifts.test.mjs` pins it).
 
 ## Accepting (GIFT-2, ruling 25)
 
