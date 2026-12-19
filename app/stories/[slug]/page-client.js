@@ -31,6 +31,8 @@ import { responsesLineText } from '../../lib/responsesLine';
 import { tagSubheads } from '../../lib/subheadTag';
 import { tagParagraphs } from '../../lib/paragraphTag';
 import { proseCSS } from '../../lib/proseCSS';
+import GiftPill from '../../components/gifts/GiftPill';
+import { STORY_PILL, INK_GOLD_WASH } from '../../lib/storyPills';
 import SaveForOffline from '../../components/SaveForOffline';
 import { requestStory, bodyOf } from '../../lib/story';
 import { useGatePreview, readGatePreview } from '../../lib/gatePreview';
@@ -1317,6 +1319,7 @@ useEffect(() => {
         .back-link-row { margin-bottom: 2.2rem; padding-bottom: 1.2rem; border-bottom: 1px solid #e0dbd2; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
         .back-link { display: inline-flex; align-items: center; gap: 0.4em; font-size: 0.78rem; letter-spacing: 0.1em; text-transform: uppercase; color: ${accentColor}; text-decoration: none; font-family: Cormorant Garamond, Georgia, serif; }
         .back-link:hover { text-decoration: underline; }
+        .story-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
         /* The prose typography lives in app/lib/proseCSS.js so the offline shelf reader
            renders the identical stylesheet instead of a copy that can drift. Extracted
            verbatim; it lands in the same position in this block, so the cascade is
@@ -1494,15 +1497,12 @@ useEffect(() => {
   <a href={`/${story.category}`} className="back-link">
     ← {displayCategory}{displaySubcategory ? ` · ${displaySubcategory}` : ''}
   </a>
+  {/* GIFT-3: the pills in ONE group, so on a phone they wrap together onto the line under the back
+      link; all three in ink gold (ruling 13). */}
+  <span className="story-pills" data-story-pills>
   {story.readerMode && (
-    <a href={`/reader/${slug}`} style={{
-      display: 'inline-flex', alignItems: 'center', gap: '0.4em',
-      fontSize: '0.78rem', letterSpacing: '0.1em', textTransform: 'uppercase',
-      color: '#c9a44c', textDecoration: 'none', fontFamily: 'Cormorant Garamond, Georgia, serif',
-      border: '1px solid rgba(201,164,76,0.4)', padding: '0.3em 0.8em', borderRadius: '2px',
-      transition: 'all 0.2s',
-    }}
-    onMouseEnter={e => e.currentTarget.style.background = 'rgba(201,164,76,0.08)'}
+    <a href={`/reader/${slug}`} style={STORY_PILL}
+    onMouseEnter={e => e.currentTarget.style.background = INK_GOLD_WASH}
     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
       📖 Read in Book Reader
     </a>
@@ -1516,6 +1516,15 @@ useEffect(() => {
     readingTime={readingTime}
     onSignIn={() => setShowAuthModal(true)}
   />}
+  {/* GIFT-3: Gift this story, after Save for offline; only on a giftable story; founders only until
+      GIFTS_LAUNCHED (components/gifts/GiftPill.js). */}
+  {!proof && <GiftPill
+    story={story}
+    user={storyUser}
+    onSignIn={() => setShowAuthModal(true)}
+    sheetStory={{ slug, title: story.title, author: story.author, cover: story.coverSmall || story.cover || story.coverImage || null, kind: `${displayCategory}${displaySubcategory ? ` · ${displaySubcategory}` : ''}` }}
+  />}
+  </span>
 </div>
               <div className={`prose${isPoetry ? '' : ' has-dropcap'}${isVerse ? ' is-verse' : ''}`} id="story-content" dangerouslySetInnerHTML={{ __html: tagParagraphs(tagSubheads(story.content || '<p>Content coming soon.</p>')) }} />
               {/* W4 — THE PAGE'S OWN REFUSAL, before paint. Emitted only on a page whose build

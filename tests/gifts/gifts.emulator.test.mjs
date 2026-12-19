@@ -54,7 +54,8 @@ const free = (who, extra = {}, opts) => call(who, { action: 'create', slug: SLUG
 const noUid = (r) => { const s = JSON.stringify(r.body); for (const u of [sender.uid, readerA.uid, readerB.uid]) assert.ok(!s.includes(u), 'a uid in a response'); };
 
 test('founders only until the switch; view for anyone', async () => {
-  for (const action of ['allowance', 'create', 'list', 'link', 'accept']) {
+  // (accept is decided per gift before launch: a founder's gift, by anyone signed in; GIFT-3)
+  for (const action of ['allowance', 'create', 'checkout', 'status', 'list', 'link']) {
     const r = await call(readerA, { action, slug: SLUG, free: true, giftId: 'x', token: 'x' }, { launched: false });
     assert.deepEqual([r.status, r.body.code], [403, 'not_yet'], action);
   }
@@ -138,7 +139,9 @@ test('accept: not the sender; the first reader keeps it; the grant; the sender t
   const g = await get(GIFT_PATHS.gift(made.body.giftId));
   assert.deepEqual([g.state, g.openedBy, g.openedAt], ['opened', readerA.uid, NOW]);
   const inbox = await get(`inbox/${sender.uid}`);
-  assert.deepEqual(Object.values(inbox), [{ kind: 'gift_opened', subject: { giftId: made.body.giftId, slug: SLUG }, at: NOW }]);
+  // GIFT-3: the record names the story, so the bell and the push can say it; and its push is queued
+  assert.deepEqual(Object.values(inbox), [{ kind: 'gift_opened', subject: { giftId: made.body.giftId, slug: SLUG, title: 'An Invented Story' }, at: NOW }]);
+  assert.deepEqual(Object.values(await get('push_queue')), [{ uid: sender.uid, rid: `gift_opened:${made.body.giftId}`, kind: 'gift_opened', at: NOW, dueAt: NOW }]);
   assert.ok(!JSON.stringify(inbox).includes(readerA.uid), 'the opener is never named');
   const b = await call(readerB, { action: 'accept', token });
   assert.deepEqual([b.status, b.body.code], [409, 'opened']);
@@ -243,6 +246,20 @@ test('a member may still accept a gift: a gift outlasts a membership', async () 
   const a = await call(readerA, { action: 'accept', token: tokenOf(made.body.link) });
   assert.equal(a.status, 200);
   assert.ok(await get(GIFT_PATHS.grant(readerA.uid, SLUG)), 'the grant, beside the membership');
+});
+
+test('GIFT-3: before launch, anyone signed in may accept a gift a founder sent, and no other', async () => {
+  const founderGift = await free(sender);
+  const ok = await call(readerA, { action: 'accept', token: tokenOf(founderGift.body.link) }, { launched: false });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  // a reader's gift (made while launched) can't be accepted before launch
+  await put(`memberships/${readerB.uid}`, { tier: 'gold', comp: true, status: 'active' });
+  const readersGift = await free(readerB, {}, { launched: true });
+  assert.equal(readersGift.status, 200, JSON.stringify(readersGift.body));
+  const no = await call(readerA, { action: 'accept', token: tokenOf(readersGift.body.link) }, { launched: false });
+  assert.deepEqual([no.status, no.body.code], [403, 'not_yet']);
+  // and nobody but a founder can send before launch
+  assert.equal((await free(readerB, {}, { launched: false })).body.code, 'not_yet');
 });
 
 test('nothing reached outside the emulators', () => {

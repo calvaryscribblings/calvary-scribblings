@@ -28,6 +28,8 @@ import { readStoryBody, isReadableStory } from './_story-body.js';
 import { cutPreview } from '../../app/lib/previewCut.js';
 import { isId } from '../../app/lib/ids.js';
 import { recordId } from './_notify.js';
+import { QUEUE, queueKey } from '../../app/lib/pushP4.js';
+import { isFounder } from '../../app/lib/founders.js';
 import {
   canUseGifts, GIFTS_LAUNCHED, GIFT_PATHS, freeGiftAllowance, giftMonth, isGiftable, cleanNote, newGiftId, giftLink,
   readGiftToken, openingLine, senderName, giftKey, GIFT_KEY_CURRENT,
@@ -132,7 +134,9 @@ export async function handleGifts(context, { now = Date.now(), limit = consume, 
     uid = me?.localId && isId('uid', me.localId) ? me.localId : null;
     if (!uid && action !== 'view') return fail('signed_out', 401, 'Sign in again.');
   } else if (action !== 'view') return fail('signed_out', 401, 'Sign in to send or accept a gift.');
-  if (action !== 'view' && !canUseGifts(uid, launched)) return fail('not_yet', 403, 'Gifts aren’t open yet.');
+  // Until GIFTS_LAUNCHED: founders only, except that ANYONE signed in may accept a gift a founder sent
+  // (GIFT-3, so Ikenna can walk the whole flow with a second account). `accept` checks that itself.
+  if (action !== 'view' && action !== 'accept' && !canUseGifts(uid, launched)) return fail('not_yet', 403, 'Gifts aren’t open yet.');
 
   // ── the caps ──
   const verdict = await limit(context, bucketsFor(env, action, uid, clientIp(request)));
@@ -150,7 +154,7 @@ export async function handleGifts(context, { now = Date.now(), limit = consume, 
     if (action === 'list') return await list(d, env, uid);
     if (action === 'link') return await linkAgain(d, env, uid, body);
     if (action === 'view') return await view(d, env, uid, body);
-    return await accept(d, env, uid, body, now);
+    return await accept(d, env, uid, body, now, launched);
   } catch (e) {
     // an outcome code only: never a token, a gift id, a uid or a slug
     console.error(`[gifts] ${action} failed: ${String(e?.message || e).slice(0, 24)}`);
@@ -325,13 +329,15 @@ async function view(d, env, uid, body) {
 }
 
 // ── accept: one write decides it ─────────────────────────────────────────────────────────────
-async function accept(d, env, uid, body, now) {
+async function accept(d, env, uid, body, now, launched) {
   const giftId = await readGiftToken(env, body.token);
   if (!giftId) return fail('not_found', 404, 'This gift link isn’t right.');
   const path = GIFT_PATHS.gift(giftId);
   for (let i = 0; i < CAS_TRIES; i++) {
     const { value: g, etag } = await d.get(path, { etag: true });
     if (!g || g.state === 'pending') return fail('not_found', 404, 'This gift link isn’t right.');
+    // before launch, only a gift a founder sent can be accepted (by anyone signed in)
+    if (!canUseGifts(uid, launched) && !isFounder(g.from)) return fail('not_yet', 403, 'Gifts aren’t open yet.');
     if (g.state === 'cancelled') return fail('cancelled', 410, 'This gift was cancelled.');
     if (g.from && g.from === uid) return fail('own_gift', 409, 'You can’t accept your own gift.');
     if (g.state === 'opened') {
@@ -362,8 +368,12 @@ async function grantAndTell(d, uid, giftId, g, at) {
     ...(sender ? { [`${GIFT_PATHS.sent(sender, giftId)}/state`]: 'opened', [`${GIFT_PATHS.sent(sender, giftId)}/openedAt`]: at } : {}),
   });
   if (sender) {
+    // GIFT-3 (ruling 26): the record carries the story's title, so the bell and the push can name it;
+    // a new record is queued for its push (the drain holds it for 08:00 London and the day's cap)
     const id = recordId('gift_opened', giftId);
-    await d.putIf(`inbox/${g.from}/${id}`, { kind: 'gift_opened', subject: { giftId, slug: g.slug }, at }, 'null_etag');
+    const title = await d.get(`cms_stories/${g.slug}/title`).then((r) => (typeof r.value === 'string' ? r.value.slice(0, 200) : null)).catch(() => null);
+    const made = await d.putIf(`inbox/${sender}/${id}`, { kind: 'gift_opened', subject: { giftId, slug: g.slug, ...(title ? { title } : {}) }, at }, 'null_etag');
+    if (made) await d.patch({ [`${QUEUE}/${queueKey(sender, id)}`]: { uid: sender, rid: id, kind: 'gift_opened', at, dueAt: at } });
   }
 }
 

@@ -100,6 +100,9 @@ export const WORDS = Object.freeze({
   open_pages_declined: 'Your piece couldn’t go live in Open Pages',  // RULED 342, then {title}
   square_opens: 'The Square is open.',                               // DESIGN (bold)
   square_opens_tail: 'Tonight’s question is waiting.',               // DESIGN
+  gift_opened_lead: 'Your gift of ',                                   // RULED GIFT-26 (19 Dec 2026): ‘Your gift of <i>Title</i> was opened.’
+  gift_opened_tail: ' was opened.',                                    // RULED GIFT-26
+  gift_opened_untitled: 'Your gift was opened.',                       // RULED GIFT-26, without the title (a record with none; none is written so)
   reward: 'You earned Scribbles',                                    // RULED 343 (the note carries no amount and no words)
   reward_amount: (n) => `You earned ${n} Scribbles`,                 // RULED 343
   others: (n) => (n === 1 ? '1 other' : `${n} others`),              // DESIGN (“and {n} others”); two are both named (RULED 340), “1 other” only when the second is unknown
@@ -171,6 +174,10 @@ export function fromInbox(id, r) {
       return row({ ...base, actor: null, actors: [], tile: 'feather', verb: WORDS.open_pages_declined, title: words(s.title), href: '/open-pages' });
     case 'square_opens':
       return row({ ...base, actor: null, actors: [], tile: 'diamond', verb: WORDS.square_opens, href: '/square' });
+    // GIFT-3 (ruling 26): ‘Your gift of <i>Title</i> was opened.’ — never who opened it. The row goes to
+    // /gifts; its push opens the notifications list, which the app already handles.
+    case 'gift_opened':
+      return row({ ...base, actor: null, actors: [], tile: 'gift', title: words(s.title), href: '/gifts', pushHref: '/notifications' });
     default:
       return null;
   }
@@ -381,6 +388,7 @@ export function headline(r, users, d = {}) {
   if (r.kind === 'square_opens') return [{ name: WORDS.square_opens }, { text: ` ${WORDS.square_opens_tail}` }];
   if (r.kind === 'tier_up') return r.tier ? [{ text: `${WORDS.tier_up} ` }, { name: r.tier }] : [{ text: WORDS.tier_up_unnamed }];
   if (r.kind === 'open_pages_live') return [{ text: `${WORDS.open_pages_live} ` }, { name: WORDS.open_pages_name }];
+  if (r.kind === 'gift_opened') return r.title ? [{ text: WORDS.gift_opened_lead }, { title: r.title }, { text: WORDS.gift_opened_tail }] : [{ text: WORDS.gift_opened_untitled }];
   if (r.house || (!r.actor && !r.tile)) return [{ name: HOUSE_NAME }, { text: ` ${r.verb}` }];
   if (r.tile) return [{ text: r.verb }];
   const first = nameOf(r.actor, users);

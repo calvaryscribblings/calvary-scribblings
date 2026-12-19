@@ -52,7 +52,7 @@ export function needs(row, record) {
 export function pushWords(row, details = {}) {
   if (!row) return null;
   const users = details.users || {};
-  const text = clean(headline(row, users).map((p) => p.text ?? p.name ?? '').join(''));
+  const text = clean(headline(row, users).map((p) => p.text ?? p.name ?? p.title ?? '').join(''));
   if (!text || forbiddenInTitle(text)) return null;
   const d = {
     story: (s) => details.stories?.[s] ?? null,
@@ -68,8 +68,10 @@ export function pushWords(row, details = {}) {
     if (hit) { line = null; dropped = 'money_guard'; }
   }
   const lineText = line ? clean(line.text) : '';
-  const pref = INBOX_KINDS[row.kind]?.pref;
-  const base = { url: row.href || FALLBACK_URL, channelId: CHANNEL_FOR_PREF[pref] || 'people', dropped };
+  const k = INBOX_KINDS[row.kind];
+  // GIFT-3: a row may name where its PUSH opens (pushHref) apart from where the bell's row goes, when the
+  // app has no screen for the row's own page (ruling 26: no deep link the app doesn't already handle)
+  const base = { url: row.pushHref || row.href || FALLBACK_URL, channelId: CHANNEL_FOR_PREF[k?.pref] || k?.channel || 'people', dropped };
   if (!lineText) return { ...base, body: text };
   return { ...base, title: text, body: line.quoted ? `“${clip(lineText, QUOTE_MAX)}”` : lineText };
 }

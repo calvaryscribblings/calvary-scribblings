@@ -24,6 +24,7 @@
 // button collides with the existing back-to-top control and puts chrome over prose; and
 // end-of-story reads as "save what you just read" when the reader wanting the tube wants it
 // before the read, not after.
+import { STORY_PILL, INK_GOLD_BORDER, INK_GOLD_BORDER_ON, INK_GOLD_WASH, INK_GOLD_WASH_ON } from '../lib/storyPills';
 import { useCallback, useEffect, useState } from 'react';
 import {
   isSaved, saveStory, removeSaved, restoreSaved, listSaved, capFor, ShelfFullError,
@@ -35,14 +36,8 @@ import { useMembership } from '../lib/MembershipContext';
 
 const SERIF = "'Cormorant Garamond', Georgia, serif";
 
-const pill = {
-  display: 'inline-flex', alignItems: 'center', gap: '0.4em',
-  fontSize: '0.78rem', letterSpacing: '0.1em', textTransform: 'uppercase',
-  color: '#c9a44c', fontFamily: SERIF, background: 'transparent',
-  border: '1px solid rgba(201,164,76,0.4)', padding: '0.3em 0.8em',
-  borderRadius: '2px', cursor: 'pointer', transition: 'all 0.2s',
-  lineHeight: 1.4,
-};
+// GIFT-3 (ruling 13): ink gold on the cream page, the pill the Book Reader and Gift pills share
+const pill = { ...STORY_PILL, fontFamily: SERIF };
 
 export default function SaveForOffline({ slug, story, user, readingTime = 0, onSignIn }) {
   const offline = useOffline();
@@ -154,11 +149,11 @@ export default function SaveForOffline({ slug, story, user, readingTime = 0, onS
           ...pill,
           opacity: disabled ? 0.5 : 1,
           cursor: disabled ? 'default' : 'pointer',
-          borderColor: saved ? 'rgba(201,164,76,0.75)' : 'rgba(201,164,76,0.4)',
-          background: saved ? 'rgba(201,164,76,0.10)' : 'transparent',
+          borderColor: saved ? INK_GOLD_BORDER_ON : INK_GOLD_BORDER,
+          background: saved ? INK_GOLD_WASH_ON : 'transparent',
         }}
-        onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = 'rgba(201,164,76,0.08)'; }}
-        onMouseLeave={(e) => { e.currentTarget.style.background = saved ? 'rgba(201,164,76,0.10)' : 'transparent'; }}
+        onMouseEnter={(e) => { if (!disabled) e.currentTarget.style.background = INK_GOLD_WASH; }}
+        onMouseLeave={(e) => { e.currentTarget.style.background = saved ? INK_GOLD_WASH_ON : 'transparent'; }}
       >
         {label}
       </button>

@@ -19,7 +19,7 @@ import Unavailable from '../components/Unavailable';
 import AuthModal from '../components/AuthModal';
 import { useAuth } from '../lib/AuthContext';
 import { useReliableLoad } from '../lib/useReliable';
-import { ACCOUNT_COPY, ACCOUNT_LINKS, accountName } from '../lib/accountPage';
+import { ACCOUNT_COPY, visibleAccountLinks, accountName } from '../lib/accountPage';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
 const SANS = 'Inter, system-ui, sans-serif';
@@ -102,7 +102,7 @@ export default function AccountPage() {
     <Page state="signed-in">
       <p className="ac-name" data-account-name>{accountName(data.name, user.displayName)}</p>
       <ul className="ac-links">
-        {ACCOUNT_LINKS.map((l) => (
+        {visibleAccountLinks(uid).map((l) => (
           <li key={l.key}>
             <Link className="ac-link" href={l.href} data-account-link={l.key}>
               <span>{l.label}</span>

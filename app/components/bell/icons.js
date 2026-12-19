@@ -46,6 +46,8 @@ const GLYPHS = {
   diamond: { d: ['M12 3.5l8.5 8.5-8.5 8.5L3.5 12z'] },
   feather: { d: ['M19.5 4.5C13 5 8.5 9.5 7 16l-1.5 3.5 M19.5 4.5c.4 5.6-3 10-9.8 11.3 M8.6 12.6h6'] },
   star: { d: ['M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'] },
+  // GIFT-3: the gift glyph (the story page's pill and the gift screens draw the same shape)
+  gift: { d: ['M4 10h16v10H4z M3 7h18v3H3z M12 7v13 M12 7c-1.5-3-5-3.5-5-1.2C7 7 10 7 12 7z M12 7c1.5-3 5-3.5 5-1.2C17 7 14 7 12 7z'] },
 };
 
 /** One glyph: filled, or stroked with round caps and joins. */
@@ -89,6 +91,7 @@ export const TILES = Object.freeze({
   diamond: { ground: '#1A1728', ring: '#2A2640', ink: '#C9A84C', stroke: 1.8 },
   feather: { ground: '#1C1A26', ring: '#2A2640', ink: '#EFE8DA', stroke: 1.7 },
   star: { ground: '#241E10', ring: '#4A3D1C', ink: '#C9A84C', stroke: 1.7 },
+  gift: { ground: '#241E10', ring: '#4A3D1C', ink: '#C9A84C', stroke: 1.7 },   // GIFT-3: gift_opened
 });
 
 export function Tile({ tile, size = 40, glyph = 18 }) {

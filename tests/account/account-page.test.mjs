@@ -36,7 +36,9 @@ describe('the words: every one the site already prints', () => {
       ['/bookstore', 'Book Store'],
       ['/membership', 'Membership'],
       ['/settings', 'Settings'],
+      ['/gifts', 'Gifts'],   // GIFT-3 (ruling 18): the fifth way on, founders only until gifts launch
     ]);
+    assert.deepEqual(ACCOUNT_LINKS.filter((l) => l.founders).map((l) => l.key), ['gifts']);
     assert.equal(ACCOUNT_PATH, '/account');
   });
 
@@ -51,6 +53,8 @@ describe('the words: every one the site already prints', () => {
       '/bookstore': ['app/components/TabBar.js', /href: '\/bookstore',\s+Icon: \w+,\s+label: 'Book Store'/],
       '/membership': ['app/components/Navbar.js', /<a href="\/membership"[^\n]*?>Membership<\/a>/],
       '/settings': ['app/components/VerifyEmailBanner.js', /<a href="\/settings">Settings<\/a>/],
+      // GIFT-3: Settings carries the Gifts link first, so this label is one the site already prints
+      '/gifts': ['app/settings/page.js', /<Link href="\/gifts"[^>]*>Gifts<\/Link>/],
     };
     for (const l of ACCOUNT_LINKS) {
       const [file, re] = where[l.href];

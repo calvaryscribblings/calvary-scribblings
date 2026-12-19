@@ -158,7 +158,8 @@ test('every WORDS entry is marked DESIGN, PUSH or RULED, and none is DRAFT', () 
   const entries = block.split('\n').filter((l) => /^\s{2}[a-z_]+:/.test(l));
   assert.equal(entries.length, Object.keys(WORDS).length);
   for (const l of entries) {
-    assert.match(l, /\/\/ (DESIGN|PUSH|RULED \d{3})/, l);
+    // GIFT-3: the gift rulings are numbered on their own (docs/GIFTS.md): RULED GIFT-<n>
+    assert.match(l, /\/\/ (DESIGN|PUSH|RULED \d{3}|RULED GIFT-\d+)/, l);
     assert.doesNotMatch(l, /DRAFT/, l);
   }
 });

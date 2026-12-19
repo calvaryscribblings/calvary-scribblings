@@ -106,7 +106,8 @@ export const PREFS = Object.freeze({
 /** Whether `kind` may push to a reader whose switches are `prefs` (notify_prefs/{uid}, or null). */
 export function pushAllowed(kind, prefs) {
   const k = INBOX_KINDS[kind];
-  if (!k || k.push === PUSH.LIST_ONLY || !k.pref) return false;
+  if (!k || k.push === PUSH.LIST_ONLY) return false;
+  if (!k.pref) return k.alwaysPush === true;   // GIFT-3: a kind with no switch of its own
   const v = prefs && typeof prefs === 'object' ? prefs[k.pref] : undefined;
   return typeof v === 'boolean' ? v : PREFS[k.pref].default;
 }
@@ -136,8 +137,11 @@ export const INBOX_KINDS = Object.freeze({
   open_pages_live: { pref: 'open_pages', push: PUSH.AT_ONCE, group: null, written: 'P7', ruling: '309' },
   open_pages_declined: { pref: null, push: PUSH.LIST_ONLY, group: null, written: 'P7', ruling: '321' },
   square_opens: { pref: 'square_opens', push: PUSH.OPT_IN, group: null, written: 'P7', ruling: '199' },
-  // GIFT-1: one of your gifts was opened. No sender, and never the opener: subject is { giftId, slug }.
-  // Written by /api/gifts on accept, create-only. The bell doesn't draw it until GIFT-3 words it, and it
-  // never pushes until Ikenna rules how it should.
-  gift_opened: { pref: null, push: PUSH.LIST_ONLY, group: null, written: 'GIFT-1', ruling: '18 Dec 2026' },
+  // GIFT-1: one of your gifts was opened. No sender, and never the opener: subject is { giftId, slug,
+  // title } (GIFT-3 added the title, read when it opens, so the bell and the push can name it).
+  // Written by /api/gifts on accept, create-only. GIFT-3 (ruling 26): the bell draws it, and it pushes
+  // the same words, at once but held for 08:00 London and inside the day's cap. It has no switch of its
+  // own (a new switch needs a rules child under notify_prefs), so `alwaysPush`, and `channel` names its
+  // Android channel in place of a switch's.
+  gift_opened: { pref: null, push: PUSH.AT_ONCE, group: null, written: 'GIFT-1', ruling: '26 (19 Dec 2026)', alwaysPush: true, channel: 'your_writing' },
 });

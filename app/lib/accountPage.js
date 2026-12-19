@@ -18,6 +18,7 @@
 //   fallback  — the name the header drawer and /profile show when a reader has none
 // The unavailable state is the account frame's own (<Unavailable>, app/lib/unavailableCopy.js).
 import { SHOP_COPY } from './shopHandoff.js';
+import { canUseGifts } from './giftsLaunch.js';
 
 export const ACCOUNT_PATH = '/account';
 
@@ -35,9 +36,15 @@ export const ACCOUNT_LINKS = Object.freeze([
   Object.freeze({ key: 'store', href: '/bookstore', label: 'Book Store' }),
   Object.freeze({ key: 'membership', href: '/membership', label: 'Membership' }),
   Object.freeze({ key: 'settings', href: '/settings', label: 'Settings' }),
+  // GIFT-3 (ruling 18): the fifth way on, to /gifts; the label is Settings' own link to it. Founders
+  // only until GIFTS_LAUNCHED (visibleAccountLinks).
+  Object.freeze({ key: 'gifts', href: '/gifts', label: 'Gifts', founders: true }),
 ]);
 
 /** The name as /profile shows it: the profile's, then the sign-in's, then "Reader". */
+/** The ways on this reader sees: every one, bar a founders-only one before gifts launch. */
+export const visibleAccountLinks = (uid) => ACCOUNT_LINKS.filter((l) => !l.founders || canUseGifts(uid));
+
 export function accountName(profileName, authName) {
   for (const n of [profileName, authName]) if (typeof n === 'string' && n.trim()) return n.trim();
   return ACCOUNT_COPY.fallbackName;

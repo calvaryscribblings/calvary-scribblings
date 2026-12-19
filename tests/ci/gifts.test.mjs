@@ -233,3 +233,56 @@ describe('GIFT-2.1: the payment ledger’s start time', () => {
     assert.ok(LEDGER_FROM_MS <= Date.parse('2026-12-19T08:46:35Z'), 'no later than the moment 3e68b109 was seen served');
   });
 });
+
+// ── GIFT-3: the bell row and its push (ruling 26) ─────────────────────────────────────────────
+import { fromInbox, headline, secondLine } from '../../app/lib/bell.js';
+import { pushWords } from '../../app/lib/pushWords.js';
+import { kindAllowed, pushesPersonally } from '../../app/lib/pushP4.js';
+import { freeLeftLine, renewLine, payLabel, sentState, inWords as giftWords } from '../../app/lib/giftUi.js';
+import { visibleAccountLinks, ACCOUNT_LINKS } from '../../app/lib/accountPage.js';
+
+describe('GIFT-3: the bell draws gift_opened, and it pushes the same words', () => {
+  const rec = { kind: 'gift_opened', subject: { giftId: 'AbCdEfGhIjKlMnOpQrStUv', slug: 'an-invented-story', title: 'An Invented Story' }, at: 1 };
+  test('‘Your gift of <i>Title</i> was opened.’, to /gifts, never the opener', () => {
+    const row = fromInbox('gift_opened:AbCdEfGhIjKlMnOpQrStUv', rec);
+    assert.deepEqual(headline(row, {}), [{ text: 'Your gift of ' }, { title: 'An Invented Story' }, { text: ' was opened.' }]);
+    assert.equal(row.href, '/gifts');
+    assert.equal(row.actor, null);
+    assert.equal(row.tile, 'gift');
+    assert.equal(secondLine(row, {}), null);
+  });
+  test('the push: the same sentence; it opens the notifications list, which the app already handles', () => {
+    const row = fromInbox('gift_opened:AbCdEfGhIjKlMnOpQrStUv', rec);
+    const w = pushWords(row, {});
+    assert.equal(w.body, 'Your gift of An Invented Story was opened.');
+    assert.equal(w.url, '/notifications');
+    assert.equal(w.channelId, 'your_writing');
+    assert.equal(pushesPersonally('gift_opened'), true, 'at once: held for 08:00 and the day’s cap by the drain');
+    assert.equal(kindAllowed('gift_opened', {}, {}), true, 'no switch of its own');
+  });
+});
+
+describe('GIFT-3: the sheet’s and page’s words', () => {
+  test('numbers in words, from the real allowance', () => {
+    assert.equal(freeLeftLine(1, 2), 'One of your two free gifts left this month.');
+    assert.equal(freeLeftLine(5, 5), 'Five of your five free gifts left this month.');
+    assert.equal(giftWords(11), '11');
+  });
+  test('the renewal is the 1st of the next London month', () => {
+    assert.equal(renewLine('2026-12'), 'Your free gifts renew on 1 January.');
+    assert.equal(renewLine('2027-01'), 'Your free gifts renew on 1 February.');
+    assert.equal(renewLine(Date.parse('2027-03-31T23:30:00Z')), 'Your free gifts renew on 1 May.', '00:30 on 1 April in London');
+  });
+  test('the price by the reader’s currency', () => {
+    assert.deepEqual(['gbp', 'usd', 'ngn'].map(payLabel), ['Pay £1 and get the link', 'Pay $1.49 and get the link', 'Pay ₦300 and get the link']);
+  });
+  test('a sent gift’s state', () => {
+    assert.equal(sentState({ state: 'ready' }), 'Waiting to be opened');
+    assert.equal(sentState({ state: 'opened', openedAt: Date.parse('2026-12-19T12:00:00Z') }), 'Opened 19 December');
+    assert.equal(sentState({ state: 'cancelled' }), 'Withdrawn');
+  });
+  test('/account’s fifth way on: founders only until gifts launch', () => {
+    assert.deepEqual(visibleAccountLinks(FOUNDER_UIDS[0]).map((l) => l.href), ACCOUNT_LINKS.map((l) => l.href));
+    assert.ok(!visibleAccountLinks('someReaderUid').some((l) => l.href === '/gifts'));
+  });
+});

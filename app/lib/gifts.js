@@ -18,10 +18,8 @@ import { parseBlocks } from './htmlBlocks.js';
 import { isExcludedBlock, walkToProse } from './prosePredicate.js';
 import { passAmount } from './membershipPasses.js';
 
-// ── the launch switch ─────────────────────────────────────────────────────────────────────────
-/** Until a later round flips this on Ikenna's word, every action but `view` answers founders only. */
-export const GIFTS_LAUNCHED = false;
-export const canUseGifts = (uid, launched = GIFTS_LAUNCHED) => launched === true || isFounder(uid);
+// ── the launch switch (app/lib/giftsLaunch.js, on its own for the pages that only ask it) ──────
+export { GIFTS_LAUNCHED, canUseGifts } from './giftsLaunch.js';
 
 // ── paid gifts (GIFT-2) ──────────────────────────────────────────────────────────────────────
 /**

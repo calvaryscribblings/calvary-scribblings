@@ -3,7 +3,7 @@
 A reader gifts one story to one other reader, as The Atlantic's gift links work. GIFT-0 (19 Dec 2026)
 was the recon; **GIFT-1** built the server (records, link, free gifts, accepting, the grant), with nothing
 visible to readers. **GIFT-2** built paying (switched off: `GIFTS_ON_SALE`), the payment ledger that closed
-the two pass holes, and ruling 25. GIFT-3 builds the screens. Code: `app/lib/gifts.js` (pure),
+the two pass holes, and ruling 25. **GIFT-3** built the screens (below). Code: `app/lib/gifts.js` (pure),
 `functions/api/gifts.js` (the endpoint), `functions/api/story.js` (the grant). Tests:
 `tests/ci/gifts.test.mjs`, `tests/ci/gifts-story.test.mjs`, `tests/gifts/gifts.emulator.test.mjs`
 (`npm run test:gifts:emulator`).
@@ -187,6 +187,53 @@ gift, since a gift outlasts a membership.
 found the way the drop cap finds it (`app/lib/prosePredicate.js`: the excluded blocks, then the
 front-matter walk), so an epigraph, a content note or a part heading is never the opening line.
 
+## The screens (GIFT-3, 19 Dec 2026)
+
+Rulings for GIFT-3 (Ikenna, 19 Dec): **13** the story page's pills in ink gold #7f6726 (border
+rgba(127,103,38,0.45)), the Gift pill matching (live for everyone: light gold on cream measured about
+2:1); **18** gifts get their own page at /gifts, linked from Settings and, as a fifth way on, from
+/account; **22** every gift link shares one preview, the cream tag on the night ground with "A story for
+you", never a story's title; **26** the bell draws gift_opened and it pushes the same words. Until
+`GIFTS_LAUNCHED` (`app/lib/giftsLaunch.js`) everything new shows to founders only, and anyone signed in may
+accept a gift a founder sent, so Ikenna can walk the whole flow with a second account. No screen promises
+Story Island.
+
+- **The story page** (`app/stories/[slug]/page-client.js`, `app/lib/storyPills.js`): the Book Reader,
+  Save for offline and Gift this story pills sit in one group (`.story-pills`) that wraps as one onto the
+  line under the back link on a phone; all three share `STORY_PILL`. The Gift pill
+  (`components/gifts/GiftPill.js`) shows only on a giftable story; signed out (after launch) it opens the
+  site's sign-in.
+- **The sheet** (`components/gifts/GiftSheet.js`): a bottom sheet on a phone, a centred dialog up to 440px
+  from 600px wide; the story row, the note with its counter, then "Send it free" with "One of your two free
+  gifts left this month." (numbers in words, from the real allowance), or "Pay £1 and get the link" ($1.49,
+  ₦300 by the reader's currency, `useCurrency`) with "Your free gifts renew on 1 January." for a member who
+  has used theirs. A real dialog: focus moves in and is trapped, Escape closes, focus returns to the pill.
+- **Gift ready** (`components/gifts/GiftReady.js`): in the sheet after a free gift; on /gifts?sent= after
+  paying, which polls `status` every 2 seconds ("Wrapping your gift…", and after 30 seconds the longer line).
+- **/gift** (`app/gift/`): the token is read from the fragment and sent in a body. The tag
+  (`components/gifts/GiftTag.js`), the note in single quotes, HOW IT BEGINS, Accept your gift, and the other
+  states: opened by someone else, opened by you (the accepted view), your own (with Copy), withdrawn, a bad
+  link, already yours. **The shared preview** is `public/gift-share.png` (1200 × 630, rendered once by
+  `scripts/gifts/share-image.mjs`), og:title "A story for you", og:description "Someone has sent you a
+  story on Calvary Scribblings."; the page's static markup carries no story title.
+- **/gifts** (`app/gifts/`): the month's free gifts with their renewal date, Send a gift from the reader's
+  recently read giftable stories (`reading_position`, `cms_stories_index`), Sent with each gift's state
+  (Waiting to be opened / Opened <date> / Withdrawn) and its link while unopened, the empty state. Signed out,
+  the site's sign-in; before launch, anyone but a founder gets the site's 404.
+- **Settings** carries a Gifts link first, so **/account's fifth way on** (`ACCOUNT_LINKS` `gifts`,
+  `founders: true`, drawn through `visibleAccountLinks`) uses a label the site already prints. /account
+  still never navigates by itself.
+- **The bell** (`app/lib/bell.js`): `gift_opened` draws as ‘Your gift of <i>Title</i> was opened.’ on a
+  gift tile, to /gifts. The record now carries the story's `title` (read when the gift is opened), so the
+  row and the push need no other read. **The push** says the same words (`pushWords`), at once but held for
+  08:00 London and inside the day's cap like every personal push, and opens `/notifications`
+  (`pushHref`), a page the app already handles. It has no switch of its own (`alwaysPush`): a switch needs
+  a rules child under `notify_prefs`.
+- **Tests:** `tests/gifts/ui.spec.mjs` (`npm run test:gifts:ui`, Playwright on `next dev` against the
+  emulators, /api/gifts mocked): every state at 320, 375, 390, 768 and 1280 wide, the pills wrapping as one
+  group with no overlap, no overflow at 320 × 568, text contrast at or above 4.5:1 (3:1 at 24px and over),
+  the dialog's focus and Escape, the bell row, the shared preview with no title in the markup.
+
 ## The app (Story Island)
 
 Free gifts only: `allowance`, `create` with `free: true`, `list`, `link`, with the idToken. On iPhone with
@@ -197,8 +244,7 @@ accepted gift opens on the web and not in the app.
 
 ## Still to rule
 
-- How `gift_opened` pushes, and its words in the bell (GIFT-3).
-- `/gifts` and its links from `/account` and Settings.
+- Whether gift_opened should have a push switch of its own (it needs a rules change).
 
 ## Deployed (GIFT-1, 19 Dec 2026)
 

@@ -115,7 +115,7 @@ export default function BellRow({ r, details, compact = false, now, fresh = fals
           panel row wrapped and long lines ran under the time (BELL-1, measured). */}
       <span style={{ flex: 1, minWidth: 0, whiteSpace: 'normal' }}>
         <span data-line1 style={{ display: 'block', fontFamily: SERIF, fontSize: z.size, lineHeight: 1.32, color: fresh ? INK : SEEN_INK }}>
-          {parts.map((p, i) => (p.name ? <b key={i} style={{ fontWeight: 600, color: INK }}>{p.name}</b> : <span key={i}>{p.text}</span>))}
+          {parts.map((p, i) => (p.name ? <b key={i} style={{ fontWeight: 600, color: INK }}>{p.name}</b> : p.title ? <i key={i}>{p.title}</i> : <span key={i}>{p.text}</span>))}
         </span>
         {line2 ? (
           <span data-line2 style={{ marginTop: z.gap2, fontFamily: SERIF, fontStyle: 'italic', fontSize: z.size2, lineHeight: 1.35, color: line2.quoted ? '#A39CB2' : '#D8D0C2', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>

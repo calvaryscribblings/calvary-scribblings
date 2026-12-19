@@ -38,14 +38,15 @@ describe('the switches stand as built for this round', () => {
   test('368: every personal kind names people or your_writing', () => {
     for (const [kind, k] of Object.entries(INBOX_KINDS)) {
       if (!pushesPersonally(kind)) continue;
-      assert.ok(['people', 'your_writing'].includes(CHANNEL_FOR_PREF[k.pref]), kind);
+      // GIFT-3: a kind with no switch of its own names its channel itself (gift_opened)
+      assert.ok(['people', 'your_writing'].includes(CHANNEL_FOR_PREF[k.pref] || k.channel), kind);
     }
     assert.equal(CHANNEL_FOR_PREF.responses, 'your_writing');
     assert.equal(CHANNEL_FOR_PREF.replies_mentions, 'people');
   });
   test('only at-once and hourly kinds push through the drain', () => {
     assert.deepEqual(Object.keys(INBOX_KINDS).filter(pushesPersonally).sort(),
-      ['follow', 'mention', 'message', 'open_pages_live', 'quote', 'reaction', 'reply', 'response', 'story_reaction'], 'open_pages_live pushes when P7 writes it (309)');
+      ['follow', 'gift_opened', 'mention', 'message', 'open_pages_live', 'quote', 'reaction', 'reply', 'response', 'story_reaction'], 'open_pages_live pushes when P7 writes it (309); gift_opened by GIFT ruling 26');
   });
 });
 

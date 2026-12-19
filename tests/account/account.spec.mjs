@@ -13,6 +13,7 @@ import { getDatabase } from 'firebase-admin/database';
 import { getAuth } from 'firebase-admin/auth';
 import { adminApp, closeApp } from '../series/harness.mjs';
 import { ACCOUNT_COPY, ACCOUNT_LINKS } from '../../app/lib/accountPage.js';
+import { GIFTS_LAUNCHED } from '../../app/lib/giftsLaunch.js';
 import { COMPLETION_COPY } from '../../app/lib/profileCompletion.js';
 
 const app = adminApp('account-1');
@@ -107,9 +108,11 @@ test('signed in: the name as /profile shows it, the four ways on, no prices, no 
   await expect(page.locator('.auth-backdrop')).toHaveCount(0);   // signing in closes the sign-in
   await expect(page.locator('[data-account-heading]')).toHaveText(ACCOUNT_COPY.heading);
   await expect(page.locator('[data-account-name]')).toHaveText(NAME);
+  // GIFT-3: the reader here is no founder, so the founders-only Gifts link isn't drawn before gifts launch
+  const shown = ACCOUNT_LINKS.filter((l) => !l.founders || GIFTS_LAUNCHED);
   const links = page.locator('[data-account-link]');
-  await expect(links).toHaveCount(ACCOUNT_LINKS.length);
-  for (const [i, l] of ACCOUNT_LINKS.entries()) {
+  await expect(links).toHaveCount(shown.length);
+  for (const [i, l] of shown.entries()) {
     await expect(links.nth(i)).toHaveText(l.label);
     await expect(links.nth(i)).toHaveAttribute('href', l.href);
   }
@@ -183,7 +186,8 @@ for (const width of [390, 1024]) {
         expect(t.lines, `${t.what} wraps`).toBe(1);
         expect(t.clipped, `${t.what} is clipped`).toBe(false);
       }
-      expect(m.texts.length).toBe(state === 'signed-in' ? 2 + ACCOUNT_LINKS.length : 2);
+      // GIFT-3: the founders-only Gifts link isn't drawn for this reader before gifts launch
+      expect(m.texts.length).toBe(state === 'signed-in' ? 2 + ACCOUNT_LINKS.filter((l) => !l.founders || GIFTS_LAUNCHED).length : 2);
       for (const t of m.targets) {
         expect(t.h, `${t.what}: ${t.w}×${t.h}`).toBeGreaterThanOrEqual(44);
         expect(t.w, `${t.what}: ${t.w}×${t.h}`).toBeGreaterThanOrEqual(44);

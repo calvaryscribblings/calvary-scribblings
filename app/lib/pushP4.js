@@ -193,7 +193,8 @@ export function prefOn(key, prefs, legacy = {}) {
 /** Whether `kind` may push to this reader: its switch, read as prefOn reads it. */
 export function kindAllowed(kind, prefs, legacy) {
   const k = INBOX_KINDS[kind];
-  if (!k || !pushesPersonally(kind) || !k.pref) return false;
+  if (!k || !pushesPersonally(kind)) return false;
+  if (!k.pref) return k.alwaysPush === true;   // GIFT-3: gift_opened, which has no switch of its own
   return prefOn(k.pref, prefs, legacy);
 }
 /** The writes a switch makes (359: the Stories switch sets both fields; the rest, notify_prefs only). */

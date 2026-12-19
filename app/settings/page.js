@@ -3,6 +3,8 @@
 import AccountFrame, { AccountSkeleton } from '../components/AccountFrame';
 import { readWithDeadline } from '../lib/reliableRead';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { canUseGifts } from '../lib/giftsLaunch';
 import { useRouter } from 'next/navigation';
 import DeleteAccountModal from '../components/DeleteAccountModal';
 import { COPY as DELETION_COPY } from '../lib/accountDeletion';
@@ -205,6 +207,19 @@ export default function SettingsPage() {
           <div className="st-title">Settings</div>
           <div className="st-subtitle">Manage your account details and sign-in preferences.</div>
         </div>
+
+        {/* GIFT-3 (ruling 18): the way to /gifts, first here so /account's fifth way on uses a label
+            the site already prints. Founders only until GIFTS_LAUNCHED. */}
+        {authUser && canUseGifts(authUser.uid) && (
+          <div className="st-section" data-settings-gifts>
+            <div className="st-section-header">
+              <div className="st-section-title">Gifts</div>
+            </div>
+            <div className="st-row">
+              <div className="st-row-main"><Link href="/gifts" className="st-gifts-link" style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: '#f5f0e8', textDecoration: 'none' }}>Gifts</Link></div>
+            </div>
+          </div>
+        )}
 
         <div className="st-section">
           <div className="st-section-header">
