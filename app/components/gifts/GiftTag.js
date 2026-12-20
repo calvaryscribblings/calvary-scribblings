@@ -43,7 +43,7 @@ export const TAG_CSS = `
 .gt-cut { clip-path: polygon(42px 0, calc(100% - 42px) 0, 100% 42px, 100% 100%, 0 100%, 0 42px); }
 .gt-outer { background: linear-gradient(180deg, #f7f2ea, #ece4d3); padding: 8px; min-height: 300px; box-sizing: border-box; box-shadow: 0 18px 40px rgba(0,0,0,0.35); }
 .gt-line { background: #9a7b35; padding: 1px; min-height: 284px; box-sizing: border-box; clip-path: polygon(38px 0, calc(100% - 38px) 0, 100% 38px, 100% 100%, 0 100%, 0 38px); }
-.gt-inner { background: linear-gradient(180deg, #f6f0e6, #ece4d3); min-height: 282px; box-sizing: border-box; padding: 58px 16px 24px; text-align: center; clip-path: polygon(37px 0, calc(100% - 37px) 0, 100% 37px, 100% 100%, 0 100%, 0 37px); }
+.gt-inner { background: linear-gradient(180deg, #f6f0e6, #ece4d3); min-height: 282px; box-sizing: border-box; padding: 58px 16px 16px; text-align: center; clip-path: polygon(37px 0, calc(100% - 37px) 0, 100% 37px, 100% 100%, 0 100%, 0 37px); }
 .gt-deco { position: absolute; left: 0; top: -78px; width: 250px; height: 124px; pointer-events: none; overflow: visible; }
 .gt-deco .gt-bow { stroke-dasharray: 1; stroke-dashoffset: 0; }
 .gt-wrap[data-arrive] .gt-bow { stroke-dashoffset: 1; animation: g-draw 500ms cubic-bezier(0.22,1,0.36,1) 200ms forwards; }
@@ -96,11 +96,13 @@ const titleGuess = (t) => { const n = [...String(t || '')].length; return n > 44
  * DOM, synchronously, on the face as drawn (fonts loaded). The smallest step when none fits.
  */
 export function fitTitle(inner, titleEl) {
-  const top = inner.getBoundingClientRect().top;
+  // In the face's own layout (offsets), never getBoundingClientRect: the tag is turned −4°, and a turned
+  // box's bounding rect is its corners', some 16px taller than the face it measures.
   const fits = () => {
-    const last = inner.lastElementChild?.getBoundingClientRect().bottom ?? top;
+    const kids = [...inner.children];
+    const last = kids.length ? Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) - inner.offsetTop : 0;
     const wide = titleEl.scrollWidth <= titleEl.clientWidth + 0.5;
-    return wide && last - top + FACE_SPARE <= FACE_HEIGHT;
+    return wide && last + FACE_SPARE <= FACE_HEIGHT;
   };
   for (const size of TITLE_STEPS) {
     titleEl.style.fontSize = `${size}px`;

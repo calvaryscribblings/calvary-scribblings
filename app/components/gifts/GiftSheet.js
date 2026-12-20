@@ -221,7 +221,7 @@ export default function GiftSheet({ story, user, onClose }) {
                   {known && error !== 'signed_out' && (
                     <div className="g-swap" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <button ref={sendRef} type="button" className="g-btn" aria-busy={busy || undefined} onClick={send} data-gift-send={free ? 'free' : 'pay'}>
-                        {busy ? C.sending : free ? C.sendFree : <Priced text={payLabel(currency)} price={price} />}
+                        {busy ? C.sending : free ? C.sendFree : <span data-gift-pay-label><Priced text={payLabel(currency)} price={price} /></span>}
                       </button>
                       {free && <p className="g-t16 g-soft" style={{ margin: 0, textAlign: 'center' }} data-gift-left>{freeLeftLine(allowance.left, allowance.cap)}</p>}
                       {!free && usedUp && <p className="g-t16 g-soft" style={{ margin: 0, textAlign: 'center' }} data-gift-renew>{renewLine(allowance.month)}</p>}

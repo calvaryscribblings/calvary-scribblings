@@ -1065,6 +1065,8 @@ test.describe('GIFT-5d', () => {
       await expect(p).toHaveText(price);
       expect(await p.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe('lining-nums');
       await expect(page.locator('[data-gift-send="pay"]')).toHaveText(`Pay ${price} and get the link`);
+      // one line of text, one flex item: the button's 8px gap never opens up around the price
+      expect(await page.locator('[data-gift-send="pay"]').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 1 || n.textContent.trim()).length), 'the label is one piece').toBe(1);
       expect(await page.locator('[data-gift-count]').evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe('oldstyle-nums');
     }
     // a notice that names the price
@@ -1119,8 +1121,20 @@ test.describe('GIFT-5d', () => {
     const top = inner.offsetTop;
     const lastBottom = Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) - top;
     const eyebrowTop = kids[0].offsetTop;    // from the tag's own top; the hole's foot is at 37.5
+    // the next larger step would not have fitted: the fit chose the LARGEST size that fits
+    const size = title ? parseFloat(getComputedStyle(title).fontSize) : null;
+    const steps = [40, 32, 26, 22];
+    let largerFits = false;
+    if (title && steps.indexOf(size) > 0) {
+      const was = title.style.fontSize;
+      title.style.fontSize = `${steps[steps.indexOf(size) - 1]}px`;
+      const lb = Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) - top;
+      largerFits = title.scrollWidth <= title.clientWidth + 0.5 && lb + 16 <= 282;
+      title.style.fontSize = was;
+    }
     return {
-      size: title ? parseFloat(getComputedStyle(title).fontSize) : null,
+      largerFits,
+      size,
       spare: inner.clientHeight - lastBottom,
       faceHeight: inner.clientHeight,
       tooWide: kids.some((k) => k.scrollWidth > k.clientWidth + 0.5) || inner.scrollWidth > inner.clientWidth + 0.5,
@@ -1159,6 +1173,7 @@ test.describe('GIFT-5d', () => {
           expect(f.tooWide, `"${title}" (${state}) runs past the face's sides at ${width}`).toBe(false);
           expect(f.belowHole, `"${title}" (${state}) starts over the hole`).toBe(true);
           expect([40, 32, 26, 22]).toContain(f.size);
+          expect(f.largerFits, `"${title}" (${state}) came out at ${f.size}px though a larger step fits`).toBe(false);
           if (f.size > 22) expect(f.faceHeight, `"${title}" grew the face at ${f.size}px`).toBe(282);
           const seen = await page.evaluate(() => window.__seen.splice(0));
           expect(new Set(seen), `"${title}" (${state}) was seen at more than one size: ${[...new Set(seen)].join(', ')}`).toEqual(new Set([`${f.size}px`]));
