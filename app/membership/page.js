@@ -48,7 +48,8 @@ import {
 } from '../lib/membershipPrices';
 import { passesFor } from '../lib/membershipPasses';
 import { capFor, isUnlimitedCap } from '../lib/shelf';
-import { giftPerkLine, giveLine, GIVE_HEADING } from '../lib/membershipGifts';
+import { giftPerkLine, giveLine, giftPriceText, GIVE_HEADING } from '../lib/membershipGifts';
+import Priced from '../components/gifts/Priced';
 import { startMembershipCheckout, idTokenFor, MembershipCheckoutError, checkReturnStatus } from '../lib/membershipCheckout';
 import { returnBanner, RETURN_DEADLINE_MS, HELP_EMAIL } from '../lib/membershipReturn';
 import AuthModal from '../components/AuthModal';
@@ -678,7 +679,7 @@ export default function MembershipPage() {
         {giveLine(currency) && (
           <div className="mb-sec" data-mb-give>
             <div className="mb-pass-h">{GIVE_HEADING}</div>
-            <p className="mb-sec-p">{giveLine(currency)}</p>
+            <p className="mb-sec-p"><Priced text={giveLine(currency)} price={giftPriceText(currency)} /></p>
           </div>
         )}
 

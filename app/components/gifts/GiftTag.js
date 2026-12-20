@@ -1,3 +1,7 @@
+'use client';
+
+import { useLayoutEffect, useRef, useState } from 'react';
+
 // GIFT-3 — THE GIFT TAG (the approved mock, part 4). A cream tag, 250 wide, its top corners clipped at
 // 42px, a gradient from #f7f2ea to #ece4d3, an inner keyline in #9a7b35, a punched hole with a gold ring,
 // tilted −4° about the hole, and a gold ribbon bow above it whose strands pass through the hole.
@@ -11,12 +15,24 @@
 //                Cinzel 600 15px tracked 0.24em, #7a1f2b, a 2.5px double border with 6px corners, turned
 //                −11°, on a 55% paper wash. The stamp is aria-hidden; the page's sentence says it.
 //   · `lifting`  the tag lifts and fades over 300ms (after Accept).
-// Under Reduce Motion every one of these is a 120ms fade (app/lib/giftLook.js). No hooks.
+// Under Reduce Motion every one of these is a 120ms fade (app/lib/giftLook.js).
+//
+// GIFT-5d — THE TITLE FITS THE FACE BY MEASUREMENT. Stepping by character count let a 35–44 character
+// title wrap to four lines at 32px and push "from …" past the border. Now, once the fonts have loaded, the
+// tag measures its face and steps the title down (40, 32, 26, 22px) until the eyebrow, title, author, rule
+// and "from …" sit inside the designed face (282px inside the keyline) with 16px to spare. It is hidden
+// until it has fitted, and its arrival starts only then, so no reader sees it resize. Nothing is clipped:
+// a title that won't fit even at 22px (a long unbroken word) breaks anywhere and the face grows around
+// it, keeping the 16px. Text starts below the hole (58px down, the hole's foot at 37.5px).
 
 const SERIF = "'Cormorant Garamond', Georgia, serif";
 const CAPS = "'Cinzel', Georgia, serif";
 const HOLE = { x: 125, y: 30 };
 const SHAPE = '42,0 208,0 250,42 250,300 0,300 0,42';
+export const TITLE_STEPS = Object.freeze([40, 32, 26, 22]);
+export const FACE_HEIGHT = 282;     // inside the keyline, as designed
+export const FACE_SPARE = 16;       // at least this much under the last line
+
 
 export const TAG_CSS = `
 .gt-wrap { position: relative; width: 250px; margin: 86px auto 0; transform: rotate(-4deg); transform-origin: ${HOLE.x}px ${HOLE.y}px; }
@@ -72,16 +88,34 @@ export function TagDecoration({ bow = true }) {
   );
 }
 
-/** Long titles step down so the tag never overflows its 250px. */
-const titleSize = (t) => { const n = [...String(t || '')].length; return n > 44 ? 26 : n > 24 ? 32 : 40; };
+/** A first guess by length, so most titles fit on the first measurement; the measurement decides. */
+const titleGuess = (t) => { const n = [...String(t || '')].length; return n > 44 ? 26 : n > 24 ? 32 : 40; };
 
-function TagFace({ eyebrow, title, author, from, fromLabel, big }) {
+/**
+ * The largest step at which the face's content ends FACE_SPARE above its designed foot. Measured in the
+ * DOM, synchronously, on the face as drawn (fonts loaded). The smallest step when none fits.
+ */
+export function fitTitle(inner, titleEl) {
+  const top = inner.getBoundingClientRect().top;
+  const fits = () => {
+    const last = inner.lastElementChild?.getBoundingClientRect().bottom ?? top;
+    const wide = titleEl.scrollWidth <= titleEl.clientWidth + 0.5;
+    return wide && last - top + FACE_SPARE <= FACE_HEIGHT;
+  };
+  for (const size of TITLE_STEPS) {
+    titleEl.style.fontSize = `${size}px`;
+    if (fits()) return size;
+  }
+  return TITLE_STEPS[TITLE_STEPS.length - 1];
+}
+
+function TagFace({ eyebrow, title, author, from, fromLabel, big, innerRef, titleRef, size }) {
   return (
     <div className="gt-outer gt-cut">
       <div className="gt-line">
-        <div className="gt-inner">
+        <div className="gt-inner" ref={innerRef} data-gift-face>
           <p style={{ margin: 0, fontFamily: CAPS, fontWeight: 600, fontSize: big ? 19 : 11.5, letterSpacing: '0.18em', color: '#6b5520', lineHeight: 1.5 }}>{eyebrow}</p>
-          {title && <p data-gift-title style={{ margin: '10px 0 0', fontFamily: SERIF, fontWeight: 600, fontSize: titleSize(title), lineHeight: 1.05, color: '#2a1840', overflowWrap: 'anywhere', textWrap: 'balance' }}>{title}</p>}
+          {title && <p ref={titleRef} data-gift-title data-size={size} style={{ margin: '10px 0 0', fontFamily: SERIF, fontWeight: 600, fontSize: size, lineHeight: 1.05, color: '#2a1840', overflowWrap: 'anywhere', textWrap: 'balance' }}>{title}</p>}
           {author && <p style={{ margin: '8px 0 0', fontFamily: SERIF, fontStyle: 'italic', fontSize: 17, color: '#4f473a' }}>by {author}</p>}
           {(title || big) && <span aria-hidden="true" style={{ display: 'block', width: 72, height: 1, background: '#9a7b35', margin: '16px auto 0' }} />}
           {fromLabel && <p data-gift-from style={{ margin: '14px 0 0', fontFamily: SERIF, fontStyle: 'italic', fontSize: 18, color: '#2a1840' }}>from {from || fromLabel}</p>}
@@ -119,12 +153,31 @@ export default function GiftTag({ eyebrow, title = null, author = null, from = n
       </div>
     );
   }
+  // a new title, author or sender is a new fit: remount, so the fit starts again hidden
+  return <FittedTag key={`${title}|${author}|${from}|${fromLabel}|${eyebrow}`} {...{ eyebrow, title, author, from, fromLabel, big, variant, stamp, arrive, lifting }} />;
+}
+
+/** The tag itself, its title fitted to the face before it shows. */
+function FittedTag({ eyebrow, title, author, from, fromLabel, big, variant, stamp, arrive, lifting }) {
+  const inner = useRef(null);
+  const titleEl = useRef(null);
+  const [size, setSize] = useState(title ? titleGuess(title) : null);
+  const [fitted, setFitted] = useState(!title);
+  useLayoutEffect(() => {
+    if (!title) return undefined;
+    let off = false;
+    const fit = () => { if (off || !inner.current || !titleEl.current) return; setSize(fitTitle(inner.current, titleEl.current)); setFitted(true); };
+    // a microtask still runs before the first paint; with the fonts still loading, the tag waits for them
+    (document.fonts && document.fonts.status !== 'loaded' ? document.fonts.ready : Promise.resolve()).then(fit);
+    return () => { off = true; };
+  }, [title]);
   const spent = variant === 'spent';
   return (
-    <div className={`gt-wrap${spent ? ' gt-spent' : ''}`} data-gift-tag={spent ? 'spent' : 'tag'} aria-hidden={spent || undefined} data-arrive={arrive || undefined} data-lifting={lifting || undefined}>
+    <div className={`gt-wrap${spent ? ' gt-spent' : ''}`} data-gift-tag={spent ? 'spent' : 'tag'} data-fitted={fitted || undefined} aria-hidden={spent || undefined}
+      data-arrive={(arrive && fitted) || undefined} data-lifting={lifting || undefined} style={fitted ? undefined : { visibility: 'hidden' }}>
       <style>{TAG_CSS}</style>
       <div className="gt-faded">
-        <TagFace eyebrow={eyebrow} title={title} author={author} from={from} fromLabel={fromLabel} big={big} />
+        <TagFace eyebrow={eyebrow} title={title} author={author} from={from} fromLabel={fromLabel} big={big} innerRef={inner} titleRef={titleEl} size={size} />
         <TagDecoration bow={!spent} />
       </div>
       {spent && stamp && <span className="gt-stamp" aria-hidden="true" data-gift-stamp={stamp}>{stamp}</span>}

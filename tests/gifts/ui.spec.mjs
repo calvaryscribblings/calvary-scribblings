@@ -1043,3 +1043,131 @@ test('COOKIE-1: on a story page at 320, 390 and 414 wide, Decline is reachable, 
     expect(answered, `the page answers at ${width}`).toBe(true);
   }
 });
+
+// ═══ GIFT-5d — rulings 45 and 46, and the tag's title fitted by measurement ═════════════════════════════
+test.describe('GIFT-5d', () => {
+  test.beforeEach(async ({ context }) => { await context.addInitScript(() => { try { localStorage.setItem('cs_cookie_consent', 'accepted'); } catch { /* none */ } }); });
+  const NONE_LEFT_5D = { month: '2026-12', eligible: true, cap: 2, used: 2, left: 0, tier: 'gold' };
+
+  test('ruling 45: every gift price in lining figures (£, $, ₦, and a notice that names one); the counter keeps old-style', async ({ page }) => {
+    await fence(page);
+    let createAnswer = [409, { code: 'none_left' }];
+    let allowance = NONE_LEFT_5D;
+    await mock(page, { allowance: () => [200, allowance], create: () => createAnswer });
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [cur, price] of [['gbp', '£1'], ['usd', '$1.49'], ['ngn', '₦300']]) {
+      await page.goto('about:blank');
+      await page.addInitScript((c) => { try { localStorage.setItem('cs_bookstore_currency', c); } catch { /* none */ } }, cur);
+      await page.goto(`/stories/${SLUG}`);
+      await signIn(page, FOUNDER_A);
+      await page.locator('[data-gift-pill]').click();
+      const p = page.locator('[data-gift-send="pay"] [data-gift-price]');
+      await expect(p).toHaveText(price);
+      expect(await p.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe('lining-nums');
+      await expect(page.locator('[data-gift-send="pay"]')).toHaveText(`Pay ${price} and get the link`);
+      expect(await page.locator('[data-gift-count]').evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe('oldstyle-nums');
+    }
+    // a notice that names the price
+    allowance = { month: '2026-12', eligible: true, cap: 2, used: 1, left: 1, tier: 'gold' };
+    await page.goto('about:blank');
+    await page.addInitScript(() => { try { localStorage.setItem('cs_bookstore_currency', 'gbp'); } catch { /* none */ } });
+    await page.goto(`/stories/${SLUG}`);
+    await signIn(page, FOUNDER_A);
+    await page.locator('[data-gift-pill]').click();
+    await page.locator('[data-gift-send="free"]').click();
+    const n = page.locator('[data-gift-error] [data-gift-price]');
+    await expect(n).toHaveText('£1');
+    expect(await n.evaluate((el) => getComputedStyle(el).fontVariantNumeric)).toBe('lining-nums');
+  });
+
+  test('ruling 46: gifts and nothing saved: one line under SAVED FOR OFFLINE; no gifts and nothing saved: the full empty block', async ({ page }) => {
+    await fence(page);
+    let received = [200, { gifts: [{ slug: SLUG, title: TITLE, author: 'Ada Fixture', cover: null, from: 'Founder Fixture', note: '', at: 1, available: true }] }];
+    await mock(page, { received: () => received });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/my-library');
+    await signIn(page, FOUNDER_A);
+    await expect(page.locator('[data-gifted-shelf]')).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('[data-saved-head]')).toHaveText('SAVED FOR OFFLINE');
+    await expect(page.locator('[data-saved-none]')).toHaveText('Nothing saved for offline yet.');
+    await expect(page.locator('.ml-empty')).toHaveCount(0);
+    received = [200, { gifts: [] }];
+    await page.reload();
+    await expect(page.locator('.ml-empty')).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('[data-saved-none]')).toHaveCount(0);
+    await expect(page.locator('[data-gifted-shelf]')).toHaveCount(0);
+  });
+
+  // Invented titles of 10, 24, 30, 36, 44, 52 and 70 characters; the 70 opens with a long unbroken word.
+  const TITLES = [
+    'Salt Roads',
+    'The Lantern by the Water',
+    'What the Tide Left at the Door',
+    'A Keeper of the Last Lighthouse Lamp',
+    'Letters to the Woman Who Swam Across the Bay',
+    'Everything We Carried Down to the Harbour That Night',
+    'Antidisestablishmentarianismfolded and the Long Quiet Evening After It',
+  ];
+  test('the invented titles are the lengths the test claims', () => {
+    expect(TITLES.map((t) => [...t].length)).toEqual([10, 24, 30, 36, 44, 52, 70]);
+  });
+  /** The face in its own (unturned) layout: every line inside it with 16px under the last, nothing wider. */
+  const faceCheck = (page) => page.locator('[data-gift-tag]:not([data-gift-tag="outline"])').first().evaluate((wrap) => {
+    const inner = wrap.querySelector('[data-gift-face]');
+    const title = wrap.querySelector('[data-gift-title]');
+    const kids = [...inner.children];
+    const top = inner.offsetTop;
+    const lastBottom = Math.max(...kids.map((k) => k.offsetTop + k.offsetHeight)) - top;
+    const eyebrowTop = kids[0].offsetTop;    // from the tag's own top; the hole's foot is at 37.5
+    return {
+      size: title ? parseFloat(getComputedStyle(title).fontSize) : null,
+      spare: inner.clientHeight - lastBottom,
+      faceHeight: inner.clientHeight,
+      tooWide: kids.some((k) => k.scrollWidth > k.clientWidth + 0.5) || inner.scrollWidth > inner.clientWidth + 0.5,
+      belowHole: eyebrowTop > 38,
+      fitted: wrap.hasAttribute('data-fitted'),
+    };
+  });
+  for (const width of [320, 390]) {
+    test(`the tag fits every title at ${width}: nothing past the border, nothing overlapping, never seen resizing`, async ({ page }) => {
+      await fence(page);
+      let view = null;
+      await mock(page, { view: () => [200, view] });
+      await page.setViewportSize({ width, height: 844 });
+      // a sampler, from the first frame: whenever the tag is visible, what size its title is drawn at
+      await page.addInitScript(() => {
+        window.__seen = [];
+        const f = () => {
+          const t = document.querySelector('[data-gift-tag]:not([data-gift-tag="outline"]) [data-gift-title]');
+          const w = t?.closest('[data-gift-tag]');
+          if (t && w && getComputedStyle(w).visibility !== 'hidden') window.__seen.push(getComputedStyle(t).fontSize);
+          requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      });
+      const sizes = [];
+      for (const title of TITLES) {
+        for (const state of ['ready', 'opened']) {
+          view = { ...VIEW, title, state };
+          await page.goto('about:blank');
+          await page.goto(`/gift#${TOKEN}`);
+          const tag = page.locator(`[data-gift-tag="${state === 'opened' ? 'spent' : 'tag'}"]`);
+          await expect(tag).toHaveAttribute('data-fitted', 'true', { timeout: 30000 });
+          await page.waitForTimeout(150);
+          const f = await faceCheck(page);
+          expect(f.spare, `"${title}" (${state}) leaves ${f.spare}px under its last line at ${width}`).toBeGreaterThanOrEqual(16);
+          expect(f.tooWide, `"${title}" (${state}) runs past the face's sides at ${width}`).toBe(false);
+          expect(f.belowHole, `"${title}" (${state}) starts over the hole`).toBe(true);
+          expect([40, 32, 26, 22]).toContain(f.size);
+          if (f.size > 22) expect(f.faceHeight, `"${title}" grew the face at ${f.size}px`).toBe(282);
+          const seen = await page.evaluate(() => window.__seen.splice(0));
+          expect(new Set(seen), `"${title}" (${state}) was seen at more than one size: ${[...new Set(seen)].join(', ')}`).toEqual(new Set([`${f.size}px`]));
+          if (state === 'ready') sizes.push(f.size);
+        }
+      }
+      // the steps are used, and longer titles never come out larger
+      expect(sizes[0]).toBe(40);
+      for (let i = 1; i < sizes.length; i++) expect(sizes[i], `${TITLES[i]}`).toBeLessThanOrEqual(sizes[i - 1]);
+    });
+  }
+});

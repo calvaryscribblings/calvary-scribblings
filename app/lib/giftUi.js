@@ -56,6 +56,7 @@ export const GIFT_COPY = Object.freeze({
   giftedHead: 'GIFTED TO YOU',
   giftedEverywhere: 'On every device',
   savedHead: 'SAVED FOR OFFLINE',
+  savedNone: 'Nothing saved for offline yet.',
   fromReaderCap: 'From a Calvary reader',
   noLongerAvailable: 'No longer available',
   read: 'READ',

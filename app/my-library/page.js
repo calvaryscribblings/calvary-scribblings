@@ -712,6 +712,7 @@ export default function MyLibraryPage() {
           min-height: calc(2 * 1.35em); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         /* every gifted volume is the row's height, its foot at the bottom, so each row's READ sits level */
         .ml-gifted { display: flex; flex-direction: column; }
+        .ml-saved-none { margin: 12px 0 0; font-family: 'Cormorant Garamond', Georgia, serif; font-style: italic; font-size: 16px; line-height: 24px; color: rgba(245,240,232,.62); }
         .ml-gifted > .ml-withdrawn, .ml-gifted > .ml-vol-foot { margin-top: auto; padding-top: 8px; }
 
         /* THE SEAL — stories. Pressed into the lower-left corner of the boards. */
@@ -1048,7 +1049,12 @@ export default function MyLibraryPage() {
                   </>
                 )}
 
-                {saved !== null && saved.length === 0 && (
+                {/* GIFT-5d (ruling 46): beside a gifted shelf, an empty saved shelf is one line under its head */}
+                {saved !== null && saved.length === 0 && gifted?.length > 0 && (
+                  <p className="ml-saved-none" data-saved-none>{GC.savedNone}</p>
+                )}
+
+                {saved !== null && saved.length === 0 && !(gifted?.length > 0) && (
                   <div className="ml-empty">
                     <div className="ml-empty-g" aria-hidden="true">✦</div>
                     <div className="ml-empty-h">Nothing on your shelf yet</div>

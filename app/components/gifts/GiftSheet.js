@@ -24,6 +24,7 @@ import { NOTE_MAX } from '../../lib/gifts';
 import { SERIF, CAPS, MOTION } from '../../lib/giftLook';
 import GiftReady from './GiftReady';
 import GiftStyle from './GiftStyle';
+import Priced from './Priced';
 import { AlertIcon, CloseIcon } from './GiftIcons';
 import GrowTextarea from '../GrowTextarea';
 import AuthModal from '../AuthModal';
@@ -196,7 +197,7 @@ export default function GiftSheet({ story, user, onClose }) {
                         ? <>Paying in naira needs an email address on your account. Add one in <Link href="/settings">{C.settings}</Link>, then come back.</>
                         : error === 'currency'
                           ? <>That currency can’t be used here. Choose pounds, dollars or naira on the <Link href="/bookstore">Book Store page</Link>.</>
-                          : errorLine}
+                          : <Priced text={errorLine} price={price} />}
                     </span>
                   </div>
                 )}
@@ -220,7 +221,7 @@ export default function GiftSheet({ story, user, onClose }) {
                   {known && error !== 'signed_out' && (
                     <div className="g-swap" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <button ref={sendRef} type="button" className="g-btn" aria-busy={busy || undefined} onClick={send} data-gift-send={free ? 'free' : 'pay'}>
-                        {busy ? C.sending : free ? C.sendFree : payLabel(currency)}
+                        {busy ? C.sending : free ? C.sendFree : <Priced text={payLabel(currency)} price={price} />}
                       </button>
                       {free && <p className="g-t16 g-soft" style={{ margin: 0, textAlign: 'center' }} data-gift-left>{freeLeftLine(allowance.left, allowance.cap)}</p>}
                       {!free && usedUp && <p className="g-t16 g-soft" style={{ margin: 0, textAlign: 'center' }} data-gift-renew>{renewLine(allowance.month)}</p>}

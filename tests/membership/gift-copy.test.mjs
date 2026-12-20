@@ -59,8 +59,9 @@ describe('the page asks the helper, and nothing else', () => {
     assert.match(page, /filter\(\(p\) => p !== GIFTS \|\| giftPerkLine\(t\)\)/);
     assert.doesNotMatch(page, /free gifts a month/, 'a gift line was pasted into the page');
   });
-  test('Give a story is drawn only from giveLine(currency)', () => {
+  test('Give a story is drawn only from giveLine(currency), its price in lining figures (ruling 45)', () => {
     assert.match(page, /\{giveLine\(currency\) && \(/);
+    assert.match(page, /<Priced text=\{giveLine\(currency\)\} price=\{giftPriceText\(currency\)\} \/>/);
     assert.doesNotMatch(page, /someone for £1/);
   });
   test('the four unbuilt perks and every dated clause are gone (rulings 33–36)', () => {
