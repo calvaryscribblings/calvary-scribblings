@@ -38,6 +38,8 @@ on:
       - 'app/components/Gateway.js'
       - 'app/lib/gateway-build.js'
       - 'tests/gateway/**'
+      - 'tests/cookie/**'
+      - 'app/components/CookieBanner.js'
       - 'app/series/**'
       - 'app/lib/series/**'
       - 'tests/series/**'
@@ -462,6 +464,14 @@ jobs:
           key: ${{ steps.aptkey.outputs.prefix }}${{ steps.aptcollect.outputs.key }}
       - name: Print and copy (Chromium + WebKit)
         run: npx playwright test -c tests/reader/playwright.print-copy.config.mjs
+        if: ${{ !cancelled() }}
+
+      # COOKIE-1 — once the cookie notice goes (Decline or Accept), on a story page, the home page and /gifts,
+      # at 320 to 1280 wide in Chromium and at 390 in WebKit: the choice stored, a scroll and a tap handled
+      # within 100ms, no task over 200ms for 5s. Over the built export; every non-GET and every request off
+      # the harness but the fonts is refused, and Chromium can resolve no other host at all.
+      - name: Cookie notice (Chromium + WebKit)
+        run: npx playwright test -c tests/cookie/playwright.config.mjs
         if: ${{ !cancelled() }}
 
       # W24 — signed out, Reply / heart / fire on a story's responses open AuthModal. Reads the

@@ -48,6 +48,13 @@ async function seed() {
 
 // ── the fence, the mocked endpoint, signing in ────────────────────────────────────────────────
 async function fence(page) {
+  // COOKIE-1: under `next dev` the Next.js dev overlay (<nextjs-portal>, the badge in the bottom-left
+  // corner) sits over the cookie notice's Decline button at phone widths, and a click on it waits for
+  // ever. The built site has no overlay; the harness hides it before any page loads.
+  await page.addInitScript(() => {
+    const hide = () => { const st = document.createElement('style'); st.textContent = 'nextjs-portal { display: none !important; }'; (document.head || document.documentElement).appendChild(st); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hide); else hide();
+  });
   const refused = [];
   await page.context().route('**/*', (route) => {
     const u = new URL(route.request().url());
@@ -79,7 +86,9 @@ async function signIn(page, uid) {
 }
 async function decline(page) {
   const b = page.getByRole('button', { name: /^decline$/i });
-  try { await b.waitFor({ timeout: 3000 }); await b.click(); } catch { /* no cookie notice */ }
+  try { await b.waitFor({ timeout: 3000 }); } catch { return; /* no cookie notice */ }
+  // COOKIE-1: a notice that is there but can't be clicked is a failure, said in 10s, never a silent hang
+  await b.click({ timeout: 10000 });
 }
 
 // ── the checks every state gets ───────────────────────────────────────────────────────────────
@@ -518,8 +527,9 @@ const smallTargets = (page, root) => page.evaluate((sel) => [...document.querySe
 const movingAnimations = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.g-root, [data-gift-page], .gs-back, .sp-pill, [data-gift-tag]')).filter((a) => a.effect?.getKeyframes?.().some((k) => (k.transform && k.transform !== 'none') || k.translate || k.rotate || k.strokeDashoffset !== undefined)).map((a) => a.animationName || a.id || 'anim'));
 
 test.describe('GIFT-5c', () => {
-  // Consent is set before the page loads rather than by clicking Decline: on the story page at 390 wide,
-  // Decline freezes the page in this harness, on the code before GIFT-5c too (reported separately).
+  // Consent is set before the page loads (quicker than the notice). GIFT-5c's note here said Decline froze
+  // the story page at 390: COOKIE-1 found it never did. The dev overlay covered the button and the click
+  // waited for ever; fence() now hides the overlay, and the test below holds Decline to it.
   test.beforeEach(async ({ context }) => { await context.addInitScript(() => { try { localStorage.setItem('cs_cookie_consent', 'accepted'); } catch { /* none */ } }); });
   test('the story page: capsules, one icon family, sentence case, on one line at 375, its own line on a phone, beside the back link on a computer', async ({ page }) => {
     await fence(page);
@@ -1011,4 +1021,25 @@ test.describe('GIFT-5c', () => {
     expect(html).toContain('The promoter is Calvary Media UK Ltd, 1 Grenard Close, Flat 8 Middleton House, London SE15 5GZ.');
     expect(html).not.toContain('Nothing here yet');
   });
+});
+
+// ═══ COOKIE-1 — the cookie notice on a story page at phone widths ═══════════════════════════════════
+test('COOKIE-1: on a story page at 320, 390 and 414 wide, Decline is reachable, stores the choice, and the page answers', async ({ page }) => {
+  await fence(page);
+  await mock(page, {});
+  for (const width of [320, 390, 414]) {
+    await page.context().clearCookies();
+    await page.goto('about:blank');
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/stories/${SLUG}`);
+    await page.evaluate(() => localStorage.removeItem('cs_cookie_consent'));
+    await page.reload();
+    const notice = page.locator('[data-cookie-notice]');
+    await expect(notice).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: /^decline$/i }).click({ timeout: 10000 });
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem('cs_cookie_consent')), `stored at ${width}`).toBe('declined');
+    const answered = await Promise.race([page.evaluate(() => true), new Promise((r) => setTimeout(() => r(false), 1000))]);
+    expect(answered, `the page answers at ${width}`).toBe(true);
+  }
 });
