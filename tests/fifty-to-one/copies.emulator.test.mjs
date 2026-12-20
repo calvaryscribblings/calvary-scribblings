@@ -226,6 +226,58 @@ test('a reopen while the job writes: the job takes its new judges’ copy away a
   assert.deepEqual((await listObjects(COPY_OBJECTS.prefix('F2O-001'))).filter((n) => n.includes('judges-')), []);
 });
 
+// ── FTO-3.6: emails, links and @handles, on their own (ruling 48) ─────────────────────────────
+const CONTACT_SYNOPSIS = 'A synopsis, by Ada Nwosu, of a road. Write to ada.nwosu@example.co.uk, read www.salt-road.ink, or follow @salt_road.';
+const ENTRIES = 'calvary-scribblings-fifty-to-one-entries';
+
+test('FTO-3.6: contacts are found on their own, clearing waits on them, and the judges’ copy reads ruling 48’s words', async () => {
+  await enter(writer, { fields: goodFields({ ...WRITER, synopsis: CONTACT_SYNOPSIS }) });
+  await tick();
+  const rec = await get(COPY_PATHS.copy('F2O-001'));
+  assert.equal(rec.hits, 7, 'the four names, then an email, a link and a handle; the name inside the email is found once, as the email');
+  const hits = (await names(keeper.idToken, { action: 'hits', entryNo: 'F2O-001' })).body.hits;
+  assert.deepEqual(hits.filter((h) => h.kind).map((h) => [h.where, h.kind, h.match]), [
+    ['synopsis', 'email', 'ada.nwosu@example.co.uk'], ['synopsis', 'link', 'www.salt-road.ink'], ['synopsis', 'handle', '@salt_road'],
+  ]);
+  // every name settled, the contacts not: nothing to clear yet
+  for (const h of hits.filter((x) => !x.kind)) await names(keeper.idToken, { action: 'decide', entryNo: 'F2O-001', key: h.key, decision: 'out' });
+  const waiting = await names(keeper.idToken, { action: 'clear', entryNo: 'F2O-001' });
+  assert.deepEqual([waiting.status, waiting.body.code, waiting.body.error], [409, 'unsettled', '3 left to check.']);
+  for (const h of hits.filter((x) => x.kind)) await names(keeper.idToken, { action: 'decide', entryNo: 'F2O-001', key: h.key, decision: 'out' });
+  assert.equal((await names(keeper.idToken, { action: 'clear', entryNo: 'F2O-001' })).status, 200);
+  assert.equal((await tick()).judges, 1);
+  const judges = await objectJson((await get(COPY_PATHS.copy('F2O-001'))).judges.object);
+  assert.equal(judges.synopsis, `A synopsis, by ${NAME_REMOVED}, of a road. Write to [email removed], read [link removed], or follow [handle removed].`);
+  const flat = JSON.stringify(judges);
+  for (const s of ['@', 'www.', 'example', 'salt_road', 'Nwosu']) assert.ok(!flat.includes(s), s);
+  // founders: the state and the count, never a name and never a contact
+  const f = JSON.stringify((await list(founder.idToken)).body);
+  for (const s of ['Nwosu', 'example.co.uk', 'salt-road.ink', '@salt_road']) assert.ok(!f.includes(s), s);
+});
+
+test('FTO-3.6: a test copy cleared before this round stays as it is; the job neither remakes it nor reads it again', async () => {
+  await admin(founder.idToken, { action: 'testMode', on: true }, BEFORE_TEST_END);
+  assert.equal((await enter(founder, { now: BEFORE_TEST_END, fields: goodFields({ ...WRITER, synopsis: CONTACT_SYNOPSIS }) })).body.entryNo, 'T-001');
+  await tick();
+  // made as FTO-3.5's job made it: names only, the email, link and handle not looked for
+  const rec = await get(COPY_PATHS.copy('T-001', true));
+  const old = (await objectJson(rec.hitsObject)).hits.filter((h) => !h.kind);
+  await fetch(`${STORAGE}/storage/v1/b/${ENTRIES}/o/${encodeURIComponent(rec.hitsObject)}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  await fetch(`${STORAGE}/upload/storage/v1/b/${ENTRIES}/o?uploadType=media&name=${encodeURIComponent(rec.hitsObject)}`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1, hits: old }) });
+  await put(COPY_PATHS.copy('T-001', true), { ...rec, hits: old.length, hitKeys: Object.fromEntries(old.map((h) => [h.key, true])) });
+  for (const h of old) await names(keeper.idToken, { action: 'decide', entryNo: 'T-001', key: h.key, decision: 'out' });
+  assert.equal((await names(keeper.idToken, { action: 'clear', entryNo: 'T-001' })).status, 200);
+  assert.equal((await tick()).judges, 1);
+  const before = { copy: await get(COPY_PATHS.copy('T-001', true)), check: await get(COPY_PATHS.check('T-001', true)), files: (await listObjects(COPY_OBJECTS.prefix('T-001', true))).sort() };
+  // this round's job runs again: nothing made, nothing rewritten, still cleared
+  assert.deepEqual(await tick(IN_WINDOW + 600_000), { made: 0, failed: 0, judges: 0, withdrawnJudges: 0, waiting: 0, codes: {} });
+  assert.deepEqual(await get(COPY_PATHS.copy('T-001', true)), before.copy);
+  assert.deepEqual(await get(COPY_PATHS.check('T-001', true)), before.check);
+  assert.deepEqual((await listObjects(COPY_OBJECTS.prefix('T-001', true))).sort(), before.files);
+  const row = (await names(keeper.idToken, { action: 'overview' })).body.rows.find((r) => r.entryNo === 'T-001');
+  assert.deepEqual([row.state, row.hits, row.settled], ['cleared', old.length, old.length]);
+});
+
 test('removal: a withdrawal, an account deletion, clearing the tests and the 8 May run take the copies and the records', async () => {
   for (const w of [writer, other]) await enter(w);
   const third = await tokenFor();

@@ -14,7 +14,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readingCopy, paragraphText, CopyError, looksLikeHeading, looksLikeBreak } from '../../scripts/fifty-to-one/reading-copy.mjs';
-import { findNames, judgesCopy, nameVariants, cutsFor, NAME_REMOVED, PASSAGE_REMOVED, allSettled } from '../../scripts/fifty-to-one/names-check.mjs';
+import { findNames, judgesCopy, nameVariants, cutsFor, NAME_REMOVED, PASSAGE_REMOVED, allSettled, findContacts } from '../../scripts/fifty-to-one/names-check.mjs';
+import { groupHits, groupHead, nameWords, CONTACT_HEAD, CONTACT_REMOVED } from '../../app/lib/fiftyToOneNames.js';
 import { countWords } from '../../app/lib/fiftyToOneEntry.js';
 import { HIT_KEY, copyStateOf, outOfRange, settledCount } from '../../app/lib/fiftyToOneJudging.js';
 import { zip, linesPdf } from '../fifty-to-one/fixtures.mjs';
@@ -202,6 +203,87 @@ test('the judges’ copy: names taken out read “[name removed]”, passages �
   // nothing taken out is left anywhere in the file
   const flat = JSON.stringify(j);
   assert.ok(!flat.includes('Nwosu') && !flat.includes('my mother'));
+});
+
+// ── FTO-3.6: grouped by word; emails, links and handles on their own (ruling 48) ─────────────
+test('FTO-3.6: the groups, in order: full name, pen name, first-and-last, each part; then contacts; reading order inside', () => {
+  const N = { fullName: 'Ada Q. Nwosu', penName: 'Ezi Okafor' };
+  assert.deepEqual(nameWords(N), ['Ada Q. Nwosu', 'Ezi Okafor', 'Ada Nwosu', 'Ada', 'Nwosu', 'Ezi', 'Okafor'], 'an initial is never a word');
+  assert.deepEqual(nameWords({ fullName: 'Ada Nwosu', penName: 'ADA NWOSU' }), ['Ada Nwosu', 'Ada', 'Nwosu'], 'each word once, case aside');
+  const c = copyOf(
+    { k: 'h', runs: [{ t: 'The Salt Road' }] },
+    'a novel by Ezi Okafor, nwosu@example.test',
+    { k: 'h', runs: [{ t: 'Chapter One' }] },
+    'Nwosu waved at Ada. Nwosu’s cart, then Ada Nwosu and Ada Q. Nwosu.',
+    `${'word '.repeat(400)}Nwosu again, see www.salt-road.ink.`,
+  );
+  const hits = findNames(c, 'Nwosu, in the synopsis, and @salt_road.', N);
+  const groups = groupHits(hits, N);
+  assert.deepEqual(groups.map(groupHead), ['Ada Q. Nwosu · 1', 'Ezi Okafor · 1', 'Ada Nwosu · 1', 'Ada · 1', 'Nwosu · 4', `${CONTACT_HEAD} · 3`]);
+  const nwosu = groups.find((g) => g.word === 'Nwosu');
+  assert.deepEqual(nwosu.hits.map((h) => [h.where, h.page ?? null, h.match]), [
+    ['page', 1, 'Nwosu'], ['page', 1, 'Nwosu’s'], ['page', 2, 'Nwosu'], ['synopsis', null, 'Nwosu'],
+  ], 'the possessive under its word; the one inside the email is the email’s');
+  // reading order: the title page, then PAGE n, then the synopsis
+  const RANK = { title: 0, page: 1, synopsis: 2 };
+  for (const g of groups) for (let i = 1; i < g.hits.length; i++) {
+    const a = g.hits[i - 1], b = g.hits[i];
+    assert.ok(RANK[a.where] < RANK[b.where] || (RANK[a.where] === RANK[b.where] && (a.para < b.para || (a.para === b.para && a.start < b.start))), `${g.word}: in reading order`);
+  }
+  assert.equal(nwosu.hits.at(-1).where, 'synopsis');
+  assert.equal(nwosu.count, nwosu.hits.length);
+  const contacts = groups.at(-1);
+  assert.deepEqual(contacts.hits.map((h) => [h.where, h.kind, h.match]), [['title', 'email', 'nwosu@example.test'], ['page', 'link', 'www.salt-road.ink'], ['synopsis', 'handle', '@salt_road']]);
+  // every hit is in exactly one group: the progress line counts them all
+  assert.equal(groups.reduce((n, g) => n + g.count, 0), hits.length);
+  assert.deepEqual(new Set(groups.flatMap((g) => g.hits.map((h) => h.key))).size, hits.length);
+  // a hits file from before FTO-3.6 (no contacts, no kind) groups the same way
+  assert.deepEqual(groupHits(hits.filter((h) => !h.kind), N).map((g) => g.word), ['Ada Q. Nwosu', 'Ezi Okafor', 'Ada Nwosu', 'Ada', 'Nwosu']);
+  assert.deepEqual(groupHits([], N), []);
+});
+
+test('FTO-3.6: each contact pattern found, and missed where it should be', () => {
+  const kinds = (t) => findContacts(t).map((c) => [c.kind, c.match]);
+  // emails, and an email is not a handle
+  assert.deepEqual(kinds('Write to a.writer+fto@mail.example.co.uk today.'), [['email', 'a.writer+fto@mail.example.co.uk']]);
+  assert.deepEqual(kinds('Mail ink@example.test or @inkwell.'), [['email', 'ink@example.test'], ['handle', '@inkwell']]);
+  // links: http and https, www. and bare domains; a full stop, comma or closing quote after one isn't part of it
+  assert.deepEqual(kinds('See https://example.com/a?b=1, then http://example.org.'), [['link', 'https://example.com/a?b=1'], ['link', 'http://example.org']]);
+  assert.deepEqual(kinds('Find it at www.salt-road.ink. Or “saltroad.co.uk”, or saltroad.com/about.'), [['link', 'www.salt-road.ink'], ['link', 'saltroad.co.uk'], ['link', 'saltroad.com/about']]);
+  assert.deepEqual(kinds('(See https://example.org/a_(b)) and (www.example.com).'), [['link', 'https://example.org/a_(b)'], ['link', 'www.example.com']]);
+  // @handles: 2 to 30 after the @, a full stop after one isn't part of it
+  assert.deepEqual(kinds('Follow @ink.well_1. Not @a, and not @' + 'x'.repeat(31) + '.'), [['handle', '@ink.well_1']]);
+  assert.deepEqual(kinds(`Just @${'y'.repeat(30)} here.`), [['handle', `@${'y'.repeat(30)}`]]);
+  // missed: ordinary prose
+  assert.deepEqual(kinds('The end.Then e.g. Mr. Q walked 3.5 miles at 10.30, i.e. far. She said: “No.” A @ sign alone, and user@host with no ending.'), []);
+});
+
+test('FTO-3.6: the writer’s name inside an email, a link or a handle is found once, in the contact group', () => {
+  const N = { fullName: 'Ada Nwosu' };
+  const c = copyOf({ k: 'h', runs: [{ t: 'Chapter One' }] }, 'Mail ada.nwosu@example.test, visit https://example.test/ada-nwosu, www.adanwosu.ink or ada-nwosu.co.uk, and follow @ada_nwosu. Ada waved.');
+  const hits = findNames(c, '', N);
+  assert.deepEqual(hits.map((h) => [h.kind || 'name', h.match]), [
+    ['email', 'ada.nwosu@example.test'], ['link', 'https://example.test/ada-nwosu'], ['link', 'www.adanwosu.ink'], ['link', 'ada-nwosu.co.uk'], ['handle', '@ada_nwosu'], ['name', 'Ada'],
+  ]);
+  assert.deepEqual(groupHits(hits, N).map(groupHead), ['Ada · 1', `${CONTACT_HEAD} · 5`]);
+});
+
+test('FTO-3.6: the judges’ copy reads [email removed], [link removed], [handle removed] (ruling 48); a kept one stays; clearing waits on them', () => {
+  assert.deepEqual(CONTACT_REMOVED, { email: '[email removed]', link: '[link removed]', handle: '[handle removed]' });
+  const N = { fullName: 'Ada Nwosu' };
+  const c = copyOf({ k: 'h', runs: [{ t: 'Chapter One' }] }, { k: 'p', runs: [{ t: 'By ' }, { t: 'Ada Nwosu', i: true }, { t: ': ada@example.test, www.salt-road.ink, @salt_road and @kept_one.' }] });
+  const syn = 'Ask ada@example.test.';
+  const hits = findNames(c, syn, N);
+  const keys = hits.map((h) => h.key);
+  const decisions = Object.fromEntries(hits.filter((h) => !h.kind).map((h) => [h.key, 'out']));
+  assert.equal(allSettled(keys, decisions), false, 'the names settled, the contacts not: nothing to clear');
+  assert.deepEqual(settledCount(Object.fromEntries(keys.map((k) => [k, true])), decisions), { hits: 6, settled: 1 });
+  for (const h of hits.filter((x) => x.kind)) decisions[h.key] = h.match === '@kept_one' ? 'keep' : 'out';
+  assert.equal(allSettled(keys, decisions), true);
+  const j = judgesCopy(c, syn, hits, decisions);
+  assert.equal(paragraphText(j.paragraphs[1]), `By ${NAME_REMOVED}: [email removed], [link removed], [handle removed] and @kept_one.`);
+  assert.equal(j.synopsis, 'Ask [email removed].');
+  assert.equal(j.paragraphs[1].runs[1].i, true, 'the name’s italic run kept');
 });
 
 test('the cuts at 5,000 and 15,000 words fall at the nearest paragraph end', () => {

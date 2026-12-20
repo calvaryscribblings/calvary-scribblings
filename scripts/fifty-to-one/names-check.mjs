@@ -16,12 +16,20 @@
 // copy never changes, so a decision recorded against a key always means the same words. Keys suit the
 // database (no '.', '#', '$', '/', '[' or ']').
 //
-// THE JUDGES' COPY. Every hit taken out reads "[name removed]" (ruling 2); every paragraph taken out
+// CONTACTS (FTO-3.6). The same search also finds emails, links (http and https addresses, www.
+// addresses and bare domains such as name.co.uk) and @handles (an @ and 2 to 30 letters, digits, dots
+// or underscores, not part of an email). A contact hit carries `kind`; a name hit inside one (the
+// writer's name in an email) is dropped, so it is found once, as the contact. A full stop, comma or
+// closing quote after a link is not part of it.
+//
+// THE JUDGES' COPY. Every hit taken out reads "[name removed]" (ruling 2), or "[email removed]",
+// "[link removed]", "[handle removed]" for a contact (ruling 48); every paragraph taken out
 // reads "[passage removed]" (ruling 3); then the cuts at the first 5,000 and 15,000 words, each at the
 // nearest paragraph END. The judging build reads only this file, never the copy.
 
 import { countWords } from '../../app/lib/fiftyToOneEntry.js';
 import { paragraphText } from './reading-copy.mjs';
+import { CONTACT_REMOVED } from '../../app/lib/fiftyToOneNames.js';
 
 export const WORDS_PER_PAGE = 300;
 export const CONTEXT_WORDS = 6;
@@ -67,6 +75,51 @@ export function findIn(text, re) {
   return out;
 }
 
+// ── contacts (FTO-3.6) ──────────────────────────────────────────────────────────────────────
+// Bare domains are found only under these endings, so "end.Then" with a space missed is not a link.
+const TLDS = 'com|net|org|info|biz|io|co|uk|ng|me|app|dev|blog|xyz|online|site|art|ink|page|ca|au|ie|us|za|gh|ke|de|fr|tv|ly|link|bio|studio|life|world|email|press|news|store|shop|ai|so|to|fm|substack';
+const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
+export const CONTACT_PATTERNS = Object.freeze({
+  email: new RegExp(`(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@${LABEL}(?:\\.${LABEL})*\\.[A-Za-z]{2,}(?![A-Za-z0-9-])`, 'g'),
+  url: /(?<![\p{L}\p{N}])https?:\/\/[^\s<>"]+/giu,
+  www: /(?<![\p{L}\p{N}.\/@-])www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s<>"]*/giu,
+  domain: new RegExp(`(?<![\\p{L}\\p{N}@./_-])(?:${LABEL}\\.)+(?:${TLDS})(?![\\p{L}\\p{N}_-])(?:/[^\\s<>"]*)?`, 'giu'),
+  handle: /(?<![A-Za-z0-9._%+@-])@[A-Za-z0-9._]+/g,
+});
+
+/** A link's end: no full stop, comma, colon or closing quote after it, nor a ")" it didn't open. */
+function trimLink(m) {
+  let s = m;
+  for (;;) {
+    const last = s.slice(-1);
+    if (/[.,;:!?'"’”\]]/.test(last)) { s = s.slice(0, -1); continue; }
+    if (last === ')' && (s.match(/\(/g) || []).length < (s.match(/\)/g) || []).length) { s = s.slice(0, -1); continue; }
+    return s;
+  }
+}
+
+/** Every email, link and @handle in a text: [{ start, end, match, kind }], none overlapping. */
+export function findContacts(text) {
+  const kept = [];
+  const free = (a, b) => kept.every((k) => b <= k.start || a >= k.end);
+  const take = (re, kind, fix = (s) => s) => {
+    re.lastIndex = 0;
+    for (const m of text.matchAll(re)) {
+      const match = fix(m[0]);
+      if (!match) continue;
+      const start = m.index, end = m.index + match.length;
+      if (free(start, end)) kept.push({ start, end, match, kind });
+    }
+  };
+  take(CONTACT_PATTERNS.email, 'email');
+  take(CONTACT_PATTERNS.url, 'link', trimLink);
+  take(CONTACT_PATTERNS.www, 'link', trimLink);
+  take(CONTACT_PATTERNS.domain, 'link', trimLink);
+  // an @handle: 2 to 30 after the @, a sentence's full stop left off; longer is not a handle
+  take(CONTACT_PATTERNS.handle, 'handle', (s) => { const h = s.replace(/\.+$/, ''); return h.length >= 3 && h.length <= 31 ? h : ''; });
+  return kept.sort((a, b) => a.start - b.start);
+}
+
 const before = (t, i) => t.slice(0, i).split(/\s+/).filter(Boolean).slice(-CONTEXT_WORDS).join(' ');
 const after = (t, i) => t.slice(i).split(/\s+/).filter(Boolean).slice(0, CONTEXT_WORDS).join(' ');
 
@@ -79,25 +132,36 @@ export function findNames(copy, synopsis, names) {
   const hits = [];
   const synParas = String(synopsis || '').split(/\n+/);
   synParas.forEach((t, i) => {
-    for (const f of findIn(t, re)) hits.push({ key: `s${i}_${f.start}`, where: 'synopsis', para: i, start: f.start, end: f.end, suffix: f.suffix, before: before(t, f.start), match: f.match, after: after(t, f.end) });
+    for (const f of findAll(t, re)) hits.push({ key: `s${i}_${f.start}`, where: 'synopsis', para: i, start: f.start, end: f.end, ...shape(f), before: before(t, f.start), match: f.match, after: after(t, f.end) });
   });
   const firstHeading = copy.paragraphs.findIndex((p) => p.k === 'h' && !isTitleLike(p, copy));
   let wordsBefore = 0;
   copy.paragraphs.forEach((p, i) => {
     if (p.k === 'break') return;
     const t = paragraphText(p);
-    for (const f of findIn(t, re)) {
+    for (const f of findAll(t, re)) {
       const titlePage = firstHeading < 0 ? false : i < firstHeading;
       const at = wordsBefore + countWords(t.slice(0, f.start));
       hits.push({
         key: `p${i}_${f.start}`, where: titlePage ? 'title' : 'page', ...(titlePage ? {} : { page: Math.floor(at / WORDS_PER_PAGE) + 1 }),
-        para: i, start: f.start, end: f.end, suffix: f.suffix, before: before(t, f.start), match: f.match, after: after(t, f.end),
+        para: i, start: f.start, end: f.end, ...shape(f), before: before(t, f.start), match: f.match, after: after(t, f.end),
       });
     }
     wordsBefore += countWords(t);
   });
   return hits;
 }
+
+// Names and contacts in one text, in order; a name inside a contact is the contact's, found once.
+function findAll(t, re) {
+  const contacts = findContacts(t);
+  const names = findIn(t, re).filter((n) => contacts.every((c) => n.end <= c.start || n.start >= c.end));
+  return [...names, ...contacts].sort((a, b) => a.start - b.start);
+}
+const shape = (f) => (f.kind ? { kind: f.kind } : { suffix: f.suffix });
+
+/** What a hit taken out reads in the judges' copy. */
+export const removedWords = (h) => CONTACT_REMOVED[h.kind] || `${NAME_REMOVED}${h.suffix || ''}`;
 
 // A heading that is the book's own title, at the very top, is not the first CHAPTER heading.
 function isTitleLike(p, copy) {
@@ -126,10 +190,7 @@ function replaceSpan(runs, start, end, text) {
 /** Apply the "out" decisions to one text's spans (right to left, so offsets hold). */
 function applyToText(text, spans) {
   let t = text;
-  for (const s of [...spans].sort((a, b) => b.start - a.start)) {
-    const possessive = s.suffix || '';
-    t = `${t.slice(0, s.start)}${NAME_REMOVED}${possessive}${t.slice(s.end)}`;
-  }
+  for (const s of [...spans].sort((a, b) => b.start - a.start)) t = `${t.slice(0, s.start)}${removedWords(s)}${t.slice(s.end)}`;
   return t;
 }
 
@@ -146,10 +207,7 @@ export function judgesCopy(copy, synopsis, hits, decisions = {}, passages = {}) 
     if (p.k === 'break') return { k: 'break' };
     if (passages[i] === true || passages[String(i)] === true) return { k: p.k === 'h' ? 'h' : 'p', runs: [{ t: PASSAGE_REMOVED }] };
     let runs = p.runs;
-    for (const h of [...(byPara.get(i) || [])].sort((a, b) => b.start - a.start)) {
-      const possessive = h.suffix || '';
-      runs = replaceSpan(runs, h.start, h.end, `${NAME_REMOVED}${possessive}`);
-    }
+    for (const h of [...(byPara.get(i) || [])].sort((a, b) => b.start - a.start)) runs = replaceSpan(runs, h.start, h.end, removedWords(h));
     return { k: p.k, runs };
   });
   const synParas = String(synopsis || '').split(/\n+/);

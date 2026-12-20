@@ -225,7 +225,8 @@ export const allIn = (round, activeNos) => liveAssignments(round, activeNos).eve
 // ── marks, places and the cut ───────────────────────────────────────────────────────────────
 /** Compare two marks exactly, as fractions: > 0 when a is higher. */
 const cmp = (a, b) => a.sum * b.count - b.sum * a.count;
-export const markText = (m) => (m.count ? (Math.round((m.sum / m.count) * 10) / 10).toFixed(1) : '—');
+// FTO-3.6: shown to two decimals ('7.67', '7.50', '8.00'). Only for showing: places and cuts use cmp.
+export const markText = (m) => (m.count ? (Math.round((m.sum * 100) / m.count) / 100).toFixed(2) : '—');
 
 /**
  * The marks and the cut. → { rows: [{ no, scores: [{ uid, score, kind }], sum, count, mark, place,

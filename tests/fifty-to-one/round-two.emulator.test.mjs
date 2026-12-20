@@ -239,8 +239,8 @@ test('marks: the average of the judges who scored it, compared exactly; a step-a
   assert.deepEqual(res.shortlist, ['F2O-001', 'F2O-002', 'F2O-003', 'F2O-004', 'F2O-005', 'F2O-006', 'F2O-007', 'F2O-008', 'F2O-009', 'F2O-010']);
   assert.deepEqual([res.panel, res.final, !!res.withScoresIn], [[], true, false]);
   const row = (n) => res.rows.find((x) => x.no === n);
-  assert.deepEqual([row('F2O-010').mark, row('F2O-010').place, row('F2O-010').count, row('F2O-010').result], ['6.8', '10', 5, 'shortlist']);
-  assert.deepEqual([row('F2O-011').mark, row('F2O-011').place, row('F2O-011').count, row('F2O-011').result], ['6.8', '11', 4, 'out']);
+  assert.deepEqual([row('F2O-010').mark, row('F2O-010').place, row('F2O-010').count, row('F2O-010').result], ['6.80', '10', 5, 'shortlist']);
+  assert.deepEqual([row('F2O-011').mark, row('F2O-011').place, row('F2O-011').count, row('F2O-011').result], ['6.75', '11', 4, 'out']);
   assert.equal(row('F2O-011').scores[j0.uid], undefined, 'no score from the judge who stepped aside');
   assert.equal(res.rows.length, 25);
   // the record, and every judge's own scores for the founders

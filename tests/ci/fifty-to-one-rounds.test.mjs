@@ -95,10 +95,24 @@ test('the marks and the 25: the average of two or three scores, places with "="'
   const c = cut(r, new Set(list));
   assert.equal(c.longlist.length, 24, 'ten groups of three: the 25th place falls inside a tie of three');
   assert.deepEqual(c.tieReads, ['F2O-025', 'F2O-026', 'F2O-027']);
-  assert.deepEqual(c.rows.slice(23, 28).map((x) => [x.place, x.mark, x.result]), [['22=', '3.0', 'longlist'], ['25=', '2.0', 'tie_reading'], ['25=', '2.0', 'tie_reading'], ['25=', '2.0', 'tie_reading'], ['28=', '1.0', 'out']].map((x, i) => (i === 0 ? ['22=', '3.0', 'longlist'] : x)));
+  assert.deepEqual(c.rows.slice(23, 28).map((x) => [x.place, x.mark, x.result]), [['22=', '3.00', 'longlist'], ['25=', '2.00', 'tie_reading'], ['25=', '2.00', 'tie_reading'], ['25=', '2.00', 'tie_reading'], ['28=', '1.00', 'out']].map((x, i) => (i === 0 ? ['22=', '3.00', 'longlist'] : x)));
   assert.deepEqual(tieReadsToGive(r, c), ['F2O-025', 'F2O-026', 'F2O-027']);
-  assert.equal(markText({ sum: 19, count: 3 }), '6.3');
-  assert.equal(markText({ sum: 13, count: 2 }), '6.5');
+  assert.equal(markText({ sum: 19, count: 3 }), '6.33');
+  assert.equal(markText({ sum: 13, count: 2 }), '6.50');
+});
+
+test('FTO-3.6: marks shown to two decimals; places and the cut still from the exact fractions', () => {
+  assert.deepEqual([markText({ sum: 23, count: 3 }), markText({ sum: 15, count: 2 }), markText({ sum: 16, count: 2 }), markText({ sum: 20, count: 3 }), markText({ sum: 27, count: 4 }), markText({ count: 0 })],
+    ['7.67', '7.50', '8.00', '6.67', '6.75', '—']);
+  // equal fractions are a tie whatever the count; places come from the fractions, never the figure
+  const list = nos(4);
+  const r = roundWith({ ja: list, jb: list }, { 'F2O-001': { ja: 8, jb: 7 }, 'F2O-002': { ja: 7, jb: 8 }, 'F2O-003': { ja: 9, jb: 6 }, 'F2O-004': { ja: 7, jb: 7 } });
+  const c = cut(r, new Set(list), 2);
+  assert.deepEqual(c.rows.map((x) => [x.no, x.mark, x.place, x.result]), [
+    ['F2O-001', '7.50', '1=', 'tie_reading'], ['F2O-002', '7.50', '1=', 'tie_reading'], ['F2O-003', '7.50', '1=', 'tie_reading'], ['F2O-004', '7.00', '4', 'out'],
+  ]);
+  // nothing in the cut reads the shown figure
+  assert.ok(!/parseFloat|Number\(\s*\w+\.mark|\.mark\s*[<>]/.test(cut.toString()), 'the cut compares sums and counts');
 });
 
 test('a tie at 25th: given third readings; settled by them, or left to the panel', () => {
@@ -180,7 +194,7 @@ test('FTO-4.1 marks: the average of the judges who scored it, compared exactly; 
   const c = cut(r, active, 10, { tieReadings: false, label: 'shortlist' });
   assert.deepEqual(c.longlist, nos(10));
   const row = (n) => c.rows.find((x) => x.no === n);
-  assert.deepEqual([row('F2O-010').mark, row('F2O-010').place, row('F2O-011').mark, row('F2O-011').place, row('F2O-011').result], ['6.8', '10', '6.8', '11', 'out'], 'the same to one place, apart exactly');
+  assert.deepEqual([row('F2O-010').mark, row('F2O-010').place, row('F2O-011').mark, row('F2O-011').place, row('F2O-011').result], ['6.80', '10', '6.75', '11', 'out'], 'apart exactly, and shown to two places (FTO-3.6)');
   // a tie across 10th: no tie readings, the panel at once
   scores['F2O-011'] = { ja: 7, jb: 7, jc: 7, jd: 7 };
   scores['F2O-010'] = { ja: 7, jb: 7, jc: 7, jd: 7, je: 7 };

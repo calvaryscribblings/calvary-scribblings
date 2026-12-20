@@ -629,8 +629,8 @@ test('FTO-2.7: a standard reason, previewed in the writer’s words, for a found
 
 // ── FTO-3.1: the names check, the word counts and the door check ───────────────────────────
 const NOVEL = readFileSync(new URL('./files/salt-road.pandoc.docx', import.meta.url));
-async function enterNovel(w) {
-  const form = entryBlob(goodFields({ fullName: 'Ada Q. Nwosu', title: 'The Salt Road', synopsis: 'A synopsis, by Ada Nwosu, of a road.' }), NOVEL, 'salt-road.docx', DOCX);
+async function enterNovel(w, synopsis = 'A synopsis, by Ada Nwosu, of a road.') {
+  const form = entryBlob(goodFields({ fullName: 'Ada Q. Nwosu', title: 'The Salt Road', synopsis }), NOVEL, 'salt-road.docx', DOCX);
   const res = await handleEnter({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/enter', { method: 'POST', headers: { authorization: `Bearer ${w.idToken}` }, body: form }) }, { now: IN_WINDOW });
   return (await res.json()).entryNo;
 }
@@ -654,7 +654,10 @@ test('FTO-3.1: the names keeper clears a reading copy, hit by hit, as part 5 of 
   await expect(card).toContainText('Writer: Ada Q. Nwosu · no pen name');
   await expect(card).toContainText('4 to check');
   await expect(card.locator('[data-hit]')).toHaveCount(4);
-  await expect(card.locator('[data-hit]').nth(1)).toContainText('TITLE PAGE');
+  // FTO-3.6: grouped under the word each matched, in the names' order; reading order inside
+  await expect(card.locator('[data-names-group] h3')).toHaveText(['Ada Q. Nwosu · 1', 'Ada Nwosu · 1', 'Ada · 1', 'Nwosu · 1']);
+  await expect(card.locator('[data-hit]').nth(0)).toContainText('TITLE PAGE');
+  await expect(card.locator('[data-hit]').nth(1)).toContainText('SYNOPSIS');
   await expect(card.locator('[data-hit]').nth(2)).toContainText(/PAGE \d+, IN THE TEXT/);
   await expect(card.getByRole('button', { name: 'Clear for the judges' })).toBeDisabled();
   await expect(card).toContainText('4 left to check.');
@@ -688,6 +691,40 @@ test('FTO-3.1: the names keeper clears a reading copy, hit by hit, as part 5 of 
   await expect(fp.locator('[data-names-check]')).toHaveCount(0);
   await expect(fp.locator('main')).not.toContainText('Nwosu');
   await ctx.close();
+});
+
+test('FTO-3.6: emails, links and handles in their own group, after the names; each with its own actions; clearing waits on them', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  expect(await enterNovel(await tokenFor(), 'A synopsis, by Ada Nwosu, of a road. Write to ada.nwosu@example.co.uk, read www.salt-road.ink, or follow @salt_road.')).toBe('F2O-001');
+  const k = await keeperFor(f);
+  expect((await copiesTick()).made).toBe(1);
+  await wire(page, { now: IN_WINDOW + 180_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, k.uid);
+  const card = page.locator('[data-names-check] [data-names-entry="F2O-001"]');
+  await expect(card.locator('[data-names-group] h3')).toHaveText(['Ada Q. Nwosu · 1', 'Ada Nwosu · 1', 'Ada · 1', 'Nwosu · 1', 'Emails, links and handles · 3']);
+  const contacts = card.locator('[data-names-group="contact"]');
+  await expect(contacts.locator('[data-hit]')).toHaveCount(3);
+  await expect(contacts.locator('[data-hit]').nth(0)).toHaveAttribute('data-kind', 'email');
+  await expect(contacts.locator('[data-hit]').nth(1)).toHaveAttribute('data-kind', 'link');
+  await expect(contacts.locator('[data-hit]').nth(2)).toHaveAttribute('data-kind', 'handle');
+  await expect(contacts.locator('[data-hit]').nth(0)).toContainText('SYNOPSIS');
+  await expect(contacts.locator('[data-hit]').nth(0).locator('mark')).toHaveText('ada.nwosu@example.co.uk');
+  await expect(contacts.locator('[data-hit]').nth(0)).toContainText('Write to');
+  await expect(card).toContainText('7 to check');
+  // every name out; the contacts still open: Clear waits
+  for (const g of await card.locator('[data-names-group]:not([data-names-group="contact"]) [data-hit]').all()) await g.getByRole('button', { name: 'Take it out' }).click();
+  await expect(card).toContainText('3 left to check.');
+  await expect(card.getByRole('button', { name: 'Clear for the judges' })).toBeDisabled();
+  // one at a time, with Undo; nothing decided for the group
+  await contacts.locator('[data-hit]').nth(0).getByRole('button', { name: 'Take it out' }).click();
+  await expect(contacts.locator('[data-decision="out"]')).toHaveCount(1);
+  await expect(contacts.locator('[data-decision="open"]')).toHaveCount(2);
+  await contacts.locator('[data-hit]').nth(0).getByRole('button', { name: 'Undo' }).click();
+  await expect(card).toContainText('3 left to check.');
+  for (const i of [0, 1]) await contacts.locator('[data-hit]').nth(i).getByRole('button', { name: 'Take it out' }).click();
+  await contacts.locator('[data-hit]').nth(2).getByRole('button', { name: 'Not the writer’s name' }).click();
+  await card.getByRole('button', { name: 'Clear for the judges' }).click();
+  await expect(page.locator('[data-names-check] [data-names-entry="F2O-001"]')).toHaveAttribute('data-copy-state', 'cleared');
 });
 
 test('FTO-3.1, ruling 5: a scanned PDF is turned away at the form with Ikenna’s words', async ({ page }) => {
@@ -838,6 +875,8 @@ test('FTO-3.2: the founders’ view as part 4: sealed progress while open, then 
   await expect(result).toContainText('Closed.');
   await expect(result.locator('[data-result-row]')).toHaveCount(4);
   await expect(result.locator('[data-result-row]').first()).toContainText('Longlist');
+  // FTO-3.6: every mark to two decimals
+  for (const t of await result.locator('[data-mark]').allTextContents()) expect(t).toMatch(/^\d+\.\d{2}$/);
   await expect(result.locator('[data-by-judge]')).toContainText('Ezioma Kalu');
   await expect(result.locator('[data-by-judge]')).toContainText(`${firstNo} 9`);
   await expect(result.getByRole('button', { name: 'Copy the longlist, titles only' })).toBeEnabled();

@@ -13,6 +13,7 @@
 // ties: a tie across the cut left for the panel's vote, recorded here, with who recorded it and when.
 
 import { useEffect, useState, useCallback } from 'react';
+import { markText } from '../../lib/fiftyToOneRounds';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const CZ = 'Cinzel, Georgia, serif';
@@ -326,7 +327,7 @@ function Rows({ rows, labels }) {
               <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 14, fontWeight: 700, color: '#4A1A85' }}>{x.no}</td>
               <th scope="row" style={{ ...S.td, ...c, fontWeight: 700, fontStyle: 'italic' }}>{x.title}</th>
               <td style={{ ...S.td, ...c }}>{Object.values(x.scores).join(', ') || '—'}</td>
-              <td style={{ ...S.td, ...c, fontWeight: 700 }}>{x.mark}</td>
+              <td style={{ ...S.td, ...c, fontWeight: 700 }} data-mark>{Number.isFinite(x.sum) && Number.isFinite(x.count) ? markText(x) : x.mark}</td>
               <td style={{ ...S.td, ...c, fontSize: 18, fontWeight: 700, color: tie ? '#5C4A12' : x.result === 'out' ? '#5E5470' : '#2A0B4F', fontStyle: x.result === 'out' ? 'italic' : undefined }}>{labels[x.result]}{x.byPanel ? ' (the panel)' : ''}</td>
             </tr>
           );

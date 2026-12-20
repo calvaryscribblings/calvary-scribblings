@@ -488,6 +488,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
 | 4 | The admin list shows each entry's **word count from its reading copy**, beside the writer's own. |
 | 5 | A file with **no readable text**, such as a scanned PDF, is turned away at the form: "We can’t read any text in this file. Send it as a .docx, or as a PDF saved from your writing software rather than scanned." |
 
+### Ruling for FTO-3.6 (Ikenna)
+
+| | ruling |
+|---|---|
+| 48 | Where the names keeper takes out an email, a link or an @handle, the judges' copy reads **"[email removed]"**, **"[link removed]"** or **"[handle removed]"**, as a name reads "[name removed]". |
+
 ### Reading copies (FTO-3.1)
 
 - **Made by the scheduled job, under Node, never in a Function**: the job can take as long as a copy
@@ -535,20 +541,38 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   possessives included (Nwosu's, Nwosu’s, Jones', Nwosus'). A character who shares the name is a hit
   too. Each hit shows six words either side and where it is: the **title page** (before the first
   chapter heading) or **PAGE n**, counted at 300 words a page, or the **synopsis**.
+- **Emails, links and @handles** (FTO-3.6), found by the same search in each copy and its synopsis:
+  email addresses; links (http and https addresses, www. addresses, and bare domains such as
+  name.co.uk, under a fixed list of endings so ordinary prose with a missed space isn't a link); and
+  @handles (an @ and 2 to 30 letters, digits, dots or underscores, not part of an email). A full stop,
+  comma, colon or closing quote after a link or handle isn't part of it. The writer's name inside an
+  email, link or handle is found **once**, as the contact. A contact hit carries `kind` (`email`,
+  `link`, `handle`) in the hits file; a name hit has none.
+- **Grouped by word** (FTO-3.6, `app/lib/fiftyToOneNames.js`): the hits sit under the word they
+  matched, headed with the word and its count ("Nwosu · 12"), in this order: the full name, the pen
+  name, the first-and-last form, then each part (the full name's, then the pen name's); then
+  **"Emails, links and handles · n"**. A possessive goes under its word. Inside a group the hits are in
+  reading order: the title page, then PAGE n, then the synopsis, each with its six words either side
+  and its place. Every hit keeps its own actions; **nothing is decided for a whole group**, and the
+  progress line counts every hit in every group.
 - **For the names keeper only** (`POST /api/fifty-to-one/names-check`; founders 403): "Take it out",
   "Not the writer’s name", "Undo"; "Read the whole copy" with "Take this paragraph out" (ruling 3);
-  "Clear for the judges" once every hit is settled, with the progress line ("41 of 47 cleared");
+  "Clear for the judges" once every hit is settled, contacts included, with the progress line ("41 of 47 cleared");
   "Reopen" at any time. Every view of names, and every read of a copy, is logged.
 - **Decisions** live in `fifty_to_one/names_check/{no}` (`decisions`, `passages`, `version`,
   `cleared`); the hits themselves, with their surrounding words, live only in the bucket (entry text
   never enters the database or its backups). Decisions are refused on a cleared copy.
 - **The judges' copy:** on clearing, the job writes `copies/{no}/judges-v{version}.json`: every name
-  taken out reads "[name removed]", every passage "[passage removed]", and the cuts at the first 5,000
+  taken out reads "[name removed]", every email, link or handle "[email removed]", "[link removed]" or
+  "[handle removed]" (ruling 48), every passage "[passage removed]", and the cuts at the first 5,000
   and 15,000 words, each at the nearest paragraph end (a tie goes to the later end). **The judging
   build reads only this file**, and only while the copy is cleared. Reopening deletes it at once; a
   reopen that lands while the job writes makes the job delete what it just wrote.
 - **Founders** see each copy's state on the list (not made yet, couldn't be made, to check, cleared)
-  and its word count; never a name.
+  and its word count; never a name, and never an email, link or handle.
+- **Copies made before FTO-3.6** keep the hits they were made with: the job finds hits once, when it
+  makes a copy, and makes one again only when the manuscript changes. A test copy cleared before
+  FTO-3.6 stays cleared, and its judges' copy stays as written. No real entry existed then.
 
 ### Real word counts (ruling 4) and the door check (ruling 5)
 
@@ -611,7 +635,10 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
 - **An entry ruled ineligible or withdrawn** after the round opens leaves every pile, and its scores
   don't count (the round reads "in the running" live: standing and not ineligible).
 - **Closing** (founders): from 00:00 Mon 25 Jan, once every score and third read is in. Each entry's
-  mark is the average of its two or three scores, compared exactly (as fractions); the 25 highest make
+  mark is the average of its two or three scores, compared exactly (as fractions), and **shown to two
+  decimals** ("7.67", "7.50", "8.00"; FTO-3.6, `markText`), in round one's and round two's results and
+  the test round's, worked out from the stored sum and count; places and the cuts come from the
+  fractions, never from the shown figure. The 25 highest make
   the longlist. **A tie at 25th** (rule 8.3): each tied entry with only two scores goes to the least busy
   judge who hasn't read it (`kind: 'tie'`), the round shows "settling", and closing again once they are in
   settles the cut; a tie still across it is marked **"Tie: panel votes"**. The result (`rounds/one/result`):

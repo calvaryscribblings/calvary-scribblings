@@ -5,11 +5,14 @@
 // its writer's name: every hit the job found gets "Take it out" or "Not the writer’s name", each with
 // "Undo"; "Read the whole copy" lets her take out a whole paragraph that would give the writer away
 // (ruling 3); "Clear for the judges" works once every hit is settled, and a cleared copy can be reopened.
+// FTO-3.6: the hits are grouped under the word they matched ("Nwosu · 12"), names first, then
+// "Emails, links and handles"; each hit keeps its own actions, and nothing is decided for a group.
 // The server decides who may see this (functions/api/fifty-to-one/names-check.js): founders get 403.
 // The copy and its hits are files the scheduled job prepared, streamed through as they are.
 
 import { useEffect, useState, useCallback } from 'react';
 import { COPY_FAIL_WORDS } from '../../lib/fiftyToOneJudging';
+import { groupHits, groupHead } from '../../lib/fiftyToOneNames';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const CZ = 'Cinzel, Georgia, serif';
@@ -27,6 +30,7 @@ const S = {
   badge: { display: 'inline-flex', alignItems: 'center', minHeight: 30, padding: '0 12px', borderRadius: 999, background: '#FFF6DB', border: '1px solid #C9A84C', fontSize: 15, fontWeight: 700, color: '#5C4A12' },
   hit: { marginTop: 12, border: '1px solid #E4D8EF', borderRadius: 12, padding: 16 },
   hitOpen: { border: '1.5px solid #C9A84C' },
+  group: { margin: '28px 0 0', fontFamily: CZ, fontSize: 15, fontWeight: 700, letterSpacing: 1.5, color: '#2A0B4F', borderBottom: '1px solid #E4D8EF', paddingBottom: 6 },
   where: { margin: 0, fontFamily: CZ, fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: '#4A1A85' },
   text: { margin: '8px 0 0', fontSize: 19, fontWeight: 500, lineHeight: 1.45 },
   mark: { background: '#F5E7B8', color: '#1F1430', padding: '0 3px', borderRadius: 3 },
@@ -123,28 +127,33 @@ function Entry({ user, row, onChanged }) {
         </div>
         {!cleared && total - settled > 0 && <span style={S.badge}>{total - settled} to check</span>}
       </div>
-      {(hits || []).map((h) => {
-        const d = decisions[h.key];
-        return (
-          <div key={h.key} style={{ ...S.hit, ...(d ? {} : S.hitOpen) }} data-hit={h.key} data-decision={d || 'open'}>
-            <p style={S.where}>{WHERE(h)}</p>
-            <p style={S.text}>
-              …{h.before ? `${h.before} ` : ''}
-              {d === 'out' ? <s style={{ color: '#5E5470' }}>{h.match}</s> : <mark style={S.mark}>{h.match}</mark>}
-              {h.after ? ` ${h.after}` : ''}…
-            </p>
-            {d ? (
-              <p style={S.done}><Tick />{d === 'out' ? 'Taken out' : 'Not the writer’s name'}
-                {!cleared && <button type="button" disabled={busy} style={S.link} onClick={() => act({ action: 'decide', key: h.key, decision: null })}>Undo</button>}</p>
-            ) : (
-              <div style={S.btns}>
-                <button type="button" disabled={busy || cleared} style={S.primary} onClick={() => act({ action: 'decide', key: h.key, decision: 'out' })}>Take it out</button>
-                <button type="button" disabled={busy || cleared} style={S.ghost} onClick={() => act({ action: 'decide', key: h.key, decision: 'keep' })}>Not the writer’s name</button>
+      {groupHits(hits || [], row.names).map((g) => (
+        <section key={g.key} data-names-group={g.key} data-group-count={g.count} aria-label={groupHead(g)}>
+          <h3 style={S.group}>{groupHead(g)}</h3>
+          {g.hits.map((h) => {
+            const d = decisions[h.key];
+            return (
+              <div key={h.key} style={{ ...S.hit, ...(d ? {} : S.hitOpen) }} data-hit={h.key} data-decision={d || 'open'} {...(h.kind ? { 'data-kind': h.kind } : {})}>
+                <p style={S.where}>{WHERE(h)}</p>
+                <p style={S.text}>
+                  …{h.before ? `${h.before} ` : ''}
+                  {d === 'out' ? <s style={{ color: '#5E5470' }}>{h.match}</s> : <mark style={S.mark}>{h.match}</mark>}
+                  {h.after ? ` ${h.after}` : ''}…
+                </p>
+                {d ? (
+                  <p style={S.done}><Tick />{d === 'out' ? 'Taken out' : 'Not the writer’s name'}
+                    {!cleared && <button type="button" disabled={busy} style={S.link} onClick={() => act({ action: 'decide', key: h.key, decision: null })}>Undo</button>}</p>
+                ) : (
+                  <div style={S.btns}>
+                    <button type="button" disabled={busy || cleared} style={S.primary} onClick={() => act({ action: 'decide', key: h.key, decision: 'out' })}>Take it out</button>
+                    <button type="button" disabled={busy || cleared} style={S.ghost} onClick={() => act({ action: 'decide', key: h.key, decision: 'keep' })}>Not the writer’s name</button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </section>
+      ))}
       {copy && (
         <div style={{ ...S.hit, maxHeight: 520, overflow: 'auto' }} data-whole-copy>
           <p style={S.where}>THE WHOLE COPY · {copy.words?.toLocaleString('en-GB')} WORDS</p>

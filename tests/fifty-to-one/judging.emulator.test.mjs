@@ -291,7 +291,7 @@ test('closing: from 00:00 on 25 January, once every score is in; the marks and t
   assert.ok(res.longlist.includes('F2O-026') && !res.longlist.includes('F2O-025'));
   assert.deepEqual(res.panel, []);
   const row = res.rows.find((x) => x.no === 'F2O-026');
-  assert.deepEqual([row.count, row.mark, Object.keys(row.scores).length], [3, '4.0', 3], 'the average of its three scores');
+  assert.deepEqual([row.count, row.mark, Object.keys(row.scores).length], [3, '4.00', 3], 'the average of its three scores');
   // every judge's own scores, for founders
   for (const j of judges) assert.ok(res.rows.some((x) => x.scores[j.uid] !== undefined), j.uid);
   assert.equal(res.rows[0].title, 'An Invented Title 1');
