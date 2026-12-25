@@ -174,16 +174,20 @@ test('the story page: Save for offline and Gift this story in one ink-gold group
   expect(refused.filter((h) => /firebasedatabase|firebaseio/.test(h))).toEqual([]);
 });
 
-test('the story page, signed out or not a founder: no Gift pill before launch', async ({ page }) => {
+// GIFT-6: launched (25 Dec 2026). The pill shows signed out and to any reader. The unlaunched path (no
+// pill for a non-founder) is built into the page as GIFTS_LAUNCHED, so it is proved where the switch can
+// be given explicitly: canUseGifts(uid, false) in tests/ci/gifts.test.mjs.
+test('the story page, signed out or not a founder: the Gift pill shows, now that gifts have launched', async ({ page }) => {
   await fence(page);
   await mock(page, {});
   await page.goto(`/stories/${SLUG}`);
   await decline(page);
   await expect(page.locator('[data-story-pills]')).toBeVisible();
-  await expect(page.locator('[data-gift-pill]')).toHaveCount(0);
+  await expect(page.locator('[data-gift-pill]')).toHaveCount(1);
   await signIn(page, READER);
   await page.waitForTimeout(1500);
-  await expect(page.locator('[data-gift-pill]')).toHaveCount(0);
+  await expect(page.locator('[data-gift-pill]')).toHaveCount(1);
+  await expect(page.locator('[data-gift-pill]')).toBeVisible();
 });
 
 // ═══ the sheet ═════════════════════════════════════════════════════════════════════════════

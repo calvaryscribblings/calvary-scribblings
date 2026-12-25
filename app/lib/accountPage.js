@@ -43,7 +43,8 @@ export const ACCOUNT_LINKS = Object.freeze([
 
 /** The name as /profile shows it: the profile's, then the sign-in's, then "Reader". */
 /** The ways on this reader sees: every one, bar a founders-only one before gifts launch. */
-export const visibleAccountLinks = (uid) => ACCOUNT_LINKS.filter((l) => !l.founders || canUseGifts(uid));
+// `launched` is for the tests (GIFT-6: the unlaunched path, proved against an explicit false).
+export const visibleAccountLinks = (uid, launched) => ACCOUNT_LINKS.filter((l) => !l.founders || canUseGifts(uid, launched));
 
 export function accountName(profileName, authName) {
   for (const n of [profileName, authName]) if (typeof n === 'string' && n.trim()) return n.trim();

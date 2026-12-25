@@ -110,8 +110,9 @@ const tokenOf = (giftId) => signGiftToken(ENV, giftId);
 
 // GIFT-4: while GIFTS_LAUNCHED is off, checkout answers founders only WHATEVER GIFTS_ON_SALE says. A
 // non-founder is refused (403 not_yet) before the limiter, the database and any provider: on both
-// rails, in every currency, with the switch on and off, as a listed test buyer on test keys, and
-// through the Function's own defaults (the module's switches, exactly as onRequestPost runs it).
+// rails, in every currency, with the sale switch on and off, and as a listed test buyer on test keys.
+// Then, through the Function's own defaults (launched, GIFT-6, 25 Dec 2026), the same reader reaches
+// the provider: the unlaunched path is proved against an explicit `launched: false`.
 test('GIFT-4: until launch, checkout is founders only whatever GIFTS_ON_SALE says; a non-founder never reaches a provider', async () => {
   await put(`ops/test_buyers/${reader.uid}`, true);   // test keys + a listed test buyer: still refused
   const direct = async (who, body, opts) => {
@@ -120,7 +121,7 @@ test('GIFT-4: until launch, checkout is founders only whatever GIFTS_ON_SALE say
       { limit: async () => { limited++; return { ok: true }; }, ...opts });
     return { status: res.status, body: await res.json(), limited };
   };
-  const runs = [{ launched: false, onSale: true }, { launched: false, onSale: false }, {} /* the deployed defaults */];
+  const runs = [{ launched: false, onSale: true }, { launched: false, onSale: false }, { launched: false } /* the sale switch at its deployed value */];
   for (const opts of runs) {
     for (const currency of ['gbp', 'usd', 'ngn']) {
       for (const extra of [{}, { idToken: reader.idToken }, { free: true, uid: FOUNDER_UIDS[0] }]) {
@@ -140,6 +141,10 @@ test('GIFT-4: until launch, checkout is founders only whatever GIFTS_ON_SALE say
   const d = await direct(sender, { action: 'checkout', slug: SLUG, currency: 'gbp' }, {});
   assert.equal(d.status, 200, 'the deployed defaults: on sale, founders through');
   assert.deepEqual([stripeCalls.length, paystackCalls.length], [2, 1]);
+  // GIFT-6: the deployed defaults are launched, so a reader now reaches the provider too
+  const r = await direct(reader, { action: 'checkout', slug: SLUG, currency: 'gbp' }, {});
+  assert.equal(r.status, 200, 'launched: a reader through');
+  assert.deepEqual([stripeCalls.length, paystackCalls.length], [3, 1]);
 });
 
 test('checkout is refused while GIFTS_ON_SALE is off, before any provider is called', async () => {

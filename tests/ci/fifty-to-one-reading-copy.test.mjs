@@ -258,6 +258,26 @@ test('FTO-3.6: each contact pattern found, and missed where it should be', () =>
   assert.deepEqual(kinds('The end.Then e.g. Mr. Q walked 3.5 miles at 10.30, i.e. far. She said: “No.” A @ sign alone, and user@host with no ending.'), []);
 });
 
+test('GIFT-6: the new endings, each found and missed; be, me, so and to only in lower case', () => {
+  const links = (t) => findContacts(t).filter((c) => c.kind === 'link').map((c) => c.match);
+  // found: each new ending, bare, with a path, and (all but be) in any case
+  for (const [t, want] of [
+    ['Find me at linktr.ee/ada.', 'linktr.ee/ada'], ['Watch youtu.be/x1y2, then.', 'youtu.be/x1y2'], ['I post on ada.bsky.social now.', 'ada.bsky.social'],
+    ['Short: goo.gl/abc.', 'goo.gl/abc'], ['From salt.edu, today.', 'salt.edu'], ['See data.gov.', 'data.gov'], ['At europa.eu.', 'europa.eu'],
+    ['LINKTR.EE/ADA, shouted.', 'LINKTR.EE/ADA'], ['Goo.GL/x is short.', 'Goo.GL/x'], ['Bsky.Social is new.', 'Bsky.Social'], ['Salt.EDU, Data.Gov and Europa.EU.', 'Salt.EDU'],
+    ['ada.me and saltroad.so', 'ada.me'], ['go to ink.to/x.', 'ink.to/x'], ['plain came.be here', 'came.be'],
+  ]) assert.ok(links(t).includes(want), `${t} → ${want} (got ${JSON.stringify(links(t))})`);
+  assert.deepEqual(links('Salt.EDU, Data.Gov and Europa.EU.'), ['Salt.EDU', 'Data.Gov', 'Europa.EU']);
+  assert.deepEqual(links('ada.me and saltroad.so'), ['ada.me', 'saltroad.so']);
+  // missed: a capital after a missed space stays prose for the English-word endings
+  for (const t of ['She came.Be quiet, he said.', 'Ada.Me, she thought.', 'And so.So it went.', 'He went home.To bed.', 'Youtu.Be', 'A.BE', 'came.TO']) assert.deepEqual(links(t), [], t);
+  // missed: in and it are not endings; the old prose cases still aren't links
+  for (const t of ['He was done.In the morning.', 'She had it.It was hers.', 'The end.Then e.g. Mr. Q walked 3.5 miles.']) assert.deepEqual(links(t), [], t);
+  assert.deepEqual(links('the end.Then'), [], '‘end.Then’ is still not a link');
+  // a handle or email under the new endings is still a handle or an email
+  assert.deepEqual(findContacts('Mail ada@salt.ee or @ada.bsky.social.').map((c) => [c.kind, c.match]), [['email', 'ada@salt.ee'], ['handle', '@ada.bsky.social']]);
+});
+
 test('FTO-3.6: the writer’s name inside an email, a link or a handle is found once, in the contact group', () => {
   const N = { fullName: 'Ada Nwosu' };
   const c = copyOf({ k: 'h', runs: [{ t: 'Chapter One' }] }, 'Mail ada.nwosu@example.test, visit https://example.test/ada-nwosu, www.adanwosu.ink or ada-nwosu.co.uk, and follow @ada_nwosu. Ada waved.');

@@ -15,17 +15,15 @@ const src = (p) => readFileSync(new URL(p, ROOT), 'utf8');
 const deckGiftLines = () => src('audit/membership-copy-deck.md').split('\n')
   .map((l) => /^>\s?(.*)\{\{gifts-launch\}\}\s*$/.exec(l)).filter(Boolean).map((m) => m[1].trim());
 
-describe('before the launch: no gift line anywhere on the page', () => {
-  test('the switch is off today', () => assert.equal(GIFTS_LAUNCHED, false));
-  test('the perk lines and Give a story are null, by default and explicitly', () => {
-    for (const tier of ['free', 'gold', 'platinum']) {
-      assert.equal(giftPerkLine(tier), null);
-      assert.equal(giftPerkLine(tier, false), null);
-    }
-    for (const c of ['gbp', 'usd', 'ngn']) {
-      assert.equal(giveLine(c), null);
-      assert.equal(giveLine(c, false), null);
-    }
+describe('unlaunched (explicit false): no gift line anywhere on the page', () => {
+  test('GIFT-6: the switch is on (Ikenna, 25 Dec 2026)', () => assert.equal(GIFTS_LAUNCHED, true));
+  test('the perk lines and Give a story are null when unlaunched', () => {
+    for (const tier of ['free', 'gold', 'platinum']) assert.equal(giftPerkLine(tier, false), null);
+    for (const c of ['gbp', 'usd', 'ngn']) assert.equal(giveLine(c, false), null);
+  });
+  test('by default (launched) they are the launched words', () => {
+    for (const tier of ['free', 'gold', 'platinum']) assert.equal(giftPerkLine(tier), giftPerkLine(tier, true));
+    for (const c of ['gbp', 'usd', 'ngn']) assert.equal(giveLine(c), giveLine(c, true));
   });
 });
 

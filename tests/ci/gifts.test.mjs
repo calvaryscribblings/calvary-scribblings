@@ -158,10 +158,15 @@ describe('the note, what can be gifted, the opening line, the sender’s name', 
 });
 
 describe('the switch and the grant', () => {
-  test('until launched, founders only', () => {
-    assert.equal(GIFTS_LAUNCHED, false);
+  test('GIFT-6: launched (Ikenna, 25 Dec 2026): everyone by default', () => {
+    assert.equal(GIFTS_LAUNCHED, true);
     assert.equal(canUseGifts(FOUNDER_UIDS[0]), true);
-    assert.equal(canUseGifts('someReaderUid'), false);
+    assert.equal(canUseGifts('someReaderUid'), true);
+  });
+  test('unlaunched (explicit false), founders only: the path the switch would return to', () => {
+    assert.equal(canUseGifts(FOUNDER_UIDS[0], false), true);
+    assert.equal(canUseGifts('someReaderUid', false), false);
+    for (const v of [undefined, null, 0, 'true', 1]) assert.equal(canUseGifts('someReaderUid', v), v === undefined, `launched=${String(v)}: only true opens it (undefined takes the default)`);
   });
   test('the grant /api/story reads', () => {
     assert.equal(giftGrantPath('abc', 'a-story'), 'gift_grants/abc/a-story');
@@ -181,9 +186,9 @@ import { isBookPayment } from '../../functions/api/bookstore/stripe-webhook.js';
 import { GROUP_CAP } from '../../app/lib/searchIndex.js';
 
 describe('GIFT-2: paid gifts, pure', () => {
-  test('GIFT-4: on sale (Ikenna’s word, 19 Dec 2026), and still founders only: GIFTS_LAUNCHED is off', () => {
+  test('GIFT-4: on sale (Ikenna’s word, 19 Dec 2026); GIFT-6: launched (25 Dec 2026)', () => {
     assert.equal(GIFTS_ON_SALE, true);
-    assert.equal(GIFTS_LAUNCHED, false);
+    assert.equal(GIFTS_LAUNCHED, true);
   });
   test('GIFT-4: checkout is gated on the founder check before any provider, and no other checkout can start a gift payment', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
@@ -305,8 +310,10 @@ describe('GIFT-3: the sheet’s and page’s words', () => {
     assert.equal(sentState({ state: 'opened', openedAt: Date.parse('2026-12-19T12:00:00Z') }), 'Opened 19 December');
     assert.equal(sentState({ state: 'cancelled' }), 'Withdrawn');
   });
-  test('/account’s fifth way on: founders only until gifts launch', () => {
+  test('/account’s fifth way on: everyone since the launch (GIFT-6); founders only when unlaunched', () => {
     assert.deepEqual(visibleAccountLinks(FOUNDER_UIDS[0]).map((l) => l.href), ACCOUNT_LINKS.map((l) => l.href));
-    assert.ok(!visibleAccountLinks('someReaderUid').some((l) => l.href === '/gifts'));
+    assert.deepEqual(visibleAccountLinks('someReaderUid').map((l) => l.href), ACCOUNT_LINKS.map((l) => l.href));
+    assert.deepEqual(visibleAccountLinks(FOUNDER_UIDS[0], false).map((l) => l.href), ACCOUNT_LINKS.map((l) => l.href));
+    assert.ok(!visibleAccountLinks('someReaderUid', false).some((l) => l.href === '/gifts'));
   });
 });

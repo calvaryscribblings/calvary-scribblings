@@ -77,13 +77,19 @@ export function findIn(text, re) {
 
 // ── contacts (FTO-3.6) ──────────────────────────────────────────────────────────────────────
 // Bare domains are found only under these endings, so "end.Then" with a space missed is not a link.
-const TLDS = 'com|net|org|info|biz|io|co|uk|ng|me|app|dev|blog|xyz|online|site|art|ink|page|ca|au|ie|us|za|gh|ke|de|fr|tv|ly|link|bio|studio|life|world|email|press|news|store|shop|ai|so|to|fm|substack';
+// GIFT-6 added ee, gl, social, edu, gov and eu (linktr.ee, goo.gl, bsky.social), and be (youtu.be).
+// "in" and "it" are left out: they're English words. These match in any case:
+const TLDS = 'com|net|org|info|biz|io|co|uk|ng|app|dev|blog|xyz|online|site|art|ink|page|ca|au|ie|us|za|gh|ke|de|fr|tv|ly|link|bio|studio|life|world|email|press|news|store|shop|ai|fm|substack|ee|gl|social|edu|gov|eu';
+// …and these, which are also English words, only in lower case, as real addresses are written, so a
+// missed space before a capital ("came.Be", "home.To") stays prose:
+const TLDS_LOWER = 'be|me|so|to';
 const LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?';
 export const CONTACT_PATTERNS = Object.freeze({
   email: new RegExp(`(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@${LABEL}(?:\\.${LABEL})*\\.[A-Za-z]{2,}(?![A-Za-z0-9-])`, 'g'),
   url: /(?<![\p{L}\p{N}])https?:\/\/[^\s<>"]+/giu,
   www: /(?<![\p{L}\p{N}.\/@-])www\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[^\s<>"]*/giu,
   domain: new RegExp(`(?<![\\p{L}\\p{N}@./_-])(?:${LABEL}\\.)+(?:${TLDS})(?![\\p{L}\\p{N}_-])(?:/[^\\s<>"]*)?`, 'giu'),
+  domainLower: new RegExp(`(?<![\\p{L}\\p{N}@./_-])(?:${LABEL}\\.)+(?:${TLDS_LOWER})(?![\\p{L}\\p{N}_-])(?:/[^\\s<>"]*)?`, 'gu'),
   handle: /(?<![A-Za-z0-9._%+@-])@[A-Za-z0-9._]+/g,
 });
 
@@ -115,6 +121,7 @@ export function findContacts(text) {
   take(CONTACT_PATTERNS.url, 'link', trimLink);
   take(CONTACT_PATTERNS.www, 'link', trimLink);
   take(CONTACT_PATTERNS.domain, 'link', trimLink);
+  take(CONTACT_PATTERNS.domainLower, 'link', trimLink);
   // an @handle: 2 to 30 after the @, a sentence's full stop left off; longer is not a handle
   take(CONTACT_PATTERNS.handle, 'handle', (s) => { const h = s.replace(/\.+$/, ''); return h.length >= 3 && h.length <= 31 ? h : ''; });
   return kept.sort((a, b) => a.start - b.start);
