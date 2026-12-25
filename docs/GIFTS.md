@@ -4,7 +4,8 @@ A reader gifts one story to one other reader, as The Atlantic's gift links work.
 was the recon; **GIFT-1** built the server (records, link, free gifts, accepting, the grant), with nothing
 visible to readers. **GIFT-2** built paying (switched off: `GIFTS_ON_SALE`), the payment ledger that closed
 the two pass holes, and ruling 25. **GIFT-3** built the screens (below). **GIFT-4** turned `GIFTS_ON_SALE` on,
-with checkout still founders only until `GIFTS_LAUNCHED`, for Ikenna's live £1 and ₦300 test (below). Code: `app/lib/gifts.js` (pure),
+with checkout still founders only until `GIFTS_LAUNCHED`, for Ikenna's live £1 and ₦300 test (below). **GIFT-6**
+turned `GIFTS_LAUNCHED` on for everyone (25 Dec 2026, below). Code: `app/lib/gifts.js` (pure),
 `functions/api/gifts.js` (the endpoint), `functions/api/story.js` (the grant). Tests:
 `tests/ci/gifts.test.mjs`, `tests/ci/gifts-story.test.mjs`, `tests/gifts/gifts.emulator.test.mjs`
 (`npm run test:gifts:emulator`).
@@ -34,7 +35,7 @@ with checkout still founders only until `GIFTS_LAUNCHED`, for Ikenna's live £1 
   tag reads from "a Calvary reader"); their sent list and allowance go with the account. A reader who
   deletes their account loses their grants with it.
 - **Until a launch switch** (`GIFTS_LAUNCHED` in `app/lib/giftsLaunch.js`) that a later round flips on
-  Ikenna's word, every action except `view` answers founders only.
+  Ikenna's word, every action except `view` answers founders only. GIFT-6 flipped it (25 Dec 2026).
 
 ## The link
 
@@ -362,6 +363,24 @@ Premium Bar findings. `GIFTS_LAUNCHED` stays false.
   - The saved shelf has its own head, SAVED FOR OFFLINE.
 - **The Winter terms** (ruling 38): an approved edition's terms render at once, without waiting for
   sign-in, so they're in the static HTML. The founder preview applies only while an edition is unapproved.
+
+## GIFT-6: launched to everyone (25 Dec 2026)
+
+- **Ikenna's word:** he walked GIFT-5c and GIFT-5d on the live site and approved them on 25 Dec 2026.
+- **The switch:** `GIFTS_LAUNCHED = true` (`app/lib/giftsLaunch.js`), in commit `9a50e38d`, pushed
+  after 00:00 London on 26 Dec (the release window). Nothing else changed: the prices (£1, $1.49, ₦300),
+  the free allowance (Gold two, Platinum five a month) and every rule are as they were.
+- **What it opens:** every action on `POST /api/gifts` for every signed-in reader (free and paid gifts,
+  the lists, `received`); Gift this story on the story page; /gifts and its /account link; Gifted to you
+  in My Library; and /membership's two perk lines and Give a story with its price.
+- **The founders-only path stays proved,** against an explicit `launched: false`, as WIN-1 did for the
+  edition: `canUseGifts(uid, false)`, `visibleAccountLinks(uid, false)` (its new test parameter),
+  `giftPerkLine(tier, false)` and `giveLine(currency, false)`, and the GIFT-4 emulator test (a
+  non-founder refused before the limiter and any provider, on both rails), which now also shows a
+  reader reaching the provider through the Function's deployed defaults.
+- **The review branch** `review/gift-finish` (images and indexes only, never merged) is **kept** for
+  now, on Ikenna's word (25 Dec 2026): its pictures are the reference for the app's story-page buttons
+  round, and it goes once that round is done.
 
 ## The app (Story Island)
 

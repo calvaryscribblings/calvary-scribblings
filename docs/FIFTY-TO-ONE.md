@@ -544,7 +544,11 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
 - **Emails, links and @handles** (FTO-3.6), found by the same search in each copy and its synopsis:
   email addresses; links (http and https addresses, www. addresses, and bare domains such as
   name.co.uk, under a fixed list of endings so ordinary prose with a missed space isn't a link); and
-  @handles (an @ and 2 to 30 letters, digits, dots or underscores, not part of an email). A full stop,
+  @handles (an @ and 2 to 30 letters, digits, dots or underscores, not part of an email). GIFT-6 (25 Dec
+  2026) added the endings **ee, be, gl, social, edu, gov and eu** (linktr.ee, youtu.be, goo.gl,
+  bsky.social); **in** and **it** are left out as English words. The endings that are also English
+  words (**be, me, so, to**) count only in lower case, as real addresses are written, so a missed space
+  before a capital ("came.Be") stays prose; every other ending matches in any case. A full stop,
   comma, colon or closing quote after a link or handle isn't part of it. The writer's name inside an
   email, link or handle is found **once**, as the contact. A contact hit carries `kind` (`email`,
   `link`, `handle`) in the hits file; a name hit has none.
