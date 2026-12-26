@@ -188,6 +188,14 @@ test.describe('the save toast', () => {
     };
   }));
 
+  // GIFT-6: gifts are on for every reader, so My Library asks /api/gifts `received` for its
+  // 'Gifted to you' shelf. `next dev` serves no Pages Function, so unanswered that read fails and
+  // its 'couldn't load your gifts' block pushes REMOVE down under the cookie notice. Answer it as
+  // the live Function does for a reader with no gifts.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/gifts', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ gifts: [] }) }));
+  });
+
   test('Remove → "Removed from My Library" with Undo; Undo puts it back with the same saved date', async ({ page }) => {
     await reset();
     await page.goto('/about');

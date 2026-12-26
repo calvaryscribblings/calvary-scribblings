@@ -372,8 +372,15 @@ describe('the edition button follows the edition in view', () => {
     }
     assert.equal(/export const SHOW_SUMMER_2026_BUTTON/.test(read('app/lib/leaderboards.js')), false, 'the retired switch is still exported');
   });
-  test('with no edition in view there is nothing to point at (the state today: Winter 2026 has no dates)', () => {
-    assert.equal(editionInView(Date.now()), null);
+  // Pinned to fixed instants, never Date.now(): this read "the state today" until Winter 2026's
+  // lead-in opened at 00:00 on 26 Dec 2026 and turned the suite red on the next push.
+  test('between editions there is nothing to point at', () => {
+    const DAY = 86400000;
+    const winter = PROGRAM_EDITIONS.find((b) => b.boardId === 'winter-2026');
+    assert.equal(editionInView(Date.UTC(2026, 10, 1)), null, 'nothing in view on 1 Nov 2026, between the editions');
+    assert.equal(editionInView(winter.startsAt - 7 * DAY - 1), null, 'Winter 2026 in view before its seven-day lead-in');
+    assert.equal(editionInView(winter.startsAt - 7 * DAY)?.boardId, 'winter-2026', 'Winter 2026 not in view as its lead-in opens');
+    assert.equal(editionInView(winter.endsAt + 14 * DAY + 1), null, 'Winter 2026 still in view after its fortnight tail');
   });
 
   // R34b — THE SECOND TAP. Every entry banner reduces to a single link to /reading-program between
