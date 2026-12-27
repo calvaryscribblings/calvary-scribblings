@@ -6,6 +6,7 @@
 // uid in its name. Every button here is logged in the access log.
 
 import { useState } from 'react';
+import { Button, Failure } from './buttons';
 
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }) : '');
 const day = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '');
@@ -22,7 +23,7 @@ const recordsWords = (r) => (r
   ? `${r.entries} entry record${r.entries === 1 ? '' : 's'} cut to number, outcome and any published title; ${r.identities} identity record${r.identities === 1 ? '' : 's'}, ${r.claims} claim${r.claims === 1 ? '' : 's'} and ${r.mail} mail ledger${r.mail === 1 ? '' : 's'} deleted${r.copies ? `, with ${r.copies} reading cop${r.copies === 1 ? 'y’s' : 'ies’'} names-check record${r.copies === 1 ? '' : 's'}` : ''}`
   : '');
 
-export default function HouseCards({ d, busy, act, S }) {
+export default function HouseCards({ d, busy, err, act, S }) {
   const h = d.house;
   const [no, setNo] = useState('');
   if (!h) return null;
@@ -30,7 +31,7 @@ export default function HouseCards({ d, busy, act, S }) {
   const recordWinner = (e) => {
     e.preventDefault();
     const entryNo = no.trim().toUpperCase();
-    act({ action: 'setWinner', entryNo }, () => setNo(''));
+    act('winner', { action: 'setWinner', entryNo }, () => setNo(''));
   };
   const perms = (c) => {
     if (!c) return 'Not checked yet. The 15-minute tick checks it.';
@@ -48,11 +49,12 @@ export default function HouseCards({ d, busy, act, S }) {
         {h.winnerChangeable ? (
           <form style={S.row} onSubmit={recordWinner}>
             <input aria-label="The winning entry’s number" placeholder="F2O-000" value={no} onChange={(e) => setNo(e.target.value)} style={{ ...S.input, flex: '0 1 180px' }} data-field-large autoComplete="off" />
-            <button type="submit" disabled={busy || !no.trim()} style={S.ghost}>Record the winner</button>
+            <Button type="submit" disabled={!!busy || !no.trim()} busy={busy === 'winner'} busyWord="Recording…">Record the winner</Button>
           </form>
         ) : (
           <p style={S.quiet} data-winner-fixed>Fixed: the dry run’s plan was made around it.</p>
         )}
+        <Failure err={err} of="winner" />
         <p style={S.quiet}>One standing entry, by its number. It can be changed until the dry run on {day(h.dates.planAt)}. From {dateOnly(h.dates.winnerAnnounced)}, when the winner is announced, an account deletion keeps the winner’s manuscript and synopsis, and 8 May keeps them too.</p>
       </section>
 
@@ -95,10 +97,11 @@ export default function HouseCards({ d, busy, act, S }) {
         {del?.state !== 'done' && (
           <div style={S.row}>
             {h.hold
-              ? <button type="button" disabled={busy} style={{ ...S.ghost, ...S.on }} onClick={() => act({ action: 'hold', on: false })}>Release the hold</button>
-              : <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Hold the deletion? It won’t run until a founder releases the hold.')) act({ action: 'hold', on: true }); }}>Hold the deletion</button>}
+              ? <Button kind="fa-b fa-on" disabled={!!busy} busy={busy === 'hold'} busyWord="Releasing…" onClick={() => act('hold', { action: 'hold', on: false })}>Release the hold</Button>
+              : <Button disabled={!!busy} busy={busy === 'hold'} busyWord="Holding…" onClick={() => { if (window.confirm('Hold the deletion? It won’t run until a founder releases the hold.')) act('hold', { action: 'hold', on: true }); }}>Hold the deletion</Button>}
           </div>
         )}
+        <Failure err={err} of="hold" />
         {h.hold && <p style={S.quiet}>Held since {when(h.hold.at)}. The deletion won’t run until the hold is released.</p>}
         {h.sweep && <p style={S.quiet}>Unfinished uploads are swept after 24 hours. Last sweep: {when(h.sweep.at)}, {h.sweep.swept} removed.</p>}
       </section>

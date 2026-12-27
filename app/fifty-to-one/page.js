@@ -34,6 +34,7 @@
 // x-axis (overflow-x: clip); the prize band clips its own watermark. Nothing clips the page as a
 // whole, so a real overflow anywhere else still shows (tests/fifty-to-one/page.spec.mjs).
 
+import { pressStates, PRESS_KEYFRAMES } from '../lib/pressStates.js';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import HeroButton from './HeroButton';
@@ -169,6 +170,7 @@ function Tick({ size, fill, stroke, strokeWidth, className }) {
 const STAR = '50.0,0.0 59.3,15.2 75.0,6.7 75.5,24.5 93.3,25.0 84.8,40.7 100.0,50.0 84.8,59.3 93.3,75.0 75.5,75.5 75.0,93.3 59.3,84.8 50.0,100.0 40.7,84.8 25.0,93.3 24.5,75.5 6.7,75.0 15.2,59.3 0.0,50.0 15.2,40.7 6.7,25.0 24.5,24.5 25.0,6.7 40.7,15.2';
 
 const CSS = `
+${PRESS_KEYFRAMES}
 .fto{min-height:100vh;display:flex;flex-direction:column;background:#F5F0E8;font-family:'Cormorant Garamond',Georgia,serif;color:#1F1430}
 .fto *,.fto *::before,.fto *::after{box-sizing:border-box}
 .fto a{color:#4A1A85}.fto a:hover{color:#2A0B4F}
@@ -195,6 +197,8 @@ const CSS = `
 .fto-btn{margin:30px 0 0;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 clamp(22px,2.4vw,36px);border-radius:999px;border:2px solid transparent;font-weight:700;font-size:clamp(19px,1.5vw,22px);text-decoration:none;white-space:nowrap}
 .fto a.fto-btn-soon,.fto a.fto-btn-soon:hover{background:#E4D8EF;border-color:#4A1A85;color:#2A0B4F}
 .fto a.fto-btn-open,.fto a.fto-btn-open:hover{background:#5B23A0;border-color:#5B23A0;color:#FFFFFF;box-shadow:0 6px 16px rgba(42,11,79,.22)}
+${pressStates('.fto a.fto-btn-soon', { bg: '#E4D8EF', wash: '#4A1A85', ring: '#4A1A85' })}
+${pressStates('.fto a.fto-btn-open', { bg: '#5B23A0', wash: '#F5F0E8', ring: '#4A1A85' })}
 .fto-btn-closed,.fto-btn-full{background:#DCD5E4;border-color:#DCD5E4;color:#4B4458}
 .fto-free{margin:14px 0 0;font-size:18px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
 .fto-reopened{margin:14px 0 0;max-width:30ch;text-align:center;font-size:18px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
@@ -277,7 +281,9 @@ const CSS = `
 .fto-card-hint a,.fto-card a{color:#FFFFFF}
 .fto-light-btn{margin-top:18px;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;border:0;background:#F5F0E8;font-family:inherit;font-size:20px;font-weight:700;color:#2A0B4F;cursor:pointer}
 .fto-outline-btn{margin-top:18px;display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:999px;border:2px solid #E4D8EF;background:transparent;font-family:inherit;font-size:20px;font-weight:700;color:#FFFFFF;cursor:pointer}
-.fto-outline-btn:disabled{opacity:.7;cursor:default}
+${pressStates('.fto-light-btn', { bg: '#F5F0E8', wash: '#4A1A85' })}
+${pressStates('.fto-outline-btn', { wash: '#F5F0E8' })}
+.fto-outline-btn:disabled:not([aria-busy="true"]){opacity:.7}
 .fto-number-box{margin-top:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px;text-align:center}
 .fto-number-label{margin:0;font-family:'Cinzel',Georgia,serif;font-size:13px;font-weight:700;letter-spacing:2px;color:#CDBBE3}
 .fto-number{margin:6px 0 0;font-family:'Cinzel',Georgia,serif;font-size:44px;font-weight:700;letter-spacing:2px;line-height:1.1;color:#C9A84C}
@@ -289,7 +295,8 @@ const CSS = `
 .fto-form{margin:40px 0 0;background:#FFFFFF;border-radius:20px;padding:clamp(22px,3vw,40px);text-align:left;color:#1F1430}
 .fto-test-note{margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#E9E0F2;font-size:17px;font-weight:700;line-height:1.4;color:#2A0B4F}
 .fto-signed-in{margin:0;font-size:17px;font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
-.fto-link-btn{padding:0;border:0;background:none;font:inherit;font-style:italic;color:#4A1A85;text-decoration:underline;cursor:pointer}
+.fto-link-btn{display:inline-flex;align-items:center;min-height:44px;margin:-10px -6px;padding:0 6px;border:0;border-radius:8px;background:none;font:inherit;font-style:italic;color:#4A1A85;text-decoration:underline;cursor:pointer}
+${pressStates('.fto-link-btn', { wash: '#4A1A85', ring: '#4A1A85' })}
 .fto-fieldset{margin:24px 0 0;padding:0;border:0;min-width:0}
 .fto-fieldset:focus{outline:none}
 .fto-rule+.fto-fieldset{margin-top:0}
@@ -325,12 +332,14 @@ const CSS = `
 .fto-filekind{margin:2px 0 0;font-size:16.5px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
 .fto-file-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1.5px solid #4A1A85;border-radius:999px;font-size:18px;font-weight:700;color:#2A0B4F;cursor:pointer}
 .fto-file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.fto-file-input:focus-visible+*,.fto-filebox:focus-within .fto-file-btn{outline:2px solid #5B23A0;outline-offset:2px}
+${pressStates('.fto-file-btn', { wash: '#4A1A85', ring: '#4A1A85' })}
+.fto-filebox:has(.fto-file-input:focus-visible) .fto-file-btn{outline:2px solid #4A1A85;outline-offset:3px}
 .fto-ticks{margin-top:18px;display:flex;flex-direction:column;gap:12px}
 .fto-tick{display:flex;gap:12px;align-items:flex-start;font-size:19px;font-weight:600;line-height:1.35;color:#1F1430}
 .fto-tick input{flex:0 0 auto;margin:1px 0 0;width:24px;height:24px;accent-color:#5B23A0}
 .fto-send{margin-top:32px;width:100%;min-height:58px;border:0;border-radius:999px;background:#5B23A0;box-shadow:0 6px 16px rgba(42,11,79,.22);font-family:'Cormorant Garamond',Georgia,serif;font-size:21px;font-weight:700;color:#FFFFFF;cursor:pointer}
-.fto-send-busy{margin-top:16px;background:#DCD5E4;box-shadow:none;color:#4B4458;font-size:20px;cursor:default}
+${pressStates('.fto-send', { bg: '#5B23A0', wash: '#F5F0E8', ring: '#4A1A85' })}
+.fto-send-busy{margin-top:16px;background:#DCD5E4;box-shadow:none;color:#4B4458;font-size:20px}
 .fto-sending{margin-top:32px}
 .fto-sending-row{display:flex;justify-content:space-between;gap:12px;font-size:19px;font-weight:700;line-height:1.3;color:#1F1430}
 .fto-bar{margin-top:10px;height:10px;border-radius:999px;background:#E4D8EF;overflow:hidden}

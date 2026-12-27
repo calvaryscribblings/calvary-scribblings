@@ -957,6 +957,329 @@ test('FTO-4.1: round two’s room — its words, the first 15,000 words, due Thu
   expect(await fp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+// ── FTO-4.2: every button presses, and says what it's doing ─────────────────────────────────
+const NO_FILL = 'rgba(0, 0, 0, 0)';
+/** Every POST to an endpoint waits here until released; `n()` counts them. */
+async function hold(page, path) {
+  let count = 0, open;
+  const gate = new Promise((r) => { open = r; });
+  await page.route(`**/api/${path}`, async (route) => { count += 1; await gate; return route.fallback(); });
+  return { n: () => count, release: () => open() };
+}
+/** Rest, hover, held down, and the keyboard's ring, all from computed styles. The press is never let go on the button. */
+async function pressable(page, loc, { rest = NO_FILL, hover, press, ring = 'rgb(74, 26, 133)' }) {
+  await loc.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await expect(loc).toHaveCSS('background-color', rest);
+  await loc.hover();
+  await expect(loc).toHaveCSS('background-color', hover);
+  await expect(loc).toHaveCSS('transform', 'none');
+  await page.mouse.down();
+  await expect(loc).toHaveCSS('background-color', press);
+  await expect(loc).toHaveCSS('transform', 'matrix(0.985, 0, 0, 0.985, 0, 0)');
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await page.keyboard.press('Shift');
+  await loc.focus();
+  await expect(loc).toHaveCSS('outline', `${ring} solid 2px`);
+  await expect(loc).toHaveCSS('outline-offset', '3px');
+}
+/** Every button drawn is a 44px target, and each class keeps one height. */
+async function targets(page, root) {
+  const all = await page.locator(root).locator('button').evaluateAll((els) => els.filter((e) => e.offsetWidth).map((e) => {
+    const s = getComputedStyle(e);
+    return { t: e.textContent.trim(), c: e.className, w: e.offsetWidth, h: e.offsetHeight, inline: e.getAttribute('style'), cursor: s.cursor, off: e.disabled };
+  }));
+  expect(all.length).toBeGreaterThan(0);
+  const heights = {};
+  for (const b of all) {
+    expect(b.h, `${b.t}: ${b.h}px high`).toBeGreaterThanOrEqual(44);
+    expect(b.w, `${b.t}: ${b.w}px wide`).toBeGreaterThanOrEqual(44);
+    expect(b.inline, b.t).toBe(null);
+    if (b.off) expect(b.cursor, b.t).toBe('not-allowed');
+    (heights[b.c] ||= new Set()).add(b.h);
+  }
+  for (const [c, hs] of Object.entries(heights)) expect([...hs], `${c} has one height`).toHaveLength(1);
+}
+const fits = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+/** Opt-in, for the eye: FTO_SHOTS=<folder>. Never in CI. */
+const shot = (page, name) => (process.env.FTO_SHOTS ? page.screenshot({ path: `${process.env.FTO_SHOTS}/${name}.png`, fullPage: true }) : null);
+const noCookieBar = (page) => page.addInitScript(() => localStorage.setItem('cs_cookie_consent', 'declined'));
+
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  test(`FTO-4.2 at ${width}: a founder’s buttons — hover, pressed, focus, disabled, selected, 44px; Reduce Motion presses by colour alone`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await noCookieBar(page);
+    const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+    await asFounder(f, { action: 'testMode', on: true }, BEFORE);
+    expect(await enterDirect(f, BEFORE, null)).toBe('T-001');
+    const j = await tokenFor();
+    await roundsCall(f, { action: 'grantJudge', email: j.email, name: JUDGE_NAMES[0] });
+    await wire(page, { now: BEFORE });
+    await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+    const btn = (name) => page.getByRole('button', { name, exact: true });
+    await expect(page.locator('[data-entry-row="T-001"]')).toBeVisible();
+    await expect(page.locator('[data-panel]')).toBeVisible();
+    await targets(page, 'main');
+    await shot(page, `founder-${width}`);
+    // the dark page's button, and a selected toggle, which stays filled and still presses
+    await pressable(page, btn('Let me enter again'), { hover: 'rgba(201, 168, 76, 0.08)', press: 'rgba(201, 168, 76, 0.14)', ring: 'rgb(245, 240, 232)' });
+    await expect(btn('Follow the clock')).toHaveAttribute('aria-pressed', 'true');
+    await expect(btn('Closed')).toHaveCSS('background-color', NO_FILL);
+    await pressable(page, btn('Follow the clock'), { rest: 'rgb(107, 47, 173)', hover: 'rgb(118, 62, 178)', press: 'rgb(126, 74, 181)', ring: 'rgb(245, 240, 232)' });
+    // disabled: dimmed, not-allowed, and it answers neither hover nor press
+    const off = btn('Grant access');
+    await expect(off).toBeDisabled();
+    await expect(off).toHaveCSS('opacity', '0.45');
+    await expect(off).toHaveCSS('cursor', 'not-allowed');
+    await off.scrollIntoViewIfNeeded();
+    const b = await off.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    await expect(off).toHaveCSS('background-color', NO_FILL);
+    await expect(off).toHaveCSS('transform', 'none');
+    await page.mouse.up();
+    // the cream panel's three kinds
+    await pressable(page, btn('Test round'), { hover: 'rgba(74, 26, 133, 0.08)', press: 'rgba(74, 26, 133, 0.14)' });
+    await pressable(page, btn('The real round'), { rest: 'rgb(42, 11, 79)', hover: 'rgb(58, 29, 91)', press: 'rgb(70, 43, 100)' });
+    await pressable(page, page.locator('[data-panel] .fa-row').first(), { rest: 'rgb(255, 255, 255)', hover: 'rgb(241, 237, 245)', press: 'rgb(230, 223, 238)' });
+    await page.getByLabel('The judge’s name, as it appears on the panel').fill('Invented');
+    await page.getByLabel('The email address of their Calvary account').fill('invented@example.test');
+    await pressable(page, btn('Make them a judge'), { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
+    // the warning colour, in every state
+    await page.locator('[data-withdraw-open="T-001"]').click();
+    const box = page.locator('[data-withdraw="T-001"]');
+    await box.locator('input').fill('invented@example.test');
+    await targets(page, '[data-withdraw="T-001"]');
+    await box.getByRole('button', { name: 'Next' }).click();
+    const warn = box.getByRole('button', { name: 'Withdraw T-001' });
+    await expect(warn).toHaveCSS('color', 'rgb(242, 167, 167)');
+    await pressable(page, warn, { hover: 'rgba(242, 167, 167, 0.08)', press: 'rgba(242, 167, 167, 0.14)', ring: 'rgb(245, 240, 232)' });
+    await expect(warn).toHaveCSS('color', 'rgb(242, 167, 167)');
+    // Reduce Motion: the wash, and no movement
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const again = btn('Let me enter again');
+    await again.hover();
+    await page.mouse.down();
+    await expect(again).toHaveCSS('background-color', 'rgba(201, 168, 76, 0.14)');
+    await expect(again).toHaveCSS('transform', 'none');
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  });
+
+  test(`FTO-4.2 at ${width}: Save, Saving…, Saved, and Save again on the next change; one line, one height; a second press sends nothing`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await noCookieBar(page);
+    const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+    expect(await enterDirect(await tokenFor(), IN_WINDOW)).toBe('F2O-001');
+    const k = await keeperFor(f);
+    await wire(page, { now: IN_WINDOW + 60_000 });
+    await page.goto('/admin/fifty-to-one'); await signIn(page, k.uid);
+    const row = page.locator('[data-eligibility="F2O-001"]');
+    const save = row.locator('button');
+    // read in one go: the page above can still be settling
+    const line = async () => {
+      const [s, ...selects] = await row.evaluate((el) => [el.querySelector('button'), ...el.querySelectorAll('select')].map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.height]; }));
+      expect(s[1]).toBe(44);
+      expect(selects.length).toBeGreaterThan(0);
+      for (const x of selects) expect(x).toEqual(s);
+    };
+    await expect(save).toHaveText('Save');
+    await expect(save).toBeDisabled();
+    await line();
+    const held = await hold(page, 'fifty-to-one/eligibility');
+    await row.getByLabel('Eligibility of F2O-001').selectOption('ineligible');
+    await row.getByLabel('Reason for F2O-001').selectOption('other');
+    await row.getByLabel('Note for F2O-001').fill('An invented note ');
+    await line();
+    expect(await fits(page)).toBe(true);
+    // two presses in one frame, then a third while it waits
+    await save.evaluate((el) => { el.click(); el.click(); });
+    await expect(save).toHaveText('Saving…');
+    await expect(save).toHaveAttribute('aria-busy', 'true');
+    await line();
+    await shot(page, `saving-${width}`);
+    await save.click();
+    await page.waitForTimeout(300);
+    expect(held.n()).toBe(1);
+    held.release();
+    await expect(save).toHaveText('Saved');
+    await expect(save).toBeDisabled();
+    await expect(save).not.toHaveAttribute('aria-busy', 'true');
+    await expect(save).toHaveCSS('opacity', '0.7');
+    // still Saved once the list has re-read the row
+    await expect(page.locator('[data-entry-row="F2O-001"]')).toContainText('Ineligible — Other, with a note: An invented note');
+    await expect(save).toHaveText('Saved');
+    expect(held.n()).toBe(1);
+    await row.getByLabel('Note for F2O-001').fill('Another invented note');
+    await expect(save).toHaveText('Save');
+    await expect(save).toBeEnabled();
+    // a failure is said beside the button, which can be pressed again
+    await page.route('**/api/fifty-to-one/eligibility', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"An invented failure."}' }), { times: 1 });
+    await save.click();
+    await expect(row.getByRole('alert')).toHaveText('An invented failure.');
+    await expect(save).toHaveText('Save');
+    await save.click();
+    await expect(save).toHaveText('Saved');
+    await expect(row.getByRole('alert')).toHaveCount(0);
+  });
+
+  test(`FTO-4.2 at ${width}: a held call shows its busy word on each page’s buttons, and a second press sends nothing`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await noCookieBar(page);
+    page.on('dialog', (d) => d.accept());
+    const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+    expect(await enterNovel(await tokenFor())).toBe('F2O-001');
+    expect((await copiesTick()).made).toBe(1);
+    // before 5 January, while test mode is still offered
+    await wire(page, { now: BEFORE });
+    await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+    // press twice in one frame, see the word, press again, let it through
+    const press = async (loc, path, word) => {
+      const h = await hold(page, path);
+      const width0 = (await loc.boundingBox()).width;
+      const el = await loc.elementHandle();
+      await el.evaluate((e) => { e.click(); e.click(); });
+      await expect.poll(() => el.textContent()).toBe(word);
+      expect(await el.getAttribute('aria-busy')).toBe('true');
+      expect((await el.boundingBox()).width).toBeGreaterThanOrEqual(width0 - 0.5);
+      await el.evaluate((e) => e.click());
+      await page.waitForTimeout(200);
+      expect(h.n(), word).toBe(1);
+      h.release();
+      await expect.poll(() => el.evaluate((e) => !e.isConnected || !e.hasAttribute('aria-busy'))).toBe(true);
+    };
+    const btn = (name) => page.getByRole('button', { name, exact: true });
+    await expect(page.locator('[data-entry-row="F2O-001"]')).toBeVisible();
+    await expect(page.locator('[data-panel]')).toBeVisible();
+    await press(btn('Turn test mode on'), 'fifty-to-one/admin', 'Saving…');
+    await expect(btn('Turn test mode off')).toHaveAttribute('aria-pressed', 'true');
+    await press(btn('Show the access log'), 'fifty-to-one/admin', 'Opening…');
+    await press(btn('Hold the deletion'), 'fifty-to-one/admin', 'Holding…');
+    await expect(btn('Release the hold')).toBeVisible();
+    await press(btn('Test round'), 'fifty-to-one/rounds', 'Opening…');
+    await expect(page.locator('[data-judging-admin]')).toHaveAttribute('data-test-round', 'on');
+    const k = await tokenFor();
+    await page.getByPlaceholder('Her account’s email address').fill(k.email);
+    await press(btn('Grant access'), 'fifty-to-one/admin', 'Granting…');
+    await expect(page.locator('[data-keeper="granted"]')).toBeVisible();
+
+    // the names keeper
+    const kp = await page.context().newPage();
+    await kp.setViewportSize({ width, height });
+    await wire(kp, { now: BEFORE + 60_000 });
+    await kp.goto('/admin/fifty-to-one'); await signIn(kp, k.uid);
+    const card = kp.locator('[data-names-check] [data-names-entry="F2O-001"]');
+    await expect(card.locator('[data-hit]')).toHaveCount(4);
+    await targets(kp, 'main');
+    expect(await fits(kp)).toBe(true);
+    await pressable(kp, card.getByRole('button', { name: 'Take it out' }).first(), { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
+    await pressable(kp, card.getByRole('button', { name: 'Read the whole copy' }), { hover: 'rgba(74, 26, 133, 0.08)', press: 'rgba(74, 26, 133, 0.14)' });
+    const h = await hold(kp, 'fifty-to-one/names-check');
+    const first = card.locator('[data-hit]').first();
+    await first.getByRole('button', { name: 'Take it out' }).evaluate((e) => { e.click(); e.click(); });
+    await expect(first.locator('button').first()).toHaveText('Taking out…');
+    await expect(first.locator('button').first()).toHaveAttribute('aria-busy', 'true');
+    await expect(first.getByRole('button', { name: 'Not the writer’s name' })).toBeDisabled();
+    await kp.waitForTimeout(200);
+    expect(h.n()).toBe(1);
+    await shot(kp, `keeper-busy-${width}`);
+    h.release();
+    await expect(first).toHaveAttribute('data-decision', 'out');
+    await targets(kp, '[data-names-check]');
+    await card.getByRole('button', { name: 'Read the whole copy' }).click();
+    await expect(card.locator('[data-whole-copy]')).toBeVisible();
+    await targets(kp, '[data-names-check]');
+  });
+
+  test(`FTO-4.2 at ${width}: the entry form’s buttons and the judging room’s`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await noCookieBar(page);
+    // the unconfirmed-email card: the link sent again
+    const u = await tokenFor({ verified: false });
+    await open(page, await wire(page, OPEN), u.uid);
+    const link = page.locator('.fto-outline-btn');
+    await expect(link).toHaveText('Send the link again');
+    await pressable(page, link, { hover: 'rgba(245, 240, 232, 0.08)', press: 'rgba(245, 240, 232, 0.14)', ring: 'rgb(245, 240, 232)' });
+    const h = await hold(page, 'auth/send-verification');
+    await link.evaluate((e) => { e.click(); e.click(); });
+    await expect(link).toHaveText('Sending…');
+    await expect(link).toHaveAttribute('aria-busy', 'true');
+    h.release();
+    await expect(link).toHaveText('Link sent');
+    await expect(link).toHaveCSS('opacity', '0.7');
+    expect(h.n()).toBe(1);
+
+    // the form
+    const w = await tokenFor();
+    const fp = await page.context().newPage();
+    await fp.setViewportSize({ width, height });
+    await open(fp, await wire(fp, OPEN), w.uid);
+    await expect(fp.locator('.fto-form')).toBeVisible();
+    await targets(fp, '.fto-form');
+    await pressable(fp, fp.locator('.fto-link-btn'), { hover: 'rgba(74, 26, 133, 0.08)', press: 'rgba(74, 26, 133, 0.14)' });
+    await pressable(fp, fp.locator('.fto-send'), { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
+    const choose = fp.locator('.fto-file-btn');
+    await choose.hover();
+    await expect(choose).toHaveCSS('background-color', 'rgba(74, 26, 133, 0.08)');
+    await fp.keyboard.press('Shift');
+    await fp.locator('#f-manuscript').focus();
+    await expect(choose).toHaveCSS('outline', 'rgb(74, 26, 133) solid 2px');
+    await fill(fp);
+    const s = await hold(fp, 'fifty-to-one/enter');
+    await fp.dblclick('.fto-send');
+    await expect(fp.locator('.fto-send-busy')).toHaveText('Sending…');
+    await expect(fp.locator('.fto-send-busy')).toHaveAttribute('aria-busy', 'true');
+    s.release();
+    await expect(fp.locator('[data-entry-no]')).toBeVisible();
+    expect(s.n()).toBe(1);
+
+    // the room
+    await wipe();
+    const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+    await seedJudging(10);
+    const judge = (await openRound(f))[1];
+    const jp = await page.context().newPage();
+    await jp.setViewportSize({ width, height });
+    jp.on('dialog', (d) => d.accept());
+    await wire(jp, { now: R1 + 60_000 });
+    await jp.goto('/fifty-to-one/judging'); await signIn(jp, judge.uid);
+    const read = jp.locator('[data-pile-item] button').first();
+    await expect(read).toBeVisible();
+    await targets(jp, '[data-judging]');
+    await pressable(jp, read, { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
+    await read.click();
+    const aside = jp.locator('[data-scoring]');
+    await expect(aside).toBeVisible();
+    await targets(jp, '[data-judging]');
+    await pressable(jp, jp.locator('.ftj-back'), { hover: 'rgba(74, 26, 133, 0.08)', press: 'rgba(74, 26, 133, 0.14)' });
+    await pressable(jp, aside.locator('.ftj-recog'), { hover: 'rgba(74, 26, 133, 0.08)', press: 'rgba(74, 26, 133, 0.14)' });
+    const submit = aside.locator('.ftj-submit');
+    if (process.env.FTO_SHOTS) await aside.screenshot({ path: `${process.env.FTO_SHOTS}/room-${width}.png` });
+    await expect(submit).toHaveCSS('opacity', '0.45');
+    const seven = aside.getByRole('button', { name: '7, seven' });
+    await pressable(jp, seven, { rest: 'rgb(255, 255, 255)', hover: 'rgb(241, 237, 245)', press: 'rgb(230, 223, 238)' });
+    const save = await hold(jp, 'fifty-to-one/judging');
+    await seven.evaluate((e) => { e.click(); });
+    await expect(aside.locator('[data-saved]')).toHaveText('Saving…');
+    await seven.evaluate((e) => { e.click(); });
+    await jp.waitForTimeout(200);
+    expect(save.n()).toBe(1);
+    save.release();
+    await expect(aside.locator('[data-saved]')).toContainText('Saved at');
+    await pressable(jp, seven, { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
+    const send = await hold(jp, 'fifty-to-one/judging');
+    await submit.evaluate((e) => { e.click(); e.click(); });
+    await expect(submit).toHaveText('Submitting…');
+    await expect(submit).toHaveAttribute('aria-busy', 'true');
+    await jp.waitForTimeout(200);
+    expect(send.n()).toBe(1);
+    send.release();
+    await expect(aside.locator('[data-locked]')).toContainText('Your score of 7 is locked.');
+  });
+}
+
 test('screenshots for the eye (FTO_SHOTS only)', async ({ page }) => {
   test.skip(!process.env.FTO_SHOTS, 'FTO_SHOTS not set');
   const dir = process.env.FTO_SHOTS;

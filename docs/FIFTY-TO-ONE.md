@@ -199,8 +199,8 @@ producer it names itself. 1,256 accepted.
 
 **Stand-ins:** no real Google Docs DOCX, Pages DOCX, Pages PDF or Google Docs PDF could be made or
 found here. Google Docs PDFs are drawn by Skia, the engine Chromium printed the novel with; Pages
-PDFs are drawn by macOS Quartz (26 real files above). Ikenna's trial run with real files from
-both is the proof still owed.
+PDFs are drawn by macOS Quartz (26 real files above). The live trial of 27 Dec 2026 put a real Pages
+DOCX through; what is still not proven with real files is listed there ("The live trial").
 
 ## The endpoints (FTO-2.2)
 
@@ -388,6 +388,23 @@ mock, wording and all: `app/lib/fiftyToOneIneligible.js`.
     Then the account's claim goes (found by its entry number). Logged `withdrawn`.
   - A withdrawal that stopped part way (void, place still owed) is finished by the next press.
   - The page's dialog asks for the address, then confirms ("Withdraw F2O-nnn?"), then calls once.
+
+### The admin's buttons (FTO-4.2)
+
+Every button under `app/admin/fifty-to-one/` is `<Button>` (`buttons.js`), and its look is CSS
+(`buttonsLook.js`). `tests/ci/fifty-to-one-buttons.test.mjs` fails on a bare or inline-styled one.
+
+- **States** come from the house's `.g-btn2` (`app/lib/giftLook.js`) through `app/lib/pressStates.js`:
+  a wash on hover (pointer devices only), a deeper wash and `scale(0.985)` when pressed, a 2px outline
+  for the keyboard. Under Reduce Motion the press is colour alone. Disabled is dimmed to 0.45, with a
+  not-allowed cursor. The entry form's and the judging room's buttons use the same function.
+- **Heights:** 44px on the dark page, in tables, and for tabs and text links; 48px for a cream panel's
+  main and second-rank buttons.
+- **Busy:** a button that calls the server shows its word ("Saving…", "Granting…") with `aria-busy`
+  until the answer comes. `useAct` lets one call through at a time, so a second press sends nothing.
+  A failure shows beside the button that failed.
+- **Save** (eligibility) reads "Saved", disabled, after a save, until the next change. It dims only to
+  0.7, as "Link sent" does on the entry form, so the word stays easy to read.
 
 ## Housekeeping (FTO-2.5)
 
@@ -850,6 +867,23 @@ The same test panel and test entries, after round one's steps above (skip step 1
   entries' files download for the names keeper only.
 
 ## The live trial (Ikenna, test mode)
+
+**Run on 27 December 2026 by Ikenna and the names keeper, on the live site. Every step passed.**
+
+| file | what happened |
+|---|---|
+| a real Pages `.docx` | went through |
+| a writer's `.docx` from Google Drive | went through |
+| a scanned PDF over 10 MB | turned away for its size, before the scan check ran |
+| a smaller scanned PDF | turned away as a scan |
+
+**Still not proven with real files:** a PDF saved from Pages, a PDF saved from Google Docs, and a
+`.docx` downloaded from Google Docs itself.
+
+What the trial found: the admin page's buttons didn't move when pressed, and nothing said a save had
+worked. FTO-4.2 fixed both ("The admin's buttons", under "The admin list").
+
+The steps, as they were run:
 
 Everything below is on the live site, before 00:00 on Tuesday 5 January. There are no commands to
 run. Have three files ready: one saved from **Word** (`.docx`), one exported from **Pages** (File →

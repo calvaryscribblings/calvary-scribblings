@@ -73,6 +73,7 @@ export default function EntrySection({ initial, children }) {
 function EntryFlow({ user, authLoading, me, test }) {
   const [signingIn, setSigningIn] = useState(false);
   const [linkState, setLinkState] = useState('');
+  const resending = useRef(false);   // one link per press, two presses in one frame included
   const [sent, setSent] = useState(null);
 
   if (authLoading) return null;
@@ -102,13 +103,15 @@ function EntryFlow({ user, authLoading, me, test }) {
   }
   if (!verified) {
     const resend = async () => {
-      setLinkState('sending');
+      if (resending.current) return;
+      resending.current = true; setLinkState('sending');
       try { await postAuthMail('send-verification', user, user.displayName?.split(' ')[0]); setLinkState('sent'); } catch { setLinkState(''); }
+      resending.current = false;
     };
     return (
       <Card state="unverified" title={C.unverifiedTitle}>
         <p className="fto-card-body">{C.unverifiedBody(email)}</p>
-        <button type="button" className="fto-outline-btn" disabled={linkState !== ''} onClick={resend}>{linkState === 'sent' ? C.linkSent : C.sendLinkAgain}</button>
+        <button type="button" className="fto-outline-btn" disabled={linkState !== ''} aria-busy={linkState === 'sending' ? 'true' : undefined} onClick={resend}>{linkState === 'sent' ? C.linkSent : linkState === 'sending' ? C.sendingButton : C.sendLinkAgain}</button>
         <p className="fto-card-hint">{C.wrongAddress[0]}<a href="/account">{C.wrongAddress[1]}</a>{C.wrongAddress[2]}</p>
       </Card>
     );
@@ -328,7 +331,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
             <div className="fto-sending-row"><span>{C.sending}</span><span>{progress}%</span></div>
             <div aria-hidden="true" className="fto-bar"><div style={{ width: `${progress}%` }} /></div>
             <p className="fto-hint">{C.sendingHint}</p>
-            <button type="button" disabled className="fto-send fto-send-busy">{C.sendingButton}</button>
+            <button type="button" disabled aria-busy="true" className="fto-send fto-send-busy">{C.sendingButton}</button>
           </div>
         ) : (
           <>

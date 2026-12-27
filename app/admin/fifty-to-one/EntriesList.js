@@ -13,8 +13,8 @@ import { countryName } from '../../lib/bookstore/countries';
 import { londonReceived } from '../../lib/fiftyToOneCopy';
 import { reasonFor, reasonText } from '../../lib/fiftyToOneIneligible';
 import { COPY_STATE_WORDS, COPY_FAIL_WORDS } from '../../lib/fiftyToOneJudging';
+import { Button, Failure, useAct } from './buttons';
 
-const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
   card: { border: '1px solid rgba(240,236,228,0.12)', borderRadius: 10, padding: '0.9rem 1.1rem', marginBottom: '0.75rem', background: '#141419' },
   head: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '6px 14px' },
@@ -23,11 +23,7 @@ const S = {
   facts: { margin: '6px 0 0', fontSize: '0.95rem', color: 'rgba(240,236,228,0.7)', lineHeight: 1.55 },
   names: { margin: '8px 0 0', padding: '8px 10px', borderRadius: 8, background: 'rgba(201,168,76,0.08)', fontSize: '1rem', lineHeight: 1.5 },
   row: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' },
-  ghost: { background: 'none', border: '1px solid rgba(240,236,228,0.25)', color: 'rgba(240,236,228,0.85)', padding: '7px 12px', minHeight: 40, borderRadius: 8, fontFamily: FF, fontSize: '0.95rem', cursor: 'pointer' },
-  select: { background: '#0c0c10', color: '#f0ece4', border: '1px solid rgba(240,236,228,0.25)', borderRadius: 8, padding: '7px 10px', minHeight: 40, fontFamily: FF, fontSize: '0.95rem' },
-  input: { flex: '1 1 220px', background: '#0c0c10', color: '#f0ece4', border: '1px solid rgba(240,236,228,0.25)', borderRadius: 8, padding: '7px 10px', minHeight: 40, fontFamily: FF, fontSize: '0.95rem' },
   status: { eligible: '#7fd3a0', ineligible: '#f2a7a7', pending: 'rgba(240,236,228,0.6)' },
-  err: { color: '#f2a7a7', margin: '6px 0 0', fontSize: '0.95rem' },
   void: { opacity: 0.5 },
   flag: { color: '#f2a7a7', fontWeight: 700 },
   dialog: { marginTop: 10, padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(242,167,167,0.35)', background: 'rgba(242,167,167,0.05)' },
@@ -48,38 +44,50 @@ async function post(user, path, body) {
   return j;
 }
 
+// What a ruling amounts to, so a form and a row can be compared: a reason and a note count only when
+// ineligible, and the spaces round a note never do.
+const rulingOf = ({ status, reason, note }) => JSON.stringify(status === 'ineligible' ? [status, reason || '', (note || '').trim()] : [status]);
+
+// FTO-4.2: Save → Saving… → Saved (disabled), until the next change makes it Save again. The form
+// outlives the list's re-read that follows a save, so "Saved" is still there when the new row arrives.
 function Eligibility({ user, row, onSaved }) {
   const e = row.eligibility;
+  const server = rulingOf(e);
   const [status, setStatus] = useState(e.status);
   const [reason, setReason] = useState(e.reason || '');
   const [note, setNote] = useState(e.note || '');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const changed = status !== e.status || (status === 'ineligible' && (reason !== (e.reason || '') || note !== (e.note || '')));
-  const save = async () => {
-    setBusy(true); setErr('');
-    try { await post(user, 'eligibility', { entryNo: row.entryNo, status, reason: status === 'ineligible' ? reason : null, note: status === 'ineligible' ? note : null }); onSaved(); }
-    catch (x) { setErr(x.message); }
-    setBusy(false);
-  };
+  const [seen, setSeen] = useState(server);
+  const [saved, setSaved] = useState(null);   // the ruling this form last saved
+  const { busy, err, run } = useAct();
+  if (server !== seen) {
+    // the row changed: by this form's own save (keep what's on screen), or by someone else (show theirs)
+    setSeen(server);
+    if (server !== saved) { setStatus(e.status); setReason(e.reason || ''); setNote(e.note || ''); setSaved(null); }
+  }
+  const form = rulingOf({ status, reason, note });
+  const changed = form !== (saved ?? server);
+  const save = () => run('save', async () => {
+    await post(user, 'eligibility', { entryNo: row.entryNo, status, reason: status === 'ineligible' ? reason : null, note: status === 'ineligible' ? note : null });
+    setSaved(form); onSaved();
+  });
   return (
     <div data-eligibility={row.entryNo}>
-      <div style={S.row}>
-        <select aria-label={`Eligibility of ${row.entryNo}`} value={status} onChange={(x) => setStatus(x.target.value)} style={S.select} data-field-large>
+      <div className="fa-elig">
+        <select aria-label={`Eligibility of ${row.entryNo}`} value={status} disabled={!!busy} onChange={(x) => setStatus(x.target.value)} className="fa-field" data-field-large>
           {Object.entries(STATUS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
         </select>
         {status === 'ineligible' && (
-          <select aria-label={`Reason for ${row.entryNo}`} value={reason} onChange={(x) => setReason(x.target.value)} style={S.select} data-field-large>
+          <select aria-label={`Reason for ${row.entryNo}`} value={reason} disabled={!!busy} onChange={(x) => setReason(x.target.value)} className="fa-field fa-reason" data-field-large>
             <option value="">Choose a reason</option>
             {INELIGIBLE_REASONS.map(([k, w]) => <option key={k} value={k}>{w}</option>)}
           </select>
         )}
         {status === 'ineligible' && (
-          <input aria-label={`Note for ${row.entryNo}`} type="text" maxLength={NOTE_MAX} placeholder={reason === 'other' ? 'A note (needed for “Other”)' : 'A note (optional)'} value={note} onChange={(x) => setNote(x.target.value)} style={S.input} data-field-large />
+          <input aria-label={`Note for ${row.entryNo}`} type="text" maxLength={NOTE_MAX} placeholder={reason === 'other' ? 'A note (needed for “Other”)' : 'A note (optional)'} value={note} disabled={!!busy} onChange={(x) => setNote(x.target.value)} className="fa-field fa-note" data-field-large />
         )}
-        <button type="button" disabled={!changed || busy} style={S.ghost} onClick={save}>Save</button>
+        <Button kind={saved !== null && !changed ? 'fa-b fa-done' : 'fa-b'} disabled={!changed} busy={busy === 'save'} busyWord="Saving…" onClick={save}>{saved !== null && !changed ? 'Saved' : 'Save'}</Button>
       </div>
-      {err && <p role="alert" style={S.err}>{err}</p>}
+      <Failure err={err} of="save" />
     </div>
   );
 }
@@ -94,26 +102,23 @@ function IneligibleMail({ user, row, onDone }) {
   const m = row.ineligibleMail;
   const [open, setOpen] = useState(false);
   const [rule, setRule] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const { busy, err, run, clearErr } = useAct();
   if (m && m.state !== 'superseded') {
     return <p style={S.facts} data-ineligible-mail={m.state}>Ineligibility email {MAIL_STATE[m.state] || m.state}{m.sentAt ? `, ${londonReceived(m.sentAt, { year: true })}` : ''}.</p>;
   }
   const r = reasonFor({ reason: e.reason, note: e.note, rule: rule.trim() });
-  const send = async () => {
-    setBusy(true); setErr('');
-    try { await post(user, 'ineligible-mail', { entryNo: row.entryNo, ...(e.reason === 'other' ? { rule: rule.trim() } : {}) }); setOpen(false); onDone(); }
-    catch (x) { setErr(x.message); }
-    setBusy(false);
-  };
-  if (!open) return <button type="button" style={S.ghost} data-ineligible-mail-open={row.entryNo} onClick={() => setOpen(true)}>Email the writer</button>;
+  const send = () => run('send', async () => {
+    await post(user, 'ineligible-mail', { entryNo: row.entryNo, ...(e.reason === 'other' ? { rule: rule.trim() } : {}) });
+    setOpen(false); onDone();
+  });
+  if (!open) return <Button data-ineligible-mail-open={row.entryNo} onClick={() => setOpen(true)}>Email the writer</Button>;
   return (
     <div style={S.dialog} role="group" aria-label={`Email the writer of ${row.entryNo}`} data-ineligible-dialog={row.entryNo}>
       {e.reason === 'other' && (
         <>
           <p style={{ ...S.facts, margin: 0 }}>Your note goes to the writer word for word, then the rule it breaks.</p>
           <div style={S.row}>
-            <input aria-label={`The rule ${row.entryNo} breaks`} placeholder="4.1" value={rule} onChange={(x) => setRule(x.target.value)} style={{ ...S.input, flex: '0 1 120px' }} data-field-large autoComplete="off" />
+            <input aria-label={`The rule ${row.entryNo} breaks`} placeholder="4.1" value={rule} onChange={(x) => setRule(x.target.value)} className="fa-field" style={{ flex: '0 1 120px', minWidth: 0 }} data-field-large autoComplete="off" />
             <span style={S.facts}>the clause number on the rules page</span>
           </div>
         </>
@@ -121,10 +126,10 @@ function IneligibleMail({ user, row, onDone }) {
       <p style={{ ...S.facts, color: '#f0ece4' }}>The writer of {row.entryNo} will read, under ‘The reason’:</p>
       <p style={{ ...S.names, fontStyle: 'normal' }} data-reason-preview>{r.ok ? reasonText(r) : (r.error === 'rule' ? 'Choose the rule it breaks.' : 'This reason can’t be sent.')}</p>
       <div style={S.row}>
-        <button type="button" disabled={!r.ok || busy} style={S.ghost} onClick={send}>Send the email</button>
-        <button type="button" disabled={busy} style={S.ghost} onClick={() => { setOpen(false); setErr(''); }}>Cancel</button>
+        <Button disabled={!r.ok} busy={busy === 'send'} busyWord="Sending…" onClick={send}>Send the email</Button>
+        <Button disabled={!!busy} onClick={() => { setOpen(false); clearErr(); }}>Cancel</Button>
       </div>
-      {err && <p role="alert" style={S.err}>{err}</p>}
+      <Failure err={err} of="send" />
     </div>
   );
 }
@@ -134,17 +139,14 @@ function IneligibleMail({ user, row, onDone }) {
 function Withdraw({ user, row, onDone }) {
   const [step, setStep] = useState('closed');   // closed → address → confirm
   const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const close = () => { setStep('closed'); setEmail(''); setErr(''); };
-  const go = async () => {
-    setBusy(true); setErr('');
-    try { await post(user, 'withdraw', { entryNo: row.entryNo, email }); close(); onDone(); }
-    catch (x) { setErr(x.message); setStep('address'); }
-    setBusy(false);
-  };
+  const { busy, err, run, clearErr } = useAct();
+  const close = () => { setStep('closed'); setEmail(''); clearErr(); };
+  const go = () => run('withdraw', async () => {
+    try { await post(user, 'withdraw', { entryNo: row.entryNo, email }); } catch (x) { setStep('address'); throw x; }
+    close(); onDone();
+  });
   if (step === 'closed') {
-    return <button type="button" style={S.ghost} data-withdraw-open={row.entryNo} onClick={() => setStep('address')}>Withdraw</button>;
+    return <Button data-withdraw-open={row.entryNo} onClick={() => setStep('address')}>Withdraw</Button>;
   }
   return (
     <div style={S.dialog} role="group" aria-label={`Withdraw ${row.entryNo}`} data-withdraw={row.entryNo} data-step={step}>
@@ -152,35 +154,44 @@ function Withdraw({ user, row, onDone }) {
         <>
           <p style={{ ...S.facts, margin: 0 }}>A writer asks to withdraw by email. Enter the address their request came from: it must be the one this entry came from.</p>
           <div style={S.row}>
-            <input aria-label={`The address the request for ${row.entryNo} came from`} type="email" autoComplete="off" maxLength={254} value={email} onChange={(x) => setEmail(x.target.value)} style={S.input} data-field-large />
-            <button type="button" disabled={!email.trim() || busy} style={S.ghost} onClick={() => { setErr(''); setStep('confirm'); }}>Next</button>
-            <button type="button" style={S.ghost} onClick={close}>Cancel</button>
+            <input aria-label={`The address the request for ${row.entryNo} came from`} type="email" autoComplete="off" maxLength={254} value={email} onChange={(x) => setEmail(x.target.value)} className="fa-field" style={{ flex: '1 1 220px', minWidth: 0 }} data-field-large />
+            <Button disabled={!email.trim()} onClick={() => { clearErr(); setStep('confirm'); }}>Next</Button>
+            <Button onClick={close}>Cancel</Button>
           </div>
         </>
       ) : (
         <>
           <p style={{ ...S.facts, margin: 0, color: '#f0ece4' }}>Withdraw {row.entryNo}? If the address matches, its manuscript, synopsis and every detail of the writer are deleted now and can’t be brought back. {row.test ? 'This is a test entry.' : 'Its place frees up; entries stay closed if they’re held closed.'}</p>
           <div style={S.row}>
-            <button type="button" disabled={busy} style={{ ...S.ghost, borderColor: '#f2a7a7', color: '#f2a7a7' }} onClick={go}>Withdraw {row.entryNo}</button>
-            <button type="button" disabled={busy} style={S.ghost} onClick={close}>Cancel</button>
+            <Button kind="fa-b fa-warn" busy={busy === 'withdraw'} busyWord="Withdrawing…" onClick={go}>{`Withdraw ${row.entryNo}`}</Button>
+            <Button disabled={!!busy} onClick={close}>Cancel</Button>
           </div>
         </>
       )}
-      {err && <p role="alert" style={S.err}>{err}</p>}
+      <Failure err={err} of="withdraw" />
     </div>
   );
 }
 
+// A download asks the server for a signed link that lasts 60 seconds, then the browser saves the file.
+function Downloads({ user, entryNo }) {
+  const { busy, err, run } = useAct();
+  const download = (what) => run(what, async () => { const { url } = await post(user, 'download', { entryNo, what }); window.location.assign(url); });
+  return (
+    <>
+      <div style={S.row} data-downloads={entryNo}>
+        <Button disabled={!!busy} busy={busy === 'manuscript'} busyWord="Opening…" onClick={() => download('manuscript')}>Download manuscript</Button>
+        <Button disabled={!!busy} busy={busy === 'synopsis'} busyWord="Opening…" onClick={() => download('synopsis')}>Download synopsis</Button>
+      </div>
+      <Failure err={err} of={['manuscript', 'synopsis']} />
+    </>
+  );
+}
+
 export default function EntriesList({ user, role, rows, onChanged, emptyLine, withdrawOpen = false }) {
-  const [dlErr, setDlErr] = useState('');
   if (!rows.length) return <p style={S.facts}>{emptyLine}</p>;
-  const download = async (entryNo, what) => {
-    setDlErr('');
-    try { const { url } = await post(user, 'download', { entryNo, what }); window.location.assign(url); } catch (x) { setDlErr(x.message); }
-  };
   return (
     <div>
-      {dlErr && <p role="alert" style={S.err}>{dlErr}</p>}
       {rows.map((r) => (
         <article key={r.entryNo} style={{ ...S.card, ...(r.state === 'void' ? S.void : {}) }} data-entry-row={r.entryNo} data-state={r.state}>
           <div style={S.head}>
@@ -212,13 +223,8 @@ export default function EntriesList({ user, role, rows, onChanged, emptyLine, wi
                 <br />Confirmation email: {MAIL[r.mail] || r.mail} · <span style={{ color: S.status[r.eligibility.status] }}>{STATUS[r.eligibility.status]}</span>
                 {r.eligibility.status === 'ineligible' && r.eligibility.reason ? <> — {REASON[r.eligibility.reason]}{r.eligibility.note ? `: ${r.eligibility.note}` : ''}</> : null}
               </p>
-              <Eligibility key={`${r.eligibility.status}|${r.eligibility.reason}|${r.eligibility.note}`} user={user} row={r} onSaved={onChanged} />
-              {(role === 'keeper' || r.test) && (
-                <div style={S.row} data-downloads={r.entryNo}>
-                  <button type="button" style={S.ghost} onClick={() => download(r.entryNo, 'manuscript')}>Download manuscript</button>
-                  <button type="button" style={S.ghost} onClick={() => download(r.entryNo, 'synopsis')}>Download synopsis</button>
-                </div>
-              )}
+              <Eligibility user={user} row={r} onSaved={onChanged} />
+              {(role === 'keeper' || r.test) && <Downloads user={user} entryNo={r.entryNo} />}
               {r.eligibility.status === 'ineligible' && <div style={S.row}><IneligibleMail key={`${r.eligibility.at}`} user={user} row={r} onDone={onChanged} /></div>}
               {withdrawOpen && <div style={S.row}><Withdraw user={user} row={r} onDone={onChanged} /></div>}
             </>

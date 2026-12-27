@@ -21,6 +21,8 @@ import EntriesList from './EntriesList';
 import NamesCheck from './NamesCheck';
 import JudgingAdmin from './JudgingAdmin';
 import HouseCards from './HouseCards';
+import { Button, Failure, useAct } from './buttons';
+import { FTO_ADMIN_CSS } from './buttonsLook';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -33,10 +35,8 @@ const S = {
   kind: { fontSize: '0.66rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: '#c9a84c', fontWeight: 700 },
   big: { fontSize: '2.4rem', margin: '4px 0 0' },
   row: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  ghost: { background: 'none', border: '1px solid rgba(240,236,228,0.25)', color: 'rgba(240,236,228,0.85)', padding: '9px 14px', minHeight: 44, borderRadius: 8, fontFamily: FF, fontSize: '0.95rem', cursor: 'pointer' },
-  on: { background: '#6b2fad', borderColor: '#6b2fad', color: '#fff' },
   quiet: { fontSize: '0.9rem', color: 'rgba(240,236,228,0.55)', lineHeight: 1.5, margin: '8px 0 0' },
-  input: { flex: '1 1 240px', background: '#0c0c10', color: '#f0ece4', border: '1px solid rgba(240,236,228,0.25)', borderRadius: 8, padding: '9px 12px', minHeight: 44, fontFamily: FF, fontSize: '1rem' },
+  input: { flex: '1 1 240px', background: '#0c0c10', color: '#f0ece4', border: '1px solid rgba(240,236,228,0.25)', borderRadius: 8, padding: '0 12px', height: 44, fontFamily: FF, fontSize: '1rem' },
   err: { color: '#f2a7a7', margin: '0.6rem 0 0' },
   log: { margin: '8px 0 0', padding: 0, listStyle: 'none', fontSize: '0.9rem', lineHeight: 1.6, color: 'rgba(240,236,228,0.75)' },
 };
@@ -98,6 +98,7 @@ function KeeperView({ user }) {
   }, [user.uid]);
   return (
     <main style={S.page}>
+      <style>{FTO_ADMIN_CSS}</style>
       <div style={S.wrap}>
         <h1 style={S.h1}>Fifty to One</h1>
         <AdminLoad load={list} subject="Fifty to One" isEmpty={() => false}>
@@ -127,26 +128,24 @@ function KeeperView({ user }) {
 
 // ── a founder ───────────────────────────────────────────────────────────────────────────────
 function FounderView({ user }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const { busy, err, run } = useAct();
   const [email, setEmail] = useState('');
   const [log, setLog] = useState(null);
   const load = useReliableLoad(async () => post(user, 'admin', { action: 'read' }), [user.uid]);
   const list = useReliableLoad(async () => post(user, 'list', {}), [user.uid]);
 
-  const act = async (body, after) => {
-    setBusy(true); setErr('');
-    try { await post(user, 'admin', body); after?.(); } catch (e) { setErr(e.message); }
-    load.retry(); list.retry();
-    setBusy(false);
-  };
-  const showLog = async () => {
-    setErr('');
-    try { setLog((await post(user, 'admin', { action: 'accessLog' })).lines); } catch (e) { setErr(e.message); }
-  };
+  // The button stays busy until the page shows what the press did: the answer, then the two reads.
+  // `reload`, not `retry`: the write just went through, so the connection needs no re-dial.
+  const act = (key, body, after) => run(key, async () => {
+    try { await post(user, 'admin', body); } catch (e) { load.reload(); list.reload(); throw e; }
+    after?.();
+    await Promise.all([load.reload(), list.reload()]);
+  });
+  const showLog = () => run('log', async () => setLog((await post(user, 'admin', { action: 'accessLog' })).lines));
 
   return (
     <main style={S.page}>
+      <style>{FTO_ADMIN_CSS}</style>
       <div style={S.wrap} data-role="founder">
         <h1 style={S.h1}>Fifty to One</h1>
         <p style={S.sub}>The switch, the entries and who can see writers’ names.</p>
@@ -164,11 +163,11 @@ function FounderView({ user }) {
                   <div style={S.kind}>The switch</div>
                   <div style={S.row}>
                     {Object.entries(MODE_WORDS).map(([mode, [label]]) => (
-                      <button key={mode} type="button" disabled={busy} aria-pressed={d.mode === mode}
-                        style={{ ...S.ghost, ...(d.mode === mode ? S.on : {}) }}
-                        onClick={() => act({ action: 'set', mode })}>{label}</button>
+                      <Button key={mode} disabled={!!busy} busy={busy === `set:${mode}`} busyWord="Saving…" aria-pressed={d.mode === mode}
+                        onClick={() => act(`set:${mode}`, { action: 'set', mode })}>{label}</Button>
                     ))}
                   </div>
+                  <Failure err={err} of="set:" />
                   <p style={S.quiet}>{(MODE_WORDS[d.mode] || MODE_WORDS.auto)[1]}</p>
                 </section>
                 {!d.rulesPublished && (
@@ -186,9 +185,10 @@ function FounderView({ user }) {
                     ? 'On. The form shows for you on the live page, whatever the clock says. Your entries are numbered T-001 upward, kept apart from the real ones, and never count towards the 50.'
                     : 'Off. Turn it on to try the form on the live page with your own files.'}</p>
                   <div style={S.row}>
-                    <button type="button" disabled={busy} aria-pressed={d.testMode} style={{ ...S.ghost, ...(d.testMode ? S.on : {}) }} onClick={() => act({ action: 'testMode', on: !d.testMode })}>{d.testMode ? 'Turn test mode off' : 'Turn test mode on'}</button>
-                    {d.testMode && <button type="button" disabled={busy} style={S.ghost} onClick={() => act({ action: 'clearMyTest' })}>Let me enter again</button>}
+                    <Button disabled={!!busy} busy={busy === 'test:mode'} busyWord="Saving…" aria-pressed={d.testMode} onClick={() => act('test:mode', { action: 'testMode', on: !d.testMode })}>{d.testMode ? 'Turn test mode off' : 'Turn test mode on'}</Button>
+                    {d.testMode && <Button disabled={!!busy} busy={busy === 'test:again'} busyWord="Clearing…" onClick={() => act('test:again', { action: 'clearMyTest' })}>Let me enter again</Button>}
                   </div>
+                  <Failure err={err} of="test:" />
                   {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until you clear them (below the list), or until 00:00 on 5 January, when test mode closes and they are cleared.</p>}
                   </>)}
                 </section>
@@ -197,8 +197,9 @@ function FounderView({ user }) {
                     <div style={S.kind}>Held closed</div>
                     <p style={S.quiet}>The 50th entry arrived, so entries are closed until you reopen them, even if a place frees up.</p>
                     <div style={S.row}>
-                      <button type="button" disabled={busy || d.standing >= d.cap || !d.inWindow} style={S.ghost} onClick={() => act({ action: 'reopen' })}>Reopen entries</button>
+                      <Button disabled={!!busy || d.standing >= d.cap || !d.inWindow} busy={busy === 'reopen'} busyWord="Reopening…" onClick={() => act('reopen', { action: 'reopen' })}>Reopen entries</Button>
                     </div>
+                    <Failure err={err} of="reopen" />
                     {d.standing >= d.cap && <p style={S.quiet}>Fifty entries still stand. Mark one ineligible first.</p>}
                     {!d.inWindow && <p style={S.quiet} data-reopen-outside="">Entries can only be reopened between 00:00 on Tuesday 5 January and 23:59 on Monday 11 January.</p>}
                     {d.inWindow && <p style={S.quiet}>Once reopened, the page says so under its button: “Entries have reopened to fill places that freed up.”</p>}
@@ -211,25 +212,26 @@ function FounderView({ user }) {
                     <>
                       <p style={{ ...S.quiet, color: '#f0ece4' }}>Access granted on {when(d.keeper.grantedAt)}, to the account ending {d.keeper.uidTail}. She opens this same page, signed in to that account.</p>
                       <div style={S.row}>
-                        <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Remove names access? She will no longer see the list.')) act({ action: 'removeKeeper' }); }}>Remove access</button>
+                        <Button disabled={!!busy} busy={busy === 'keeper:remove'} busyWord="Removing…" onClick={() => { if (window.confirm('Remove names access? She will no longer see the list.')) act('keeper:remove', { action: 'removeKeeper' }); }}>Remove access</Button>
                       </div>
                     </>
                   ) : (
-                    <form style={S.row} onSubmit={(e) => { e.preventDefault(); act({ action: 'grantKeeper', email }, () => setEmail('')); }}>
+                    <form style={S.row} onSubmit={(e) => { e.preventDefault(); act('keeper:grant', { action: 'grantKeeper', email }, () => setEmail('')); }}>
                       <input type="email" required autoComplete="off" aria-label="Her account’s email address" placeholder="Her account’s email address" value={email} onChange={(e) => setEmail(e.target.value)} style={S.input} data-field-large />
-                      <button type="submit" disabled={busy || !email.trim()} style={S.ghost}>Grant access</button>
+                      <Button type="submit" disabled={!!busy || !email.trim()} busy={busy === 'keeper:grant'} busyWord="Granting…">Grant access</Button>
                     </form>
                   )}
-                  <div style={S.row}><button type="button" style={S.ghost} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</button></div>
+                  <Failure err={err} of="keeper:" />
+                  <div style={S.row}><Button disabled={!!busy} busy={busy === 'log'} busyWord={log ? 'Refreshing…' : 'Opening…'} onClick={showLog}>{log ? 'Refresh the access log' : 'Show the access log'}</Button></div>
+                  <Failure err={err} of="log" />
                   {log && (log.length
                     ? <ul style={S.log} data-access-log>{log.map((l, i) => (
                       <li key={`${l.at}-${i}`}>{when(l.at)} · {BY_WORDS(l)} {(l.action === 'withdrawn' && l.by !== 'system' ? 'withdrew, at the writer’s request,' : LOG_WORDS[l.action] || (l.action.startsWith('test_') && LOG_WORDS[l.action.slice(5)] ? `${LOG_WORDS[l.action.slice(5)]} (test round)` : null)) || l.action}{l.target ? ` ${l.target}` : ''}</li>
                     ))}</ul>
                     : <p style={S.quiet}>Nothing logged yet.</p>)}
                 </section>
-                <HouseCards d={d} busy={busy} act={act} S={S} />
+                <HouseCards d={d} busy={busy} err={err} act={act} S={S} />
                 <JudgingAdmin user={user} />
-                {err && <p role="alert" style={S.err}>{err}</p>}
               </>
             );
           }}
@@ -245,10 +247,10 @@ function FounderView({ user }) {
               <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." withdrawOpen={l.withdrawOpen} />
               {l.tests.length > 0 && (
                 <div style={S.row}>
-                  <button type="button" disabled={busy} style={S.ghost} onClick={() => { if (window.confirm('Clear every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act({ action: 'clearTests' }); }}>Clear test entries</button>
+                  <Button disabled={!!busy} busy={busy === 'clearTests'} busyWord="Clearing…" onClick={() => { if (window.confirm('Clear every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act('clearTests', { action: 'clearTests' }); }}>Clear test entries</Button>
                 </div>
               )}
-              {err && <p role="alert" style={S.err}>{err}</p>}
+              <Failure err={err} of="clearTests" />
             </>
           )}
         </AdminLoad>

@@ -13,6 +13,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { COPY_FAIL_WORDS } from '../../lib/fiftyToOneJudging';
 import { groupHits, groupHead } from '../../lib/fiftyToOneNames';
+import { Button, Failure, useAct } from './buttons';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const CZ = 'Cinzel, Georgia, serif';
@@ -35,11 +36,7 @@ const S = {
   text: { margin: '8px 0 0', fontSize: 19, fontWeight: 500, lineHeight: 1.45 },
   mark: { background: '#F5E7B8', color: '#1F1430', padding: '0 3px', borderRadius: 3 },
   btns: { marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 10 },
-  primary: { minHeight: 48, padding: '0 22px', border: 0, borderRadius: 999, background: '#5B23A0', fontFamily: FF, fontSize: 18, fontWeight: 700, color: '#FFFFFF', cursor: 'pointer' },
-  ghost: { minHeight: 48, padding: '0 22px', border: '1.5px solid #4A1A85', borderRadius: 999, background: '#FFFFFF', fontFamily: FF, fontSize: 18, fontWeight: 700, color: '#2A0B4F', cursor: 'pointer' },
-  off: { minHeight: 52, padding: '0 24px', border: 0, borderRadius: 999, background: '#DCD5E4', fontFamily: FF, fontSize: 19, fontWeight: 700, color: '#4B4458' },
   done: { margin: '10px 0 0', display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, fontWeight: 700, color: '#2A0B4F' },
-  link: { background: 'none', border: 0, padding: 0, fontFamily: FF, fontSize: 17, fontWeight: 600, color: '#4A1A85', textDecoration: 'underline', cursor: 'pointer' },
   quiet: { margin: 0, fontSize: 16, fontWeight: 600, fontStyle: 'italic', lineHeight: 1.4, color: '#5E5470' },
   err: { margin: '8px 0 0', color: '#9B1C1C', fontSize: 16, fontWeight: 600 },
   para: { margin: '10px 0 0', fontSize: 18, lineHeight: 1.5 },
@@ -65,23 +62,18 @@ function Entry({ user, row, onChanged }) {
   const [hits, setHits] = useState(null);
   const [state, setState] = useState(null);   // { decisions, passages, cleared, hits, settled }
   const [copy, setCopy] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const { busy, err, run } = useAct();
   useEffect(() => {
     if (row.state !== 'to_check' && row.state !== 'cleared') return undefined;
     let off = false;
     Promise.all([call(user, { action: 'hits', entryNo: row.entryNo }), call(user, { action: 'state', entryNo: row.entryNo })])
       .then(([h, s]) => { if (!off) { setHits(h.hits || []); setState(s); } })
-      .catch((x) => { if (!off) setErr(x.message); });
+      .catch((x) => { if (!off) setLoadErr(x.message); });
     return () => { off = true; };
   }, [user, row.entryNo, row.state]);
-  const act = async (body) => {
-    setBusy(true); setErr('');
-    try { const s = await call(user, { entryNo: row.entryNo, ...body }); setState(s); onChanged?.(); }
-    catch (x) { setErr(x.message); }
-    setBusy(false);
-  };
-  const readAll = async () => { try { setCopy(await call(user, { action: 'copy', entryNo: row.entryNo })); } catch (x) { setErr(x.message); } };
+  const act = (key, body) => run(key, async () => { setState(await call(user, { entryNo: row.entryNo, ...body })); onChanged?.(); });
+  const readAll = () => run('read', async () => setCopy(await call(user, { action: 'copy', entryNo: row.entryNo })));
 
   const decisions = state?.decisions || {};
   const passages = state?.passages || {};
@@ -110,10 +102,11 @@ function Entry({ user, row, onChanged }) {
           <p style={{ ...S.quiet, marginTop: 2 }}>{cleared ? 'Cleared for the judges' : 'No name found in the copy'}</p>
         </div>
         {cleared
-          ? <button type="button" disabled={busy} style={S.ghost} onClick={() => act({ action: 'reopen' })}>Reopen</button>
-          : <button type="button" disabled={busy} style={S.primary} onClick={() => act({ action: 'clear' })}>Clear for the judges</button>}
-        <button type="button" style={S.link} onClick={readAll}>Read the whole copy</button>
-        {err && <p role="alert" style={S.err}>{err}</p>}
+          ? <Button kind="fa-pg" disabled={!!busy} busy={busy === 'reopen'} busyWord="Reopening…" onClick={() => act('reopen', { action: 'reopen' })}>Reopen</Button>
+          : <Button kind="fa-p" disabled={!!busy} busy={busy === 'clear'} busyWord="Clearing…" onClick={() => act('clear', { action: 'clear' })}>Clear for the judges</Button>}
+        <Button kind="fa-text" disabled={!!busy} busy={busy === 'read'} busyWord="Opening…" onClick={readAll}>Read the whole copy</Button>
+        <Failure err={err} of={['clear', 'reopen', 'read']} className="fa-err-panel" />
+        {loadErr && <p role="alert" style={S.err}>{loadErr}</p>}
       </div>
     );
   }
@@ -142,13 +135,14 @@ function Entry({ user, row, onChanged }) {
                 </p>
                 {d ? (
                   <p style={S.done}><Tick />{d === 'out' ? 'Taken out' : 'Not the writer’s name'}
-                    {!cleared && <button type="button" disabled={busy} style={S.link} onClick={() => act({ action: 'decide', key: h.key, decision: null })}>Undo</button>}</p>
+                    {!cleared && <Button kind="fa-text" disabled={!!busy} busy={busy === `hit:${h.key}:undo`} busyWord="Undoing…" onClick={() => act(`hit:${h.key}:undo`, { action: 'decide', key: h.key, decision: null })}>Undo</Button>}</p>
                 ) : (
                   <div style={S.btns}>
-                    <button type="button" disabled={busy || cleared} style={S.primary} onClick={() => act({ action: 'decide', key: h.key, decision: 'out' })}>Take it out</button>
-                    <button type="button" disabled={busy || cleared} style={S.ghost} onClick={() => act({ action: 'decide', key: h.key, decision: 'keep' })}>Not the writer’s name</button>
+                    <Button kind="fa-p" disabled={!!busy || cleared} busy={busy === `hit:${h.key}:out`} busyWord="Taking out…" onClick={() => act(`hit:${h.key}:out`, { action: 'decide', key: h.key, decision: 'out' })}>Take it out</Button>
+                    <Button kind="fa-pg" disabled={!!busy || cleared} busy={busy === `hit:${h.key}:keep`} busyWord="Saving…" onClick={() => act(`hit:${h.key}:keep`, { action: 'decide', key: h.key, decision: 'keep' })}>Not the writer’s name</Button>
                   </div>
                 )}
+                <Failure err={err} of={`hit:${h.key}:`} className="fa-err-panel" />
               </div>
             );
           })}
@@ -163,10 +157,11 @@ function Entry({ user, row, onChanged }) {
               <div key={i} data-para={i}>
                 <p style={{ ...S.para, ...(p.k === 'h' ? { fontWeight: 700 } : {}), ...(passages[i] ? { textDecoration: 'line-through', color: '#5E5470' } : {}) }}>{runText(p)}</p>
                 {!cleared && (
-                  <button type="button" disabled={busy} style={S.link} onClick={() => act({ action: 'passage', para: i, on: !passages[i] })}>
+                  <Button kind="fa-text" disabled={!!busy} busy={busy === `para:${i}`} busyWord={passages[i] ? 'Putting back…' : 'Taking out…'} onClick={() => act(`para:${i}`, { action: 'passage', para: i, on: !passages[i] })}>
                     {passages[i] ? 'Put this paragraph back' : 'Take this paragraph out'}
-                  </button>
+                  </Button>
                 )}
+                <Failure err={err} of={`para:${i}`} className="fa-err-panel" />
               </div>
             )))}
         </div>
@@ -175,17 +170,18 @@ function Entry({ user, row, onChanged }) {
         {cleared ? (
           <>
             <p style={S.done}><Tick />Cleared for the judges</p>
-            <button type="button" disabled={busy} style={S.ghost} onClick={() => act({ action: 'reopen' })}>Reopen</button>
+            <Button kind="fa-pg" disabled={!!busy} busy={busy === 'reopen'} busyWord="Reopening…" onClick={() => act('reopen', { action: 'reopen' })}>Reopen</Button>
           </>
         ) : (
           <>
-            <button type="button" disabled={busy || settled < total} style={settled < total ? S.off : { ...S.primary, minHeight: 52, fontSize: 19 }} onClick={() => act({ action: 'clear' })}>Clear for the judges</button>
+            <Button kind="fa-p" disabled={!!busy || settled < total} busy={busy === 'clear'} busyWord="Clearing…" onClick={() => act('clear', { action: 'clear' })}>Clear for the judges</Button>
             {settled < total && <p style={S.quiet}>{left(total - settled)}</p>}
           </>
         )}
-        {!copy && <button type="button" style={S.link} onClick={readAll}>Read the whole copy</button>}
+        {!copy && <Button kind="fa-text" disabled={!!busy} busy={busy === 'read'} busyWord="Opening…" onClick={readAll}>Read the whole copy</Button>}
       </div>
-      {err && <p role="alert" style={S.err}>{err}</p>}
+      <Failure err={err} of={['clear', 'reopen', 'read']} className="fa-err-panel" />
+      {loadErr && <p role="alert" style={S.err}>{loadErr}</p>}
     </div>
   );
 }

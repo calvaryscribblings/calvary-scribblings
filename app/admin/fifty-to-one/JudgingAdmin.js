@@ -12,8 +12,9 @@
 // round two" with the three-score rule, and the result around the cut, places 8 to 12), and the panel's
 // ties: a tie across the cut left for the panel's vote, recorded here, with who recorded it and when.
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import { markText } from '../../lib/fiftyToOneRounds';
+import { Button, Failure, useAct } from './buttons';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const CZ = 'Cinzel, Georgia, serif';
@@ -22,16 +23,12 @@ const S = {
   kicker: { margin: 0, fontFamily: CZ, fontSize: 14, fontWeight: 700, letterSpacing: 3, color: '#4A1A85' },
   h1: { margin: '10px 0 0', fontSize: 40, fontWeight: 700, lineHeight: 1.1, color: '#2A0B4F' },
   nav: { marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 8 },
-  tabOn: { display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, background: '#2A0B4F', fontSize: 18, fontWeight: 700, color: '#FFFFFF', border: 0, fontFamily: FF },
-  tab: { display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, border: '1.5px solid #CDBBE3', fontSize: 18, fontWeight: 700, color: '#2A0B4F', background: 'transparent', fontFamily: FF, cursor: 'pointer' },
+  later: { display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, border: '1.5px solid #CDBBE3', fontSize: 18, fontWeight: 700, color: '#2A0B4F', opacity: 0.55 },
   h2: { margin: 0, fontFamily: CZ, fontSize: 15, fontWeight: 700, letterSpacing: 2, color: '#2A0B4F' },
   seal: { marginTop: 12, display: 'flex', gap: 12, alignItems: 'center', background: '#FFFFFF', border: '1px solid #E4D8EF', borderRadius: 14, padding: '16px 18px' },
   table: { marginTop: 16, width: '100%', borderCollapse: 'separate', borderSpacing: 0, background: '#FFFFFF', border: '1px solid #E4D8EF', borderRadius: 14, overflow: 'hidden' },
   th: { padding: '12px 16px', textAlign: 'left', borderBottom: '1px solid #E4D8EF', background: '#F7F3FB', fontFamily: CZ, fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: '#4A1A85' },
   td: { padding: '12px 16px', textAlign: 'left', borderBottom: '1px solid #E4D8EF', fontSize: 19.5, fontWeight: 600, verticalAlign: 'middle' },
-  primary: { minHeight: 52, padding: '0 24px', border: 0, borderRadius: 999, background: '#5B23A0', fontFamily: FF, fontSize: 19, fontWeight: 700, color: '#FFFFFF', cursor: 'pointer' },
-  ghost: { minHeight: 52, padding: '0 24px', border: '1.5px solid #4A1A85', borderRadius: 999, background: '#FFFFFF', fontFamily: FF, fontSize: 19, fontWeight: 700, color: '#2A0B4F', cursor: 'pointer' },
-  off: { minHeight: 52, padding: '0 24px', border: 0, borderRadius: 999, background: '#DCD5E4', fontFamily: FF, fontSize: 19, fontWeight: 700, color: '#4B4458' },
   quiet: { margin: '6px 0 0', fontSize: 15.5, fontWeight: 600, fontStyle: 'italic', lineHeight: 1.4, color: '#5E5470' },
   input: { minHeight: 48, padding: '0 14px', border: '1.5px solid #CDBBE3', borderRadius: 12, fontFamily: FF, fontSize: 18, color: '#1F1430', background: '#FFFFFF', flex: '1 1 220px' },
   err: { margin: '10px 0 0', color: '#9B1C1C', fontSize: 16, fontWeight: 600 },
@@ -83,30 +80,28 @@ const Lock = () => <svg aria-hidden="true" width="24" height="24" viewBox="0 0 2
 export default function JudgingAdmin({ user }) {
   const [test, setTest] = useState(false);
   const [d, setD] = useState(null);
-  const [round, setRound] = useState(0);
   const [tab, setTab] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const { busy, err, run } = useAct();
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
-  const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let off = false;
     // FTO-4.1: the round shown is chosen once, when the page first loads: round two's once round one's
     // result is final; closing a round never moves the view away from its result
-    call(user, { action: 'state', test }).then((x) => { if (!off) { setD(x); setTab((t) => t ?? (x.roundTwo || x.round?.result?.final ? 'two' : 'one')); } }).catch((x) => { if (!off) setErr(x.message); });
+    call(user, { action: 'state', test: false }).then((x) => { if (!off) { setD(x); setTab((t) => t ?? (x.roundTwo || x.round?.result?.final ? 'two' : 'one')); } }).catch((x) => { if (!off) setLoadErr(x.message); });
     return () => { off = true; };
-  }, [user, test, round]);
-  const act = async (body, confirmText) => {
-    if (confirmText && !window.confirm(confirmText)) return;
-    setBusy(true); setErr('');
-    let ok = false;
-    try { setD(await call(user, { ...body, test })); ok = true; }
-    catch (x) { setErr(x.blockers?.length ? x.blockers.map((b) => (body.round === 'two' ? BLOCKERS_TWO : BLOCKERS)[b] || b).join(' ') : x.message); }
-    setBusy(false);
-    return ok;
+  }, [user]);
+  // the real round or the test one: what is on screen stays until the other has arrived
+  const show = (next) => run(`show:${next}`, async () => { const x = await call(user, { action: 'state', test: next }); setTest(next); setD(x); });
+  const act = async (key, body, confirmText) => {
+    if (confirmText && !window.confirm(confirmText)) return false;
+    return run(key, async () => {
+      try { setD(await call(user, { ...body, test })); }
+      catch (x) { throw x.blockers?.length ? new Error(x.blockers.map((b) => (body.round === 'two' ? BLOCKERS_TWO : BLOCKERS)[b] || b).join(' ')) : x; }
+    });
   };
-  if (!d) return <section style={S.panel} data-judging-admin>{err && <p style={S.err} role="alert">{err}</p>}</section>;
+  if (!d) return <section style={S.panel} data-judging-admin>{loadErr && <p style={S.err} role="alert">{loadErr}</p>}</section>;
   const r = d.round;
   const names = Object.fromEntries(d.judges.map((j) => [j.uid, j.name]));
   const shown = tab || 'one';
@@ -118,15 +113,16 @@ export default function JudgingAdmin({ user }) {
       <p style={S.kicker}>FIFTY TO ONE · ADMIN{test ? ' · TEST ROUND' : ''}</p>
       <h2 style={S.h1}>Judging</h2>
       <div style={S.nav}>
-        <button type="button" style={test ? S.tab : S.tabOn} aria-pressed={!test} onClick={() => { setTest(false); setD(null); reload(); }}>The real round</button>
-        <button type="button" style={test ? S.tabOn : S.tab} aria-pressed={test} onClick={() => { setTest(true); setD(null); reload(); }}>Test round</button>
+        <Button kind="fa-tab" disabled={!!busy} busy={busy === 'show:false'} busyWord="Opening…" aria-pressed={!test} onClick={() => show(false)}>The real round</Button>
+        <Button kind="fa-tab" disabled={!!busy} busy={busy === 'show:true'} busyWord="Opening…" aria-pressed={test} onClick={() => show(true)}>Test round</Button>
       </div>
+      <Failure err={err} of="show:" className="fa-err-panel" />
       {test && <p style={S.quiet}>The test round uses test entries and test judges, kept wholly apart from the real one, and opens at any time. “Clear test entries” removes it.</p>}
       <nav aria-label="Rounds" style={S.nav}>
         {[['one', 'Round one'], ['two', 'Round two']].map(([id, t]) => (
-          <button key={id} type="button" aria-current={shown === id ? 'page' : undefined} style={shown === id ? S.tabOn : S.tab} onClick={() => setTab(id)} data-round-tab={id}>{t}</button>
+          <Button key={id} kind="fa-tab" aria-current={shown === id ? 'page' : undefined} onClick={() => setTab(id)} data-round-tab={id}>{t}</Button>
         ))}
-        {['Round three', 'The final'].map((t) => <span key={t} style={{ ...S.tab, opacity: 0.55, cursor: 'default' }}>{t}</span>)}
+        {['Round three', 'The final'].map((t) => <span key={t} style={S.later}>{t}</span>)}
       </nav>
 
       <section style={{ marginTop: 28 }} data-panel>
@@ -139,31 +135,34 @@ export default function JudgingAdmin({ user }) {
                 <td style={{ ...S.td, fontSize: 16, color: '#5E5470' }}>account ending {j.uid.slice(-6)}</td>
                 <td style={{ ...S.td, fontSize: 16 }} data-welcome={j.welcome?.state || 'none'}>
                   {j.canSendWelcome
-                    ? <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'sendWelcome', uid: j.uid }, `Send ${j.name} the judges’ welcome email?`)}>Send the welcome</button>
+                    ? <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `judge:welcome:${j.uid}`} busyWord="Sending…" onClick={() => act(`judge:welcome:${j.uid}`, { action: 'sendWelcome', uid: j.uid }, `Send ${j.name} the judges’ welcome email?`)}>Send the welcome</Button>
                     : <span style={{ fontStyle: 'italic', color: '#5E5470' }}>{WELCOME[j.welcome?.state] || ''}{j.welcome?.state === 'sent' && j.welcome.at ? `, ${whenShort(j.welcome.at)}` : ''}</span>}
                 </td>
-                <td style={S.td}>{!r && !d.roundTwo && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</button>}</td>
+                <td style={S.td}>{!r && !d.roundTwo && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `judge:remove:${j.uid}`} busyWord="Removing…" onClick={() => act(`judge:remove:${j.uid}`, { action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</Button>}</td>
               </tr>
             ))}
             {!d.judges.length && <tr><td style={S.td}>No judges yet.</td></tr>}
           </tbody>
         </table>
+        <Failure err={err} of={['judge:welcome:', 'judge:remove:']} className="fa-err-panel" />
         {!r && (
-          <form style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 10 }} onSubmit={(e) => { e.preventDefault(); act({ action: 'grantJudge', email, name }).then((ok) => { if (ok) { setEmail(''); setName(''); } }); }}>
+          <form style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 10 }} onSubmit={(e) => { e.preventDefault(); act('judge:grant', { action: 'grantJudge', email, name }).then((ok) => { if (ok) { setEmail(''); setName(''); } }); }}>
             <input aria-label="The judge’s name, as it appears on the panel" placeholder="Their name, as on the panel" value={name} onChange={(e) => setName(e.target.value)} style={S.input} data-field-large />
             <input aria-label="The email address of their Calvary account" placeholder="Their Calvary account’s email" value={email} onChange={(e) => setEmail(e.target.value)} style={S.input} data-field-large type="email" />
-            <button type="submit" disabled={busy || !email.trim() || !name.trim()} style={S.primary}>Make them a judge</button>
+            <Button kind="fa-p" type="submit" disabled={!!busy || !email.trim() || !name.trim()} busy={busy === 'judge:grant'} busyWord="Granting…">Make them a judge</Button>
           </form>
         )}
+        <Failure err={err} of="judge:grant" className="fa-err-panel" />
         <p style={S.quiet}>The account must exist with a confirmed email; only its user ID is kept, with the name you type, which goes across every page they read. The names keeper can’t be a judge (rule 8.2). Every grant and removal is logged. A new judge gets the welcome email at once.</p>
       </section>
 
-      {shown === 'two' && <RoundTwo d={d} names={names} busy={busy} act={act} test={test} />}
+      {shown === 'two' && <RoundTwo d={d} names={names} busy={busy} err={err} act={act} test={test} />}
       {shown === 'one' && <section style={{ marginTop: 32 }} data-round-one={r ? r.state : 'not_open'}>
         <h3 style={S.h2}>ROUND ONE · DUE SUNDAY 24 JANUARY</h3>
         {!r && (
           <div style={{ marginTop: 12 }}>
-            <button type="button" disabled={busy || d.openBlockers.length > 0} style={d.openBlockers.length ? S.off : S.primary} onClick={() => act({ action: 'open' }, 'Open round one? Each standing entry goes to two judges, and their piles open.')}>Open round one</button>
+            <Button kind="fa-p" disabled={!!busy || d.openBlockers.length > 0} busy={busy === 'one:open'} busyWord="Opening…" onClick={() => act('one:open', { action: 'open' }, 'Open round one? Each standing entry goes to two judges, and their piles open.')}>Open round one</Button>
+            <Failure err={err} of="one:open" className="fa-err-panel" />
             {d.openBlockers.map((b) => <p key={b} style={S.quiet} data-blocker={b}>{BLOCKERS[b] || b}</p>)}
           </div>
         )}
@@ -180,34 +179,36 @@ export default function JudgingAdmin({ user }) {
                     <td style={S.td}>{p.thirdsWaiting ? `${p.thirdsWaiting} waiting` : p.thirdsDone ? `${p.thirdsDone} done` : 'None'}</td>
                     <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
                     <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
-                    <td style={S.td}>{r.canHandOver && p.scored < p.of && <button type="button" disabled={busy} style={{ ...S.ghost, minHeight: 40, fontSize: 16 }} onClick={() => act({ action: 'handover', uid: p.uid }, `Hand ${names[p.uid]}’s ${p.of - p.scored} unscored entries to the least busy judges?`)}>Hand over what’s left</button>}</td>
+                    <td style={S.td}>{r.canHandOver && p.scored < p.of && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `handover:${p.uid}`} busyWord="Handing over…" onClick={() => act(`handover:${p.uid}`, { action: 'handover', uid: p.uid }, `Hand ${names[p.uid]}’s ${p.of - p.scored} unscored entries to the least busy judges?`)}>Hand over what’s left</Button>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <Failure err={err} of="handover:" className="fa-err-panel" />
             {r.unassigned.length > 0 && <p style={S.err}>No judge was free to take {r.unassigned.join(', ')}.</p>}
             {r.state === 'settling' && <p style={{ ...S.quiet, fontSize: 18 }} data-settling>A tie at 25th place has gone to third readings (rule 8.3): {r.tieReading.map((t) => t.no).join(', ')}. Close the round again once they are in.</p>}
             <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 16px' }}>
             <div data-remind>
-              <button type="button" disabled={busy || !reach.length} style={reach.length ? S.ghost : S.off} onClick={() => act({ action: 'remind' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</button>
+              <Button kind="fa-pg" disabled={!!busy || !reach.length} busy={busy === 'one:remind'} busyWord="Sending…" onClick={() => act('one:remind', { action: 'remind' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</Button>
+              <Failure err={err} of="one:remind" className="fa-err-panel" />
               <p style={{ ...S.quiet, maxWidth: 360 }}>{reach.length ? `It would reach ${andList(reach)}.` : 'Nobody to remind just now.'} Each judge at most once every 12 hours.{rested.length ? ` Reminded lately: ${andList(rested)}.` : ''}</p>
             </div>
             <div>
-              <button type="button" disabled={busy || !r.canClose} style={r.canClose ? S.primary : S.off} onClick={() => act({ action: 'close' }, 'Close round one? The marks are worked out and the longlist made.')}>Close round one</button>
+              <Button kind="fa-p" disabled={!!busy || !r.canClose} busy={busy === 'one:close'} busyWord="Closing…" onClick={() => act('one:close', { action: 'close' }, 'Close round one? The marks are worked out and the longlist made.')}>Close round one</Button>
+              <Failure err={err} of="one:close" className="fa-err-panel" />
               <p style={S.quiet}>{test ? 'Opens once every score and third read is in.' : 'Opens at 00:00 on Monday 25 January, once every score and third read is in.'}</p>
             </div>
             </div>
           </>
         )}
-        {r && r.state === 'closed' && r.result && <Result id="one" result={r.result} names={names} busy={busy} act={act} judges={d.judges} me={d.me} />}
+        {r && r.state === 'closed' && r.result && <Result id="one" result={r.result} names={names} busy={busy} err={err} act={act} judges={d.judges} me={d.me} />}
       </section>}
-      {err && <p style={S.err} role="alert">{err}</p>}
     </section>
   );
 }
 
 /** FTO-4.1: round two, for the founders. */
-function RoundTwo({ d, names, busy, act, test }) {
+function RoundTwo({ d, names, busy, err, act, test }) {
   const t = d.roundTwo;
   const reminded = Object.fromEntries((t?.reminders || []).map((x) => [x.uid, x]));
   const reach = (t?.reminders || []).filter((x) => x.wouldReach).map((x) => names[x.uid] || '—');
@@ -220,7 +221,8 @@ function RoundTwo({ d, names, busy, act, test }) {
       <h3 style={S.h2}>ROUND TWO · DUE THURSDAY 18 FEBRUARY</h3>
       {!t && (
         <div style={{ marginTop: 12 }}>
-          <button type="button" disabled={busy || d.openTwoBlockers.length > 0} style={d.openTwoBlockers.length ? S.off : S.primary} onClick={() => act({ action: 'open', round: 'two' }, 'Open round two? Every judge gets every longlisted entry, bar any they stepped aside on in round one, and their piles open.')}>Open round two</button>
+          <Button kind="fa-p" disabled={!!busy || d.openTwoBlockers.length > 0} busy={busy === 'two:open'} busyWord="Opening…" onClick={() => act('two:open', { action: 'open', round: 'two' }, 'Open round two? Every judge gets every longlisted entry, bar any they stepped aside on in round one, and their piles open.')}>Open round two</Button>
+          <Failure err={err} of="two:open" className="fa-err-panel" />
           {d.openTwoBlockers.map((b) => <p key={b} style={S.quiet} data-blocker={b}>{BLOCKERS_TWO[b] || b}</p>)}
         </div>
       )}
@@ -242,23 +244,25 @@ function RoundTwo({ d, names, busy, act, test }) {
           </table>
           <div style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 16px' }}>
             <div data-remind>
-              <button type="button" disabled={busy || !reach.length} style={reach.length ? S.ghost : S.off} onClick={() => act({ action: 'remind', round: 'two' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</button>
+              <Button kind="fa-pg" disabled={!!busy || !reach.length} busy={busy === 'two:remind'} busyWord="Sending…" onClick={() => act('two:remind', { action: 'remind', round: 'two' }, `Email a reminder now to ${andList(reach)}?`)}>Remind those still reading</Button>
+              <Failure err={err} of="two:remind" className="fa-err-panel" />
               <p style={{ ...S.quiet, maxWidth: 360 }}>{reach.length ? `It would reach ${andList(reach)}.` : 'Nobody to remind just now.'} Each judge at most once every 12 hours.{rested.length ? ` Reminded lately: ${andList(rested)}.` : ''}</p>
             </div>
             <div>
-              <button type="button" disabled={busy || !t.canClose} style={t.canClose ? S.primary : S.off} onClick={() => act({ action: 'close', round: 'two' }, closeText)}>Close round two</button>
+              <Button kind="fa-p" disabled={!!busy || !t.canClose} busy={busy === 'two:close'} busyWord="Closing…" onClick={() => act('two:close', { action: 'close', round: 'two' }, closeText)}>Close round two</Button>
+              <Failure err={err} of="two:close" className="fa-err-panel" />
               <p style={S.quiet} data-close-rule>{test ? 'Opens once every judge has scored every entry they haven’t stepped aside on' : 'Opens at 00:00 on Friday 19 February, once every judge has scored every entry they haven’t stepped aside on'}; or, if a judge hasn’t finished, with the scores that are in, once every entry has three at least.</p>
             </div>
           </div>
         </>
       )}
-      {t && t.state === 'closed' && t.result && <Result id="two" result={t.result} names={names} busy={busy} act={act} judges={d.judges} me={d.me} />}
+      {t && t.state === 'closed' && t.result && <Result id="two" result={t.result} names={names} busy={busy} err={err} act={act} judges={d.judges} me={d.me} />}
     </section>
   );
 }
 
 /** FTO-4.1: the panel's tie, recorded by a founder once the panel has voted off the site. */
-function PanelRecord({ id, result, busy, act, judges, me }) {
+function PanelRecord({ id, result, busy, err, act, judges, me }) {
   const [picked, setPicked] = useState([]);
   const places = result.size - (result[result.list] || []).length;
   const word = id === 'two' ? 'shortlist' : 'longlist';
@@ -279,15 +283,16 @@ function PanelRecord({ id, result, busy, act, judges, me }) {
           </label>
         ))}
       </div>
-      <button type="button" disabled={busy || picked.length !== places} style={picked.length === places ? S.primary : S.off} onClick={() => act({ action: 'recordPanel', round: id, nos: picked }, `Record the panel’s choice: ${andList([...picked].sort())}? The result then settles.`)}>Record the panel’s choice</button>
+      <Button kind="fa-p" disabled={!!busy || picked.length !== places} busy={busy === 'panel'} busyWord="Recording…" onClick={() => act('panel', { action: 'recordPanel', round: id, nos: picked }, `Record the panel’s choice: ${andList([...picked].sort())}? The result then settles.`)}>Record the panel’s choice</Button>
+      <Failure err={err} of="panel" className="fa-err-panel" />
       <p style={S.quiet}>Choose {places === 1 ? 'the one entry' : `the ${count(places)} entries`} the panel chose. It is saved as the panel’s choice, with who recorded it and when.</p>
     </div>
   );
 }
 
-function Result({ id = 'one', result, names, busy, act, judges = [], me }) {
-  if (id === 'two') return <ResultTwo result={result} names={names} busy={busy} act={act} judges={judges} me={me} />;
-  return <ResultOne result={result} names={names} busy={busy} act={act} judges={judges} me={me} />;
+function Result({ id = 'one', result, names, busy, err, act, judges = [], me }) {
+  if (id === 'two') return <ResultTwo result={result} names={names} busy={busy} err={err} act={act} judges={judges} me={me} />;
+  return <ResultOne result={result} names={names} busy={busy} err={err} act={act} judges={judges} me={me} />;
 }
 
 function ByJudge({ result, names, rows }) {
@@ -344,7 +349,7 @@ function around(rows, from, to) {
 const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
 const count = (n) => COUNT[n] || String(n);
 
-function ResultTwo({ result, names, busy, act, judges, me }) {
+function ResultTwo({ result, names, busy, err, act, judges, me }) {
   const [all, setAll] = useState(false);
   const rows = result.rows;
   const shown = all ? rows : around(rows, 7, 11);
@@ -354,14 +359,14 @@ function ResultTwo({ result, names, busy, act, judges, me }) {
       <p style={{ ...S.quiet, fontSize: 17 }}>Closed{result.withScoresIn ? ', with the scores that were in' : ''}. The shortlist ends at ten; {before} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${10 - before === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
       <h4 style={{ ...S.h2, marginTop: 18 }} data-around-cut>{all ? 'EVERY ENTRY' : 'AROUND THE CUT · PLACES 8 TO 12'}</h4>
       <Rows rows={shown} labels={RESULT_TWO} />
-      <button type="button" style={{ ...S.ghost, marginTop: 12, minHeight: 44, fontSize: 17 }} onClick={() => setAll((x) => !x)}>{all ? 'Show places 8 to 12' : `Show all ${rows.length}`}</button>
-      <PanelRecord id="two" result={result} busy={busy} act={act} judges={judges} me={me} />
+      <div style={{ marginTop: 12 }}><Button kind="fa-pg" onClick={() => setAll((x) => !x)}>{all ? 'Show places 8 to 12' : `Show all ${rows.length}`}</Button></div>
+      <PanelRecord id="two" result={result} busy={busy} err={err} act={act} judges={judges} me={me} />
       <ByJudge result={result} names={names} rows={rows} />
     </div>
   );
 }
 
-function ResultOne({ result, names, busy, act, judges, me }) {
+function ResultOne({ result, names, busy, err, act, judges, me }) {
   const [copied, setCopied] = useState(false);
   const rows = result.rows;
   const longlistTitles = rows.filter((x) => x.result === 'longlist').map((x) => x.title).join('\n');
@@ -372,10 +377,10 @@ function ResultOne({ result, names, busy, act, judges, me }) {
       <p style={{ ...S.quiet, fontSize: 17 }}>Closed. The longlist ends at 25; {before} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${places === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
       <Rows rows={rows} labels={RESULT} />
       {result.pending.length > 0 && <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-tie>{result.panel.join(' and ')} still tie for the last {places === 1 ? 'place' : 'places'} after their third readings, so the panel votes (rule 8.3).</p>}
-      <PanelRecord id="one" result={result} busy={busy} act={act} judges={judges} me={me} />
+      <PanelRecord id="one" result={result} busy={busy} err={err} act={act} judges={judges} me={me} />
       <ByJudge result={result} names={names} rows={rows} />
       <div style={{ marginTop: 18 }}>
-        <button type="button" disabled={!result.final} style={result.final ? S.ghost : S.off} onClick={async () => { await navigator.clipboard?.writeText(longlistTitles); setCopied(true); }}>Copy the longlist, titles only</button>
+        <Button kind="fa-pg" disabled={!result.final} onClick={async () => { await navigator.clipboard?.writeText(longlistTitles); setCopied(true); }}>Copy the longlist, titles only</Button>
         <p style={S.quiet}>{!result.final ? 'Ready once the panel has settled the tie.' : copied ? 'Copied.' : 'The 25 titles, one to a line, for the announcement.'}</p>
       </div>
     </div>

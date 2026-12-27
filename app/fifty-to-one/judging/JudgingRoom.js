@@ -21,6 +21,7 @@ export const STEP_ASIDE = Object.freeze({
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from '../../lib/AuthContext';
 import GrowTextarea from '../../components/GrowTextarea';
+import { pressStates, PRESS_KEYFRAMES } from '../../lib/pressStates';
 
 const FF = "'Cormorant Garamond', Georgia, serif";
 const CZ = "'Cinzel', Georgia, serif";
@@ -36,7 +37,9 @@ async function call(user, body) {
   return j;
 }
 
+const PLUM = '#4A1A85';
 const CSS = `
+${PRESS_KEYFRAMES}
 .ftj{min-height:100vh;background:#F5F0E8;font-family:${FF};color:#1F1430}
 .ftj *,.ftj *::before,.ftj *::after{box-sizing:border-box}
 .ftj a{color:#4A1A85}.ftj a:hover{color:#2A0B4F}
@@ -67,10 +70,14 @@ const CSS = `
 .ftj-badge.done{background:#2A0B4F;color:#FFFFFF}
 .ftj-go{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:999px;background:#5B23A0;font-size:18px;font-weight:700;color:#FFFFFF !important;text-decoration:none;border:0;font-family:${FF};cursor:pointer}
 .ftj-again{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;border:1.5px solid #4A1A85;font-size:18px;font-weight:700;color:#2A0B4F !important;text-decoration:none;background:#FFFFFF;font-family:${FF};cursor:pointer}
-.ftj-more{align-self:flex-start;margin-top:4px;font-size:18px;font-weight:700;background:none;border:0;padding:0;color:#4A1A85;text-decoration:underline;cursor:pointer;font-family:${FF}}
+${pressStates('.ftj-go', { bg: '#5B23A0', wash: '#F5F0E8', ring: PLUM })}
+${pressStates('.ftj-again', { bg: '#FFFFFF', wash: PLUM, ring: PLUM })}
+.ftj-more{align-self:flex-start;min-height:44px;margin:0 -8px;padding:0 8px;border:0;border-radius:8px;font-size:18px;font-weight:700;background:none;color:#4A1A85;text-decoration:underline;cursor:pointer;font-family:${FF}}
+${pressStates('.ftj-more', { wash: PLUM, ring: PLUM })}
 .ftj-topbar{border-bottom:1px solid #E4D8EF;padding:12px 24px}
 .ftj-topbar-in{max-width:1180px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 20px}
-.ftj-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:18px;font-weight:700;text-decoration:none;background:none;border:0;padding:0;color:#4A1A85;cursor:pointer;font-family:${FF}}
+.ftj-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:18px;font-weight:700;text-decoration:none;background:none;border:0;border-radius:8px;margin:0 -8px;padding:0 8px;color:#4A1A85;cursor:pointer;font-family:${FF}}
+${pressStates('.ftj-back', { wash: PLUM, ring: PLUM })}
 .ftj-due{margin:0;font-family:${CZ};font-size:13px;font-weight:700;letter-spacing:2px;color:#4A1A85}
 .ftj-read{max-width:1180px;margin:0 auto;padding:32px 24px 80px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:40px 48px}
 .ftj-article{flex:999 1 560px;max-width:720px;min-width:0;position:relative;overflow:hidden;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:8px;padding:clamp(24px,4vw,56px);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -95,7 +102,9 @@ const CSS = `
 .ftj-scores{margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .ftj-scores button{height:52px;border:1.5px solid #CDBBE3;border-radius:12px;background:#FFFFFF;font-family:${CZ};font-size:18px;font-weight:700;color:#2A0B4F;cursor:pointer}
 .ftj-scores button[aria-pressed="true"]{border-color:#5B23A0;background:#5B23A0;color:#FFFFFF}
-.ftj-scores button:disabled{cursor:default}
+${pressStates('.ftj-scores button', { bg: '#FFFFFF', wash: PLUM, ring: PLUM })}
+${pressStates('.ftj-scores button[aria-pressed="true"]', { bg: '#5B23A0', wash: '#F5F0E8', ring: PLUM })}
+.ftj-scores button[aria-pressed="true"]:disabled{opacity:1}
 .ftj-ends{margin-top:10px;display:flex;justify-content:space-between;gap:12px;font-size:15.5px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
 .ftj-rule{height:1px;margin:22px 0;background:#E4D8EF}
 .ftj-note-l{display:block;font-size:19px;font-weight:700;line-height:1.3}
@@ -103,8 +112,9 @@ const CSS = `
 .ftj-note{display:block;margin-top:8px;width:100%;min-height:120px;padding:12px 14px;border:1.5px solid #CDBBE3;border-radius:12px;font-family:${FF};font-size:18px;font-weight:500;line-height:1.45;color:#1F1430;resize:vertical;user-select:text;-webkit-user-select:text}
 .ftj-saved{margin:10px 0 0;display:flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:#4A1A85;min-height:22px}
 .ftj-submit{margin-top:16px;width:100%;min-height:56px;border:0;border-radius:999px;background:#5B23A0;box-shadow:0 6px 16px rgba(42,11,79,.22);font-family:${FF};font-size:20px;font-weight:700;color:#FFFFFF;cursor:pointer}
-.ftj-submit:disabled{background:#DCD5E4;color:#4B4458;box-shadow:none;cursor:default}
-.ftj-recog{min-height:44px;padding:0;border:0;background:transparent;font-family:${FF};font-size:18px;font-weight:700;color:#4A1A85;text-decoration:underline;cursor:pointer}
+${pressStates('.ftj-submit', { bg: '#5B23A0', wash: '#F5F0E8', ring: PLUM })}
+.ftj-recog{min-height:44px;margin:0 -8px;padding:0 8px;border:0;border-radius:8px;background:transparent;font-family:${FF};font-size:18px;font-weight:700;color:#4A1A85;text-decoration:underline;cursor:pointer}
+${pressStates('.ftj-recog', { wash: PLUM, ring: PLUM })}
 .ftj-err{margin:10px 0 0;color:#9B1C1C;font-size:16px;font-weight:600}
 .ftj-msg{max-width:960px;margin:0 auto;padding:48px 24px;font-size:21px;font-weight:600}
 `;
@@ -235,7 +245,9 @@ function Reading({ user, no, test }) {
   const [note, setNote] = useState('');
   const [savedAt, setSavedAt] = useState(null);
   const [submittedAt, setSubmittedAt] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [saving, setSaving] = useState(0);
+  const lock = useRef(false);   // one submit or step-aside at a time, two presses in one frame included
   const [actErr, setActErr] = useState('');
   const timer = useRef(null);
   useEffect(() => {
@@ -247,28 +259,31 @@ function Reading({ user, no, test }) {
     return () => { off = true; };
   }, [user, no, test]);
   const save = useCallback(async (patch) => {
+    setSaving((n) => n + 1);
     try { const r = await call(user, { action: 'save', entryNo: no, test, ...patch }); setSavedAt(r.savedAt); setActErr(''); }
     catch (x) { setActErr(x.message); }
+    setSaving((n) => n - 1);
   }, [user, no, test]);
   const onNote = (v) => { setNote(v); clearTimeout(timer.current); timer.current = setTimeout(() => save({ note: v }), 700); };
-  const pick = (n) => { if (submittedAt) return; setScore(n); save({ score: n }); };
+  const pick = (n) => { if (submittedAt || (n === score && !actErr)) return; setScore(n); save({ score: n }); };
   const submit = async () => {
-    if (!score || submittedAt) return;
+    if (!score || submittedAt || lock.current) return;
     if (!window.confirm(`Submit ${score}? Once you submit, your score is locked.`)) return;
-    setBusy(true);
+    lock.current = true; setBusy('submit');
     try { clearTimeout(timer.current); if (note) await call(user, { action: 'save', entryNo: no, test, note }); const r = await call(user, { action: 'submit', entryNo: no, test, score }); setSubmittedAt(r.submittedAt); setActErr(''); }
     catch (x) { setActErr(x.message); }
-    setBusy(false);
+    lock.current = false; setBusy('');
   };
   const stepAside = async () => {
+    if (lock.current) return;
     if (!window.confirm((STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm)) return;
-    setBusy(true);
+    lock.current = true; setBusy('aside');
     try { await call(user, { action: 'stepAside', entryNo: no, test }); go(null, test); }
-    catch (x) { setActErr(x.message); setBusy(false); }
+    catch (x) { setActErr(x.message); lock.current = false; setBusy(''); }
   };
   const block = (e) => e.preventDefault();
   if (err) return <p className="ftj-msg" data-judging-refused={err.code || err.status}>{err.code === 'not_yours' ? 'That entry isn’t in your pile.' : err.code === 'not_a_judge' ? 'This page is for the judges.' : err.message}</p>;
-  if (!d) return null;
+  if (!d) return <p className="ftj-msg" role="status">Opening…</p>;
   const firstPara = d.paragraphs.findIndex((p) => p.k === 'p');
   return (
     <>
@@ -299,7 +314,7 @@ function Reading({ user, no, test }) {
           <h2>How much do you want to read the rest of this book?</h2>
           <div role="group" aria-label="Score from 1 to 10" className="ftj-scores">
             {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-              <button key={n} type="button" aria-pressed={score === n} aria-label={`${n}, ${words[n]}`} disabled={!!submittedAt || busy} onClick={() => pick(n)}>{n}</button>
+              <button key={n} type="button" aria-pressed={score === n} aria-label={`${n}, ${words[n]}`} disabled={!!submittedAt || !!busy} onClick={() => pick(n)}>{n}</button>
             ))}
           </div>
           <div className="ftj-ends"><span>1 · not at all</span><span>10 · I can’t wait</span></div>
@@ -307,15 +322,15 @@ function Reading({ user, no, test }) {
           <label htmlFor="j-note" className="ftj-note-l">Private note</label>
           <p className="ftj-hint">Only you see it, until the panel meets for the final.</p>
           <GrowTextarea id="j-note" rows={4} className="ftj-note" value={note} onChange={(e) => onNote(e.target.value)} readOnly={!!submittedAt} data-field-large />
-          <p className="ftj-saved" data-saved>{savedAt ? <><Tick />Saved at {timeOf(savedAt)}</> : null}</p>
+          <p className="ftj-saved" data-saved>{saving ? 'Saving…' : savedAt ? <><Tick />Saved at {timeOf(savedAt)}</> : null}</p>
           {submittedAt ? (
             <p className="ftj-hint" data-locked style={{ marginTop: 16, fontSize: 18, fontStyle: 'normal', fontWeight: 700, color: '#2A0B4F' }}>Submitted on {dayOf(submittedAt)}. Your score of {score} is locked.</p>
           ) : (
             <>
-              <button type="button" className="ftj-submit" disabled={!score || busy} onClick={submit}>Submit your score</button>
+              <button type="button" className="ftj-submit" disabled={!score || busy === 'aside'} aria-busy={busy === 'submit' ? 'true' : undefined} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit your score'}</button>
               <p className="ftj-hint" style={{ marginTop: 8, textAlign: 'center' }}>Once you submit, your score is locked.</p>
               <div className="ftj-rule" aria-hidden="true" style={{ margin: '22px 0 14px' }} />
-              <button type="button" className="ftj-recog" disabled={busy} onClick={stepAside}>I recognise this entry</button>
+              <button type="button" className="ftj-recog" disabled={busy === 'submit'} aria-busy={busy === 'aside' ? 'true' : undefined} onClick={stepAside}>{busy === 'aside' ? 'Stepping aside…' : 'I recognise this entry'}</button>
               <p className="ftj-hint" style={{ marginTop: 2 }} data-step-aside-line>{(STEP_ASIDE[d.round.id] || STEP_ASIDE.one).hint}</p>
             </>
           )}
