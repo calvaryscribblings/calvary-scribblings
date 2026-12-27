@@ -116,14 +116,14 @@ describe('duplicates', () => {
 describe('the dates', () => {
   test('--from and --to are London days, inclusive at both ends', () => {
     const p = { [ONE]: {
-      'glass-harbour': stripe(1, { purchasedAt: at('2026-09-29T23:00:00Z') }),   // 00:00 on the 30th
+      'glass-harbour': stripe(1, { purchasedAt: at('2026-10-01T23:00:00Z') }),   // 00:00 on the 2nd
       'paper-moor': stripe(2, { purchasedAt: at('2026-10-31T23:59:59Z') }),
-      'tin-orchard': stripe(3, { purchasedAt: at('2026-09-29T22:59:59Z') }),     // 23:59 on the 29th
+      'tin-orchard': stripe(3, { purchasedAt: at('2026-10-01T22:59:59Z') }),     // 23:59 on the 1st
     } };
-    const l = buildLedger({ purchases: p, titles, publishers, duplicates: null, from: '2026-09-30', to: '2026-10-31' });
+    const l = buildLedger({ purchases: p, titles, publishers, duplicates: null, from: '2026-10-02', to: '2026-10-31' });
     assert.deepEqual(l.sales.map((s) => s.title), ['Glass Harbour', 'Paper Moor']);
     assert.equal(l.counts.outsideRange, 1);
-    assert.deepEqual(london(at('2026-09-29T23:00:00Z')), { date: '2026-09-30', time: '00:00' });
+    assert.deepEqual(london(at('2026-10-01T23:00:00Z')), { date: '2026-10-02', time: '00:00' });
   });
 
   test('a sale with no date is kept and counted, never dropped', () => {
