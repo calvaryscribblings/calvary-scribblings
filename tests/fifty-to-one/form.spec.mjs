@@ -27,7 +27,7 @@ import { ROUND_PATHS, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_TWO_OPENS
 import { COPY_PATHS } from '../../app/lib/fiftyToOneJudging.js';
 import { cutsFor } from '../../scripts/fifty-to-one/names-check.mjs';
 import { runReadingCopies, downloadObject } from '../../scripts/fifty-to-one/housekeeping.mjs';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -888,6 +888,81 @@ test('FTO-5: over 10 MB, a scan is told it’s a scan and anything else its size
   }
 });
 
+// ── FTO-5.1: a file saved over, changed or moved on the writer's own disk ───────────────────
+// Real files, chosen as a browser chooses them: a press on the button, then CDP's DOM.setFileInputFiles.
+// Playwright's setInputFiles fires its own change event, so it can't show a choice that goes unnoticed.
+const CHANGED_MESSAGE = 'This file has changed or moved since you chose it, so nothing was sent. Choose it again.';
+test('FTO-5.1: the same file chosen again is a new choice; one changed or moved since is never sent, and the form says so; one that can’t be read says that', async ({ page }, info) => {
+  if (process.env.FTO_SHOTS) await noCookieBar(page);
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  const cdp = await page.context().newCDPSession(page);
+  const chooserOpens = async () => { const up = page.waitForEvent('filechooser'); await page.click('.fto-file-btn'); await up; };
+  const choose = async (path) => {
+    await chooserOpens();
+    const { result } = await cdp.send('Runtime.evaluate', { expression: "document.getElementById('f-manuscript')" });
+    await cdp.send('DOM.setFileInputFiles', { files: [path], objectId: result.objectId });
+  };
+  let sentEntries = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/fifty-to-one/enter')) sentEntries += 1; });
+  const message = page.locator('#e-manuscript'), name = page.locator('.fto-filename'), size = page.locator('.fto-filekind');
+  const novel = info.outputPath('the-long-road.docx'), moved = info.outputPath('elsewhere.docx');
+  const save = (bytes, minutes) => { writeFileSync(novel, bytes); const t = new Date(Date.now() + minutes * 60_000); utimesSync(novel, t, t); };
+  await fill(page);
+
+  // a smaller copy saved over the original, and chosen again
+  save(oversize('docx', 11), -30);
+  await choose(novel);
+  await expect(message).toHaveText(SIZE_MESSAGE);
+  save(docx(), -25);
+  await choose(novel);
+  await expect(message).toHaveCount(0);
+  await expect(size).toContainText('KB');
+  // the chooser closed without choosing: the file stays
+  await chooserOpens();
+  await expect(name).toHaveText('the-long-road.docx');
+  await expect(message).toHaveCount(0);
+
+  // changed after it was chosen: nothing sent, said under the file, with the focus on it
+  const refused = async () => {
+    await page.click('.fto-send');
+    await expect(message).toHaveText(CHANGED_MESSAGE);
+    await expect(page.locator('#f-manuscript')).toBeFocused();
+    await expect(page.locator('#e-send')).toHaveCount(0);
+    await expect(page.locator('.fto-send')).toBeEnabled();
+    expect(sentEntries).toBe(0);
+  };
+  save(docx([['word/footnotes.xml', '<w:footnotes/>']]), -20);
+  await refused();
+  await refused();                       // pressed again, the same answer
+  if (process.env.FTO_SHOTS) for (const width of [390, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('fieldset', { has: page.locator('#f-manuscript') }).screenshot({ path: `${process.env.FTO_SHOTS}/file-changed-${width}.png` });
+  }
+  await choose(novel);
+  await expect(message).toHaveCount(0);
+  // moved after it was chosen
+  renameSync(novel, moved);
+  await refused();
+
+  // a file of 10 MB or less that can't be read when it's chosen
+  const locked = info.outputPath('locked.docx');
+  writeFileSync(locked, docx()); chmodSync(locked, 0o000);
+  await choose(locked);
+  await expect(name).toHaveText('locked.docx');
+  await expect(message).toHaveText('We couldn’t open this file. It may be damaged. Save a fresh copy and choose that.');
+  chmodSync(locked, 0o600);
+
+  // chosen again where it is now, it goes; and a connection that really drops still says so
+  await choose(moved);
+  await expect(message).toHaveCount(0);
+  await page.route('**/api/fifty-to-one/enter', (route) => route.abort('connectionreset'));
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toContainText('The connection dropped before we could confirm your entry.');
+  await expect(message).toHaveCount(0);
+  expect(sentEntries).toBe(1);
+});
+
 // ── FTO-5: the judges' tables on a phone ────────────────────────────────────────────────────
 // Invented judges and titles. The page is drawn from these answers alone, so every state is here at once.
 const J5 = [['judgeaaaaaaaaaa1', 'Adaeze Fixture-Montgomery', true], ['judgeaaaaaaaaaa2', 'Tomas Placeholder'], ['judgeaaaaaaaaaa3', 'Marguerite Invented'], ['judgeaaaaaaaaaa4', 'Kofi Sample'], ['judgeaaaaaaaaaa5', 'Ines Madeup']];
@@ -929,6 +1004,7 @@ test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables'
   const tab = (t) => admin.getByRole('button', { name: t, exact: true });
   await expect(admin.locator('[data-judge]')).toHaveCount(5);
   if (process.env.FTO_SHOTS) await page.addStyleTag({ content: 'nextjs-portal{display:none}' });
+  // FTO-5.1: the days are London's: 30 hours before 01:00 on Friday is Wednesday evening
   for (which of ['panel', 'one-open', 'one-closed', 'two-open', 'two-closed']) {
     // the real round again, from the answer for this state
     await tab('Test round').click(); await expect(admin).toHaveAttribute('data-test-round', 'on');
@@ -936,7 +1012,7 @@ test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables'
     await admin.locator(`[data-round-tab="${which.startsWith('two') ? 'two' : 'one'}"]`).click();
     await expect(admin.locator({ panel: '[data-round-one="not_open"]', 'one-open': '[data-round-one="open"]', 'one-closed': '[data-round-one="closed"]', 'two-open': '[data-round-two="open"]', 'two-closed': '[data-round-two="closed"]' }[which])).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [360, 390, 430, 640, 720, 721, 820, 1280]) {
+    for (const width of [360, 390, 430, 640, 720, 743, 744, 768, 820, 1024, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       const m = await admin.evaluate((el) => {
         const over = [];
@@ -948,9 +1024,19 @@ test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables'
           for (const tr of t.querySelectorAll('tbody tr')) { const cs = [...tr.children].map((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect(); }).filter((r) => r.width); cs.forEach((a, i) => cs.slice(i + 1).forEach((z) => { if (Math.min(a.right, z.right) - Math.max(a.left, z.left) > 1 && Math.min(a.bottom, z.bottom) - Math.max(a.top, z.top) > 8) over.push(`overlap: ${tr.textContent.slice(0, 60)}`); })); }
         }
         const split = [...el.querySelectorAll('.fa-one')].filter((s) => s.getClientRects().length > 1).length;
-        return { sideways: document.documentElement.scrollWidth - window.innerWidth, over, split, cards: getComputedStyle(el.querySelector('table tbody tr')).display };
+        // FTO-5.1: each heading above its column, an entry number on one line, the hand-over button on two at most, no line starting with a dot
+        const astray = [];
+        const left = (e) => { const g = document.createRange(); g.selectNodeContents(e); return Math.min(...[...g.getClientRects()].filter((r) => r.width).map((r) => r.left)); };
+        const lines = (e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size; };
+        const heads = [...el.querySelectorAll('.fa-t-progress thead th')].slice(0, -1);
+        if (getComputedStyle(el.querySelector('table tbody tr')).display === 'table-row') for (const tr of el.querySelectorAll('.fa-t-progress tbody tr')) heads.forEach((h, i) => { if (Math.abs(left(h) - left(tr.children[i])) > 0.5) astray.push(`${h.textContent}: ${left(h) - left(tr.children[i])}`); });
+        for (const c of el.querySelectorAll('.fa-t-rows tbody td:nth-child(2)')) if (lines(c) !== 1) astray.push(`two lines: ${c.textContent}`);
+        for (const c of el.querySelectorAll('.fa-t-progress .fa-row')) if (c.getBoundingClientRect().height > 50) astray.push(`button ${c.getBoundingClientRect().height}px tall`);
+        for (const s of el.querySelectorAll('.fa-one')) if (/^\s*·/.test(s.textContent)) astray.push(`dot first: ${s.textContent}`);
+        for (const c of el.querySelectorAll('.fa-t-own td')) if ([...c.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes('·'))) astray.push('a loose dot');
+        return { astray, sideways: document.documentElement.scrollWidth - window.innerWidth, over, split, cards: getComputedStyle(el.querySelector('table tbody tr')).display };
       });
-      expect(m, `${which} at ${width}`).toEqual({ sideways: 0, over: [], split: 0, cards: width <= 720 ? 'grid' : 'table-row' });
+      expect(m, `${which} at ${width}`).toEqual({ sideways: 0, over: [], split: 0, astray: [], cards: width <= 743 ? 'grid' : 'table-row' });
       if (process.env.FTO_SHOTS && [390, 820, 1280].includes(width)) await admin.screenshot({ path: `${process.env.FTO_SHOTS}/judges-${which}-${width}.png` });
     }
     // still tables: every row a row of cells with a header, on a phone too
@@ -966,7 +1052,9 @@ test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables'
       const row = admin.locator('[data-progress-row]').first();
       expect(await row.locator('td[data-label]').evaluateAll((tds) => tds.map((x) => getComputedStyle(x, '::before').content.replaceAll('"', '')))).toEqual(words);
       await expect(admin.getByRole('columnheader', { name: 'LAST REMINDED' })).toHaveCount(1);
+      await expect(admin.locator('[data-progress-row]').nth(1).locator('[data-label="Last in"]')).toHaveText('2 days ago');
     }
+    if (which === 'one-closed') await expect(admin.locator('[data-panel-tie]')).toContainText('F2O-024, F2O-025 and F2O-026 still tie for the last places');
     if (which.endsWith('closed')) {
       const tied = admin.locator('[data-result-kind="panel"]').first();
       await expect(tied).toHaveCSS('background-color', 'rgb(255, 246, 219)');

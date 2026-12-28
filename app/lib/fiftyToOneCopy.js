@@ -117,6 +117,8 @@ export const FIELD_MESSAGES = Object.freeze({
   synopsisMissing: 'Add a synopsis of up to 500 words.',
   synopsisLong: (n) => `Your synopsis is ${n} words. Bring it down to 500 or fewer.`,
   manuscript: 'Choose your manuscript.',
+  // FTO-5.1 (Ikenna, 28 Dec 2026): on Send, when the browser can no longer read the file
+  manuscriptChanged: 'This file has changed or moved since you chose it, so nothing was sent. Choose it again.',
   consents: 'Tick every box. Each one is a condition of entry.',
 });
 

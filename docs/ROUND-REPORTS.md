@@ -4,6 +4,25 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-5.1: the entry form's two file faults, the bullets, the judges' page on an iPad (28 Dec 2026)
+
+Built on `claude/fto-5-1`, one commit a part, merged in one go. `functions/` and `app/lib/fiftyToOneEntry.js`
+are byte-identical, and the rules' date stays 28 December.
+
+1. **The same file, chosen again:** the input is cleared each time it's pressed, so a smaller copy saved over
+   the original is a new choice. Closing the chooser keeps the file the writer had.
+2. **A file changed or moved since it was chosen:** Send reads one byte first. If that fails nothing is sent,
+   the form says so under the file and the focus goes there. A file of 10 MB or less that can't be read when
+   it's chosen gets the "couldn't open" message. Tested with real files on disk through CDP; the test fails on the
+   old form at each fault. **Safari differs:** WebKit reads a changed file as it is now, so it sends the new
+   version, which the Function checks as it does any entry; a moved file is refused there too.
+3. **The bullets** in the rules and the privacy note, which the site's base styles had switched off. No line of
+   text moves (measured, both pages); seen in Chromium and WebKit.
+4. **The judges' page:** cards up to 743px; "Hand over what's left" on two lines; entry numbers on one; each
+   progress heading above its column; no line starting with a dot; "last in" in London calendar days (`ago.js`).
+
+---
+
 ## FTO-5: the rules, the file messages and the judges' list (28 Dec 2026)
 
 Every word approved by Ikenna beforehand; built on `claude/fto-5`, one commit a part, and merged in one go. No

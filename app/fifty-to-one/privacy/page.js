@@ -18,7 +18,8 @@ const CSS = `
 .ftp-intro p{margin:0;font-size:clamp(19px,1.5vw,21px);font-weight:600;line-height:1.5;color:#2D2140}
 .ftp-sec+.ftp-sec{margin:40px 0 0;padding-top:32px;border-top:1px solid #DCCFEA}
 .ftp-sec .ftd-body{margin-top:12px}
-.ftp-sec .ftd-list{margin-top:12px;gap:8px}
+.ftp-sec .ftd-list{margin-top:12px}
+.ftp-sec .ftd-list li+li{margin-top:8px}
 .ftp-sec .ftd-body+.ftd-list{margin-top:8px}
 .ftp-sec .ftd-list li{font-size:clamp(18px,1.32vw,19px);font-weight:500;line-height:1.55;color:#2D2140}
 `;

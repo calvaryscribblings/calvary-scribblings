@@ -401,7 +401,8 @@ mock, wording and all: `app/lib/fiftyToOneIneligible.js`.
 ### The judges' tables (FTO-5)
 
 The panel, both rounds' progress, the results and every judge's own scores share `.fa-table`
-(`buttonsLook.js`). At 720px and under each row is a small card; above it they are the tables they were.
+(`buttonsLook.js`). At 743px and under each row is a small card; above it they are tables
+(FTO-5.1 moved the line from 720px, so "Hand over what's left" has room for its two lines).
 A cell's own colour, italics, type size or width may stay inline, never its padding, border or background.
 The roles are written out because some browsers drop a table's meaning once its rows are grids.
 

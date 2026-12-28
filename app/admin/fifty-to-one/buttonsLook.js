@@ -49,12 +49,20 @@ ${pressStates('.fa-text', { wash: PLUM, ring: PLUM })}
 .fa-elig .fa-b{min-width:84px}
 @media (max-width:640px){.fa-elig .fa-note{order:1;flex-basis:100%}}
 
-/* FTO-5: the judges' tables. At 720px and under each row is a small card (Ikenna's layout, 28 Dec 2026) */
+/* FTO-5: the judges' tables. At 743px and under each row is a small card (Ikenna's layout, 28 Dec 2026) */
 .fa-table{margin-top:16px;width:100%;border-collapse:separate;border-spacing:0;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:14px;overflow:hidden}
 .fa-table thead th{padding:12px 16px;text-align:left;border-bottom:1px solid #E4D8EF;background:#F7F3FB;font-family:Cinzel,Georgia,serif;font-size:12px;font-weight:700;letter-spacing:1.5px;color:#4A1A85}
 .fa-table tbody th,.fa-table td{padding:12px 16px;text-align:left;border-bottom:1px solid #E4D8EF;font-size:19.5px;font-weight:600;vertical-align:middle}
 .fa-one{white-space:nowrap}
-@media (max-width:720px){
+.fa-t-progress .fa-row{min-width:112px;padding-block:4px}
+.fa-t-rows td:nth-child(2){white-space:nowrap}
+@media (min-width:744px){
+.fa-table td:empty{padding:0}
+.fa-t-progress thead th,.fa-t-progress tbody th,.fa-t-progress tbody td{padding-left:10px;padding-right:10px}
+.fa-t-progress thead th:first-child,.fa-t-progress tbody th{padding-left:16px}
+.fa-t-progress thead th:last-child,.fa-t-progress tbody td:last-child{padding-right:16px}
+}
+@media (max-width:743px){
 .fa-table,.fa-table tbody{display:block}
 .fa-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .fa-table tbody tr{display:grid;column-gap:12px;row-gap:2px;align-items:baseline;padding:14px 16px;border-bottom:1px solid #E4D8EF}

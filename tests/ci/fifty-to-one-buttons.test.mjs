@@ -5,6 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { FTO_ADMIN_CSS } from '../../app/admin/fifty-to-one/buttonsLook.js';
+import { ago } from '../../app/admin/fifty-to-one/ago.js';
 import { washed, pressStates } from '../../app/lib/pressStates.js';
 import { GIFT_CSS } from '../../app/lib/giftLook.js';
 
@@ -73,4 +74,18 @@ describe('FTO-4.2: the Fifty to One admin’s buttons', () => {
     assert.match(css, /outline:2px solid #f5f0e8;outline-offset:3px/);
     for (const c of ['.fa-b', '.fa-p', '.fa-pg', '.fa-tab', '.fa-text', '.fa-b.fa-warn']) assert.ok(FTO_ADMIN_CSS.includes(`${c}:focus-visible{`), c);
   });
+});
+
+test('FTO-5.1: “last in” counts London calendar days, and never says one day ago', () => {
+  const at = (s) => Date.parse(s);
+  assert.equal(ago(at('2027-01-13T23:00Z'), at('2027-01-15T02:00Z')), '2 days ago');   // Wednesday 23:00, seen on Friday at 02:00
+  assert.equal(ago(at('2027-01-14T00:01Z'), at('2027-01-15T23:59Z')), 'Yesterday');
+  assert.equal(ago(at('2027-01-14T23:59Z'), at('2027-01-15T00:01Z')), 'Yesterday');
+  assert.equal(ago(at('2027-01-15T00:05Z'), at('2027-01-15T23:59Z')), 'Today, 00:05');
+  assert.equal(ago(at('2027-01-31T12:00Z'), at('2027-02-02T12:00Z')), '2 days ago');
+  // London's days, not UTC's: 23:30 UTC on 1 June is 00:30 on 2 June
+  assert.equal(ago(at('2027-06-01T23:30Z'), at('2027-06-02T10:00Z')), 'Today, 00:30');
+  assert.equal(ago(at('2027-03-27T12:00Z'), at('2027-03-29T00:30Z')), '2 days ago');   // over the clocks going forward
+  assert.equal(ago(null, at('2027-01-15T02:00Z')), '—');
+  for (let h = 0; h < 200; h++) assert.doesNotMatch(ago(at('2027-01-15T02:00Z') - h * 3_600_000, at('2027-01-15T02:00Z')), /^1 day/);
 });

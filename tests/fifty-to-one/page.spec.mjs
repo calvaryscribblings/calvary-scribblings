@@ -405,6 +405,19 @@ test('the privacy note is part 2, word for word, from the page itself; its links
   await expect(page.locator('.ftd-back a')).toHaveAttribute('href', '/fifty-to-one');
 });
 
+test('FTO-5.1: the lists show their purple bullets, and no line of text moves for them', async ({ page }) => {
+  for (const [path, gap] of [['/fifty-to-one/rules', 4], ['/fifty-to-one/privacy', 8]]) {
+    await doc(page, path);
+    const looks = await page.locator('.ftd-list li').evaluateAll((lis) => [...new Set(lis.map((li) => { const s = getComputedStyle(li); return [s.display, s.listStyleType, s.listStylePosition, getComputedStyle(li, '::marker').color].join(' '); }))]);
+    expect(looks, path).toEqual(['list-item disc outside rgb(91, 35, 160)']);
+    const lines = () => page.evaluate(() => { const g = document.createRange(); return [...document.querySelectorAll('main p, main li, main h2')].flatMap((e) => { g.selectNodeContents(e); return [...g.getClientRects()].map((r) => [r.left, r.top + window.scrollY, r.width].map((n) => Math.round(n * 100) / 100).join()); }); });
+    const now = await lines();
+    // the layout as it was, the bullets switched off by the site's base styles
+    await page.addStyleTag({ content: `.ftd-list{display:flex!important;flex-direction:column;gap:${gap}px;list-style:none!important}.ftd-list li+li{margin-top:0!important}` });
+    expect(await lines(), path).toEqual(now);
+  }
+});
+
 test('both pages: the same link card as /fifty-to-one, their own titles, and the sitemap lists them', async ({ page }) => {
   for (const [path, title] of [['/fifty-to-one/rules', 'Fifty to One — Rules'], ['/fifty-to-one/privacy', 'Fifty to One — Privacy note']]) {
     await doc(page, path);
