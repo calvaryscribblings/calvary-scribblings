@@ -55,3 +55,14 @@ Nothing here is live, and this branch is never merged. Drawn from one read of th
 - [sheet-22](sheets/sheet-22.jpg): village-people to white-noise
 - [sheet-23](sheets/sheet-23.jpg): why-ai-will-take-your-job-and-here-s-what-you-can-do-about-it to your-money-cannot-save-you
 - [sheet-24](sheets/sheet-24.jpg): zee-a-love-letters-story to zikoko-short-films-why-these-30-minute-stories-keep-you-watching
+
+## The unsubscribe page, `/newsletter/leave`
+
+Drawn on a test server with a stand-in Worker. Each state at 390 and 820 wide.
+
+| State | 390 | 820 |
+|---|---|---|
+| Opened | `leave/1-opened-390.png` | `leave/1-opened-820.png` |
+| Done | `leave/2-done-390.png` | `leave/2-done-820.png` |
+| A dead link | `leave/3-dead-link-390.png` | `leave/3-dead-link-820.png` |
+| A press that fails | `leave/4-failed-390.png` | `leave/4-failed-820.png` |
