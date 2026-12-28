@@ -90,10 +90,10 @@ test('a share sheet that breaks falls back to copying; a copy that fails says so
   await share(page, 'icon').click();
   const note = page.locator('[data-share-note]');
   await expect(note).toHaveText('Couldn’t copy the link.');
-  const b = await note.boundingBox();
-  expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(360);
-  expect(b.y + b.height).toBeLessThanOrEqual((await share(page, 'icon').boundingBox()).y);      // clear of the Gift pill
-  expect(b.y).toBeGreaterThanOrEqual((await page.locator('main').boundingBox()).y);              // and on the cream
+  const at = await page.evaluate(() => Object.fromEntries(['[data-share-note]', '[data-share="icon"] button', 'main'].map((q, i) => { const r = document.querySelector(q).getBoundingClientRect(); return [['note', 'icon', 'cream'][i], { l: r.left, r: r.right, t: r.top, b: r.bottom }]; })));
+  expect(at.note.l).toBeGreaterThanOrEqual(0); expect(at.note.r).toBeLessThanOrEqual(360);
+  expect(at.note.b).toBeLessThanOrEqual(at.icon.t);          // clear of the Gift pill
+  expect(at.note.t).toBeGreaterThanOrEqual(at.cream.t);      // and on the cream
   expect(await noOverflow(page)).toBe(true);
 });
 
