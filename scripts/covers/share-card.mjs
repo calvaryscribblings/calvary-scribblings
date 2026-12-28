@@ -45,9 +45,12 @@ export function curl(text) {
 }
 export const quoteOf = (story) => curl(quoted(story.quote));
 
-/** Words with "I" tied to the one after it, so a line never ends on it. */
+/** Words with "I" tied to the one after it, so a line never ends on it, and a dash to the one before it, so a
+ *  line never starts with it. An "f" stands a hair space off a mark right after it: it is the one letter in
+ *  the SemiBold that touches (SHARE-1.1). Here and not in quoteOf(), so the key comes from the stored quote. */
 function words(text) {
-  return text.replace(/(^|[\s‘“(])I (?=\S)/g, '$1I\u00a0').split(/[ \t\r\n]+/).filter(Boolean);
+  return text.replace(/(^|[\s‘“(])I (?=\S)/g, '$1I\u00a0').replace(/[ \t\r\n]+(?=[—–])/g, '\u00a0')
+    .replace(/f(?=[’”!?)\]])/g, 'f\u200a').split(/[ \t\r\n]+/).filter(Boolean);
 }
 
 /** Every way to break `text` within `max`: the fewest lines, then the least sum of squared shortfalls.

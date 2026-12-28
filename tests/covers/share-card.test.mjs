@@ -1,6 +1,7 @@
 // SHARE-1 — the shared-link picture: its words, its breaks, its lock, its bytes. Invented stories; offline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { CARD, baselineIn, curl, evenLines, hhea, mix, planShareCard, quoteOf, renderShareCard, shareRecord } from '../../scripts/covers/share-card.mjs';
 import { SHARE_PROBES, checkShareLock, nextShareLock } from '../../scripts/covers/share-lock.mjs';
@@ -53,6 +54,29 @@ test('the fewest lines, then the most even of every way to break them', () => {
 });
 test('no line ends on "I"', () => {
   for (let n = 4; n < 40; n++) for (const { text } of plan({ quote: `${fill(n)} and I ${fill(5)}` }).lines) assert.doesNotMatch(text, /(^|\s)I$/);
+});
+
+test('no line starts with a dash, whichever dash and however it is spaced', () => {
+  for (const dash of ['—', '–']) for (const gap of [' ', '  ', '\n']) for (let n = 1; n < 40; n++) {
+    const { lines } = plan({ quote: `${fill(n)}${gap}${dash} ${fill(5)}` });
+    for (const { text } of lines) assert.doesNotMatch(text, /^[—–]/);
+    assert.equal(lines.map((l) => l.text).join(' ').replace(/\s+/g, ' '), `‘${fill(n)} ${dash} ${fill(5)}’`);   // nothing lost
+  }
+});
+test('an "f" clears the mark after it, as every other letter does, and the key still comes from the stored quote', () => {
+  const drawn = (quote) => plan({ quote }).lines.map((l) => l.text).join(' ');
+  for (const mark of ['’', '”', '!', '?', ')', ']']) assert.match(drawn(`“(The [reef${mark} waits.`), new RegExp(`reef\u200a\\${mark}`));
+  assert.match(drawn('The tide keeps itself'), /itself\u200a’$/);
+  assert.doesNotMatch(drawn('The reef, itself. Of tides, reefs, foam'), /\u200a/);
+  assert.equal(quoteOf(story({ quote: 'The tide keeps itself' })), '‘The tide keeps itself’');
+  // ink, not advance: the gap between the letter's right edge and the mark's left
+  ctx.font = '100px "Cormorant Garamond SemiBold"';
+  const gap = (a, space, b) => ctx.measureText(a + space).width - ctx.measureText(a).actualBoundingBoxRight - ctx.measureText(b).actualBoundingBoxLeft;
+  assert.ok(gap('f', '', '’') < -10 && gap('f', '\u200a', '’') >= 0, `${gap('f', '', '’')} → ${gap('f', '\u200a', '’')}`);
+});
+test('the CMS keeps the picture’s address on a save, and knows the field', () => {
+  const list = readFileSync(new URL('../../app/admin/page.js', import.meta.url), 'utf8').match(/const PRESERVED_EXPECTED = \[([^\]]*)\]/)[1];
+  assert.match(list, /'shareCard'/);
 });
 
 test('everything stays in its box: whole words, inside the measure, 400 high', () => {

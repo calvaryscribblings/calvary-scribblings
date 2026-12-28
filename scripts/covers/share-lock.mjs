@@ -38,6 +38,8 @@ export const SHARE_PROBES = Object.freeze({
   // its marks, its breaks, its writer
   'marks-straight': { ...base, quote: '"I don\'t know," she said. "I never did, and I \'ve stopped asking."' },
   'marks-own': { ...base, quote: '“Leave it,” he said.' },
+  'f-before-a-mark': { ...base, quote: 'The tide keeps the reef to itself' },
+  'dash-tied': { ...base, quote: 'The harbour waited — assuming the boats would come home.' },
   'writer-long': { ...base, author: 'Anne-Marie Fixture-Montgomery of the Invented Isles', quote: 'The sea came in.' },
   'writer-accents': { ...base, title: 'Àkúdáàya', author: 'Céline Adékúnlé', quote: 'Ẹ káàárọ̀, said the sea.' },
   'writer-none': { ...base, author: '', quote: 'The sea came in.' },
