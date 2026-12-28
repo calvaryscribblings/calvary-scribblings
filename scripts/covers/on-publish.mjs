@@ -81,6 +81,16 @@
 // No bookkeeping, nothing to corrupt, and self-healing: a record half-flipped by any means at
 // all reads as stale and is repaired on the next run. Identical bytes mean no upload and no
 // flip, so a quiet library costs three RTDB reads and a minute of rendering.
+//
+// ════════════════════════════════════════════════════════════════════════════════════════
+// THE SHARED-LINK PICTURE (SHARE-1)
+// ════════════════════════════════════════════════════════════════════════════════════════
+// Beside each cover the job keeps a 1200 × 630 picture for the story's link: share-cards/{slug}/{key}.jpg,
+// its address at cms_stories/{slug}/shareCard (never on the index). The key is a hash of what it is drawn
+// from, so a quiet run draws none. It changes in the cover's own patch when both change; the rest go in one
+// patch at the end. Only a LIVE story gets one, or a story this patch makes live: a scheduled story's is
+// drawn by the first run after it goes out. A picture that can't be drawn or stored never holds a story or
+// a cover back: the run says so and ends red. Its design has its own lock (share-lock.mjs).
 import { fireDeployHook } from '../deploy-hook.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -88,14 +98,18 @@ import { fileURLToPath } from 'node:url';
 import { renderCover } from './render.mjs';
 import { toRecord, parseArgs } from './generate.mjs';
 import { checkLock, lockFailureMessage } from './design-lock.mjs';
+import { CARD_VERSION, quoteOf, renderShareCard, shareRecord } from './share-card.mjs';
+import { checkShareLock } from './share-lock.mjs';
+import { liveryFor } from './liveries.mjs';
 import {
   RETIRED_NODE, storiesInScope,
   BUCKET, DB_URL, SOURCE_NODE, WIDTHS,
   assertStoryScope, coverDir, coverFlipPaths, deriveFrom, rtdbPatch, accessToken, readBody,
-  sha12, uploadCoverSet, urlPointsAt, logName,
+  sha12, uploadCoverSet, urlPointsAt, logName, shareCardKey, shareCardPath, uploadShareCard,
 } from './store.mjs';
 import { openGuard, pushId } from '../safety/guard.mjs';
 import { isId } from '../../app/lib/ids.js';
+import { isReadableStory } from '../../app/lib/storyAccess.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DELAY_MS = 120;
@@ -218,6 +232,131 @@ function extraFields({ pending, held, story }) {
   return extra;
 }
 
+/** The picture this story's link should have, and whether it has it. No drawing. */
+export function assessShare({ slug, story, png }) {
+  const r = shareRecord(story);
+  const key = shareCardKey({ version: CARD_VERSION, title: r.title, author: r.author, quote: quoteOf(r), livery: liveryFor(r.category).key, coverHash: sha12(png) });
+  const path = shareCardPath(slug, key);
+  return { path, current: urlPointsAt(story.shareCard, path) };
+}
+
+/**
+ * The run itself, over `stories`. `io` is everything it touches outside (Storage, the database, the hook), so
+ * tests/covers/share-job.test.mjs runs this very code against made-up records.
+ *   io: { putCover(dir, png, sizes) → urls, putShare(path, jpeg) → url, patch(updates, label), body(slug),
+ *         notify(slug, story) → n, rebuild(what) → verdict, draw?(story, png) → { jpeg } }
+ * → { current, flipped, failed, wentLive, stale, pictures, pictureStale, pictureFailed }
+ */
+export async function reconcile(stories, io, { apply = false, drawPictures = true, say = console.log, delay = DELAY_MS } = {}) {
+  const draw = io?.draw || renderShareCard;
+  const n = { current: 0, flipped: 0, failed: 0, wentLive: 0, stale: 0, pictures: 0, pictureStale: 0, pictureFailed: 0 };
+  const alone = {}; let owed = 0;       // pictures that change without their cover, written together at the end
+  let changedLive = 0;
+
+  /** The picture's address if it needs a new one, or null. It never throws: a story never waits for it. */
+  const picture = async (slug, story, png) => {
+    if (!drawPictures || !isReadableStory(story)) return null;
+    try {
+      const share = assessShare({ slug, story, png });
+      if (share.current) return null;
+      n.pictureStale++;
+      if (!apply) return null;
+      const { jpeg } = await draw(shareRecord(story), png);
+      return await io.putShare(share.path, jpeg);
+    } catch (e) {
+      n.pictureFailed++;
+      say(`✗ ${logName(slug, story)} — its shared-link picture failed: ${e.message}`);
+      return null;
+    }
+  };
+
+  for (const entry of stories) {
+    let a;
+    try {
+      a = assess(entry);
+    } catch (e) {
+      n.failed++;
+      say(`✗ ${logName(entry.slug, entry.story)} — render failed: ${e.message}`);
+      continue;
+    }
+    if (!a.stale) {
+      n.current++;
+      const url = await picture(a.slug, a.story, a.png);
+      if (url) { alone[`${SOURCE_NODE}/${a.slug}/shareCard`] = url; owed++; }
+      continue;
+    }
+    n.stale++;
+    if (!apply) {
+      say(`· ${logName(a.slug, a.story).padEnd(46)} ${a.reasons.join(', ')}`);
+      await picture(a.slug, { ...a.story, ...extraFields(a) }, a.png);
+      continue;
+    }
+    try {
+      const { sizes, hash } = await deriveFrom(a.png);
+      const urls = await io.putCover(a.dir, a.png, sizes);
+      // ── THE FLIP: ONE ATOMIC PATCH, TWO NODES ──────────────────────────────────────────
+      // Six fields — cover, coverSizes.w360, coverSizes.w720, coverHash, and the whole
+      // re-projected cms_stories_index record — plus whatever must not travel without them.
+      const extras = extraFields(a);
+      // PROOFS-R1: a release that publishes carries the story's text from story_bodies in the
+      // same patch (coverFlipPaths). A failed read fails this story, which stays held.
+      const bodyRec = extras.published === true ? await io.body(a.slug) : undefined;
+      const after = { ...a.story, ...extras };
+      const shareCard = await picture(a.slug, after, a.png);
+      const paths = coverFlipPaths(a.slug, a.story, { ...urls, coverHash: hash }, extras, bodyRec);
+      if (shareCard) paths[`${SOURCE_NODE}/${a.slug}/shareCard`] = shareCard;
+      await io.patch(paths);
+      n.flipped++;
+      if (shareCard) { n.pictures++; changedLive++; }
+      say(
+        `✓ ${logName(a.slug, after).padEnd(46)} ${a.plan.livery.key.padEnd(10)} ${a.plan.title.size}px×${a.plan.title.lines.length}` +
+        `  ${sha12(a.png)}${a.pending !== null ? '  +descriptor' : ''}` +
+        `${extras.published === true ? '  PUBLISHED' : a.held ? '  cover only (scheduled)' : ''}`,
+      );
+      // Only when this patch actually PUBLISHED the story. A scheduled story just got its
+      // cover; announcing it now would point followers at something not yet on the site,
+      // which is the same mistake the admin stopped making.
+      if (extras.published === true) {
+        n.wentLive++;
+        try {
+          const told = await io.notify(a.slug, after);
+          if (told) say(`  ↳ notified ${told} follower(s)`);
+        } catch (e) {
+          say(`  ⚠ ${a.slug} is live and correct, but follower notifications failed: ${e.message}`);
+        }
+      }
+      await sleep(delay);
+    } catch (e) {
+      n.failed++;
+      say(`✗ ${logName(a.slug, a.story)} — ${e.message}`);
+    }
+  }
+
+  if (owed) {
+    try {
+      await io.patch(alone, 'shared-link pictures');
+      n.pictures += owed; changedLive += owed;
+    } catch (e) {
+      n.pictureFailed += owed;
+      say(`✗ ${owed} shared-link picture address(es) not written: ${e.message}`);
+    }
+  }
+
+  // ── THE REBUILD (W1). A held story that goes live HERE had no static page in the last
+  // build: hasStaticPage() (app/lib/storyAccess.js) emits a route for a LIVE story only
+  // (UNRELEASED-1) — never a scheduled or held one. The admin fired its rebuild
+  // at SAVE time, while the story was still a draft, so without this /stories/{slug} 404s until
+  // some unrelated deploy happens to run. SHARE-1: a live story's new picture needs one too, because
+  // its address is in the page. One POST per run, however many; the hook is
+  // the stories hook (the Pages project's CMS_DEPLOY_HOOK_URL), from an Actions secret of the
+  // same name. A scheduled story's cover-only patch is not a publish and summons nothing.
+  if (apply && (n.wentLive || changedLive)) {
+    const parts = [n.wentLive && `${n.wentLive} stor${n.wentLive === 1 ? 'y' : 'ies'}`, changedLive && `${changedLive} shared-link picture${changedLive === 1 ? '' : 's'}`];
+    say(`  rebuild           ${await io.rebuild(parts.filter(Boolean).join(' and '))}`);
+  }
+  return n;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const APPLY = !!args.apply;
@@ -265,88 +404,37 @@ async function main() {
     token = await accessToken(svc);
   }
 
-  let current = 0, flipped = 0, failed = 0, wentLive = 0;
-  const stale = [];
+  // SHARE-1: a picture's design that moved stops the pictures, never the covers or a release.
+  const shareLock = checkShareLock();
+  if (!shareLock.ok) console.log('⚠ the shared-link picture no longer matches SHARE-LOCK.json: none drawn. See scripts/covers/share-lock.mjs.\n');
 
-  for (const entry of stories) {
-    let a;
-    try {
-      a = assess(entry);
-    } catch (e) {
-      failed++;
-      console.log(`✗ ${logName(entry.slug, entry.story)} — render failed: ${e.message}`);
-      continue;
-    }
-    if (!a.stale) { current++; continue; }
-    stale.push(a);
-    if (!APPLY) {
-      console.log(`· ${logName(a.slug, a.story).padEnd(46)} ${a.reasons.join(', ')}`);
-      continue;
-    }
-    try {
-      const { sizes, hash } = await deriveFrom(a.png);
-      const urls = await uploadCoverSet(bucket, a.dir, a.png, sizes);
-      // ── THE FLIP: ONE ATOMIC PATCH, TWO NODES ──────────────────────────────────────────
-      // Six fields — cover, coverSizes.w360, coverSizes.w720, coverHash, and the whole
-      // re-projected cms_stories_index record — plus whatever must not travel without them.
-      const extras = extraFields(a);
-      // PROOFS-R1: a release that publishes carries the story's text from story_bodies in the
-      // same patch (coverFlipPaths). A failed read fails this story, which stays held.
-      const bodyRec = extras.published === true ? await readBody(token, a.slug) : undefined;
-      await rtdbPatch(guard, coverFlipPaths(a.slug, a.story, { ...urls, coverHash: hash }, extras, bodyRec));
-      flipped++;
-      console.log(
-        `✓ ${logName(a.slug, { ...a.story, ...extras }).padEnd(46)} ${a.plan.livery.key.padEnd(10)} ${a.plan.title.size}px×${a.plan.title.lines.length}` +
-        `  ${sha12(a.png)}${a.pending !== null ? '  +descriptor' : ''}` +
-        `${extras.published === true ? '  PUBLISHED' : a.held ? '  cover only (scheduled)' : ''}`,
-      );
-      // Only when this patch actually PUBLISHED the story. A scheduled story just got its
-      // cover; announcing it now would point followers at something not yet on the site,
-      // which is the same mistake the admin stopped making.
-      if (extras.published === true) {
-        wentLive++;
-        try {
-          const n = await notifyFollowers(guard, token, a.slug, { ...a.story, ...extras });
-          if (n) console.log(`  ↳ notified ${n} follower(s)`);
-        } catch (e) {
-          console.log(`  ⚠ ${a.slug} is live and correct, but follower notifications failed: ${e.message}`);
-        }
-      }
-      await sleep(DELAY_MS);
-    } catch (e) {
-      failed++;
-      console.log(`✗ ${logName(a.slug, a.story)} — ${e.message}`);
-    }
-  }
-
-  // ── THE REBUILD (W1). A held story that goes live HERE had no static page in the last
-  // build: hasStaticPage() (app/lib/storyAccess.js) emits a route for a LIVE story only
-  // (UNRELEASED-1) — never a scheduled or held one. The admin fired its rebuild
-  // at SAVE time, while the story was still a draft, so without this /stories/{slug} 404s until
-  // some unrelated deploy happens to run. One POST per run, however many went live; the hook is
-  // the stories hook (the Pages project's CMS_DEPLOY_HOOK_URL), from an Actions secret of the
-  // same name. A scheduled story's cover-only patch is not a publish and summons nothing.
-  if (APPLY && wentLive > 0) {
-    const verdict = await fireDeployHook(process.env.CMS_DEPLOY_HOOK_URL, {
-      envName: 'CMS_DEPLOY_HOOK_URL', what: `${wentLive} stor${wentLive === 1 ? 'y' : 'ies'}`,
-    });
-    console.log(`  rebuild           ${verdict}`);
-  }
+  const io = APPLY ? {
+    putCover: (dir, png, sizes) => uploadCoverSet(bucket, dir, png, sizes),
+    putShare: (path, jpeg) => uploadShareCard(bucket, path, jpeg),
+    patch: (updates, label) => rtdbPatch(guard, updates, label),
+    body: (slug) => readBody(token, slug),
+    notify: (slug, story) => notifyFollowers(guard, token, slug, story),
+    rebuild: (what) => fireDeployHook(process.env.CMS_DEPLOY_HOOK_URL, { envName: 'CMS_DEPLOY_HOOK_URL', what }),
+  } : null;
+  const n = await reconcile(stories, io, { apply: APPLY, drawPictures: shareLock.ok });
 
   console.log('\n── SUMMARY ────────────────────────────────────────────');
-  console.log(`  already current   ${current}`);
-  console.log(`  ${APPLY ? 'flipped          ' : 'stale            '} ${APPLY ? flipped : stale.length}`);
-  console.log(`  failed            ${failed}`);
+  console.log(`  already current   ${n.current}`);
+  console.log(`  ${APPLY ? 'flipped          ' : 'stale            '} ${APPLY ? n.flipped : n.stale}`);
+  console.log(`  failed            ${n.failed}`);
+  console.log(`  pictures          ${APPLY ? `${n.pictures} changed` : `${n.pictureStale} to draw`}, ${n.pictureFailed} failed`);
   if (!APPLY) console.log('\n  NOTHING WAS WRITTEN.');
 
   // A failure is always an exit code, in every mode: this runs unattended, and a red run is
   // the only way anyone finds out. --check additionally fails on staleness, which is what
   // makes it usable as a gate on a pull request.
-  if (failed) process.exit(1);
-  if (CHECK && stale.length) {
-    console.log(`\n  ${stale.length} record(s) are stale. Run with --apply.`);
+  if (n.failed || n.pictureFailed || !shareLock.ok) process.exit(1);
+  if (CHECK && (n.stale || n.pictureStale)) {
+    console.log(`\n  ${n.stale} record(s) and ${n.pictureStale} picture(s) are stale. Run with --apply.`);
     process.exit(1);
   }
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}

@@ -39,11 +39,11 @@ import {
 } from './layout.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const FONT_DIR = join(ROOT, 'assets/covers/fonts');
+export const FONT_DIR = join(ROOT, 'assets/covers/fonts');
 
 // The three faces, each registered under a family that names exactly one file. See
 // PROVENANCE.md for why the weights are baked into the files rather than asked for here.
-const FACES = [
+export const FACES = [
   { file: 'CormorantGaramond-SemiBold.ttf', family: 'Cormorant Garamond SemiBold' },
   { file: 'CormorantGaramond-Italic.ttf',   family: 'Cormorant Garamond Italic' },
   { file: 'EBGaramond-Regular.ttf',         family: 'EB Garamond' },
@@ -52,7 +52,7 @@ const FACES = [
 /** Font strings. No weight or style keyword: the FILE is the weight and the style. Asking
  *  for `italic` against an already-italic face invites a synthetic oblique on top of a real
  *  one, which is the sort of thing that differs between engine versions. */
-const FONTS = {
+export const FONTS = {
   title:  (px) => `${px}px "Cormorant Garamond SemiBold"`,
   italic: (px) => `${px}px "Cormorant Garamond Italic"`,
   meta:   (px) => `${px}px "EB Garamond"`,

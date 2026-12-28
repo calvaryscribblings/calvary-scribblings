@@ -2,6 +2,7 @@ import { stories } from '../../lib/stories';
 import { hasStaticPage } from '../../lib/storyAccess';
 import { buildRead } from '../../lib/build-read.mjs';
 import { storyUrl, storyWords } from '../../lib/storyMeta.js';
+import { shareImage } from '../../lib/shareCard.js';
 // The generator's own canvas constant, imported rather than transcribed so the declared
 // og:image size cannot drift from the size the renderer actually produces. layout.mjs is pure
 // frozen constants with no imports of its own, so this pulls no build machinery into the app.
@@ -98,9 +99,12 @@ export async function generateMetadata({ params }) {
   // this omits width/height there and lets the scraper measure rather than assert a number it
   // cannot stand behind.
   const generated = /covers-typographic/.test(story.cover || '');
-  const imageEntry = generated
+  // SHARE-1: the picture made for the link, once the covers job has stored one. Everything above is what a
+  // story without one still does.
+  const share = shareImage(story);
+  const imageEntry = share || (generated
     ? { url: image, width: COVER_CANVAS.w, height: COVER_CANVAS.h, type: 'image/png', alt: story.title }
-    : { url: image, alt: story.title };
+    : { url: image, alt: story.title });
   return {
     title: `${story.title} — Calvary Scribblings`,
     description: words.description,
@@ -118,7 +122,7 @@ export async function generateMetadata({ params }) {
       card: 'summary_large_image',
       title: story.title,
       description: words.card,
-      images: [image],
+      images: [share ? { url: share.url, alt: share.alt } : image],
     },
   };
 }
