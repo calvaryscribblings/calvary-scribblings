@@ -189,6 +189,7 @@ test('only the CMS imports the story slugify, and no file carries another copy o
     'app/lib/bookstore/admin-writes.js',
     'app/lib/newsletterImages.js',
     'app/lib/series/admin-writes.js',
+    'app/lib/sources.js',          // MKT-1: a link's ?via= label, capped at 32; never an address
     'app/lib/storySlug.js',
     'scripts/covers/generate.mjs',
   ]);

@@ -36,6 +36,7 @@ async function open(page, uid) {
   await page.context().route('**/*', (route) => {
     const h = new URL(route.request().url()).hostname;
     if (h === 'localhost' || h === '127.0.0.1') return route.continue();
+    if (process.env.MKT_SHOTS && /^fonts\.(googleapis|gstatic)\.com$/.test(h)) return route.continue();
     refused.push(h);
     return route.abort();
   });

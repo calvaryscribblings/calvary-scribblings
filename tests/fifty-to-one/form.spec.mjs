@@ -341,6 +341,13 @@ async function newsletter(page, answer) {
   return asked;
 }
 const news = (page) => page.locator('[data-newsletter]');
+/** Opt-in: MKT_SHOTS=<folder>. The card at the round's four widths. */
+async function newsShots(page, card, name) {
+  if (!process.env.MKT_SHOTS) return;
+  const was = page.viewportSize();
+  for (const width of [360, 390, 820, 1280]) { await page.setViewportSize({ width, height: 900 }); await page.evaluate(() => document.fonts.ready); await card.screenshot({ path: `${process.env.MKT_SHOTS}/${name}-${width}.png` }); }
+  await page.setViewportSize(was);
+}
 
 for (const [state, width] of [['closed', 390], ['full', 1280]]) {
   test(`MKT-1: ${state}, at ${width}: the newsletter is asked for once, and says so`, async ({ page }) => {
@@ -353,6 +360,7 @@ for (const [state, width] of [['closed', 390], ['full', 1280]]) {
     await expect(card).toContainText('The longlist, the shortlist and the winner will all be in our Friday newsletter.');
     const field = page.getByLabel('Email address'), button = page.getByRole('button', { name: 'Send me the newsletter' });
     await expect(field).toHaveValue('');
+    await newsShots(page, card, `fto-${state}-before`);
     await field.fill('not an address');
     await button.click();
     await expect(page.locator('#fto-news-err')).toHaveText('That doesn’t look like an email address.');
@@ -369,6 +377,7 @@ for (const [state, width] of [['closed', 390], ['full', 1280]]) {
     await expect(card).toContainText('You’re on the list. See you on Friday.');
     await expect(field).toHaveCount(0);
     expect(asked).toEqual([{ email: 'reader@example.test', place: 'fifty-to-one' }]);
+    await newsShots(page, card, `fto-${state}-after`);
   });
 }
 

@@ -80,7 +80,9 @@ describe('W17 · every live harness uses the firewall and the test reader', () =
   });
   test('no harness keeps its own socket-only guard (the W9–W16 pattern) — except the proof\'s labelled CONTROL', () => {
     const hits = [...walk('tests'), ...walk('scripts')].filter((p) => p !== SELF && /\.routeWebSocket\(/.test(src(p)));
-    assert.deepEqual(hits.sort(), ['tests/live/firewall-proof.mjs', 'tests/live/firewall.mjs', 'tests/states/states.spec.mjs']);
+    // MKT-1: sources.spec.mjs runs on the emulators only (its fence refuses every other host) and drops
+    // one kind of write, to prove a sign-up doesn't need it. It guards nothing.
+    assert.deepEqual(hits.sort(), ['tests/live/firewall-proof.mjs', 'tests/live/firewall.mjs', 'tests/mkt/sources.spec.mjs', 'tests/states/states.spec.mjs']);
     assert.match(src('tests/live/firewall-proof.mjs'), /async function legacySocketOnly\(/);
   });
   test('the founder-session module is gone', () => {

@@ -4,6 +4,59 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## MKT-1: see where readers come from, and keep them (28 Dec 2026)
+
+Part 1 is live (`8edeb808`, served 05:57). Parts 2 to 5 are on `claude/mkt-1`, built and proved, and
+wait for Ikenna's go: **none of their code, rules or Worker changes is live.**
+
+### Live: active readers (part 1)
+
+`/admin/analytics` read the whole `storyReads` node, which the rules allowed only story by story, and one
+refused source failed every active-reader card. The two founders now have a read on the node. Accounts are
+dated by `joinDate`, then `createdAt`. The captions say what is true now, the platform card reads
+`story_clients`, and a card shows members by tier. The founders and the live test reader are left out.
+
+Counts on 28 December: 352 accounts, 111 of them undated. Active in the last 7 days: 95 (12 signed in,
+83 signed out). Last 30 days: 405 (30 and 375). Members: 7 (4 Gold, 3 Platinum). Newsletter: 51 addresses, 35
+belonging to an account.
+
+| Joined | Accounts | Read a story | Active in week four |
+|---|---|---|---|
+| July | 24 | 50% | 1 of 24 |
+| August | 23 | 74% | 0 of 23 |
+| September | 10 | 50% | 0 of 10 |
+| October | 8 | 75% | 0 of 8 |
+| November | 13 | 46% | 0 of 13 |
+| December | 14 | 29% | none due yet |
+
+`node scripts/compute-metrics.mjs` prints them again (read-only, counts only). Week four is days 28 to 34.
+
+### Waiting: parts 5, 4, 3 and 2
+
+| Part | Commit | Needs, before the push |
+|---|---|---|
+| 5. Newsletter on Fifty to One's full and closed cards | `c003fc5a` | nothing. Last window: 19:30 on Mon 4 Jan |
+| 4. The newsletter when someone joins | `b16bfed3` | part 5, the rules, the newsletter Worker |
+| 3. Sharing a story | `64c7d2a2` | nothing |
+| 2. Where readers come from | `7a1ef4b8` | part 4, the rules, the privacy page's date |
+
+- **Part 4.** `users_private/{uid}/newsletter` keeps the answer, its date, place and words. The Worker reuses a
+  reader's row when they rejoin, and unsubscribing stops every row with that address. Upload with
+  `scripts/workers/upload-newsletter.mjs` only. The library card is behind `NEWSLETTER_CARD_ON` (false).
+- **Part 3.** `app/lib/storyMeta.js` holds the link, the canonical address and the words. In Chromium the three
+  pills are 151.2, 143.2 and 91.2px, 402px with their gaps; a 390px phone has 351.6px.
+- **Part 2.** `app/lib/sources.js` says what is kept and where: `source_labels`, `arrivals`, `signup_sources`.
+  A site can be `unknown`: a reader who moved between pages without accepting cookies, where nothing still
+  knows. Counting has no start date to set: it begins at the first label made or the first record kept.
+- `/privacy` said the site used Google Analytics. Nothing loads it; the sentence is gone.
+
+### Watch
+
+CI on `8edeb808`: "rules and hygiene" passed. "Reader tests" failed at the Gateway doors step, the
+slow-runner cap on live reads that COOKIE-1 recorded, so the steps after it in that job did not run.
+
+---
+
 ## FTO-4.1: round two (25 to ten), and the panel's ties recorded (10 Dec 2026)
 
 Live at 17:23 (`f9e23123`). The deploy emailed nobody: the first mail tick on the new build (17:28)
