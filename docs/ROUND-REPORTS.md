@@ -6,8 +6,9 @@ Newest first. Prepend each new report; never replace an old one.
 
 ## MKT-1: see where readers come from, and keep them (28 Dec 2026)
 
-Part 1 is live (`8edeb808`, served 05:57). Parts 2 to 5 are on `claude/mkt-1`, built and proved, and
-wait for Ikenna's go: **none of their code, rules or Worker changes is live.**
+Part 1 went live first (`8edeb808`, served 05:57). Parts 5, 4, 3 and 2 went live together later the same
+day, with the four fixes Ikenna ruled on seeing the pictures: the merge of `claude/mkt-1`, after its rules and
+the newsletter Worker.
 
 ### Live: active readers (part 1)
 
@@ -31,33 +32,37 @@ belonging to an account.
 
 `node scripts/compute-metrics.mjs` prints them again (read-only, counts only). Week four is days 28 to 34.
 
-### Waiting: parts 5, 4, 3 and 2
+### Live: parts 5, 4, 3 and 2
 
-| Part | Commit | Needs, before the push |
+| Part | Commit | Needed, before the push |
 |---|---|---|
-| 5. Newsletter on Fifty to One's full and closed cards | `c003fc5a` | nothing. Last window: 19:30 on Mon 4 Jan |
+| 5. Newsletter on Fifty to One's full and closed cards | `c003fc5a` | nothing |
 | 4. The newsletter when someone joins | `b16bfed3` | part 5, the rules, the newsletter Worker |
 | 3. Sharing a story | `64c7d2a2` | nothing |
 | 2. Where readers come from | `7a1ef4b8` | part 4, the rules, the privacy page's date |
 
 - **Part 4.** `users_private/{uid}/newsletter` keeps the answer, its date, place and words. The Worker reuses a
   reader's row when they rejoin, and unsubscribing stops every row with that address. Upload with
-  `scripts/workers/upload-newsletter.mjs` only. The library card is behind `NEWSLETTER_CARD_ON` (false).
-- **Part 3.** `app/lib/storyMeta.js` holds the link, the canonical address and the words. In Chromium the three
-  pills are 151.2, 143.2 and 91.2px, 402px with their gaps; a 390px phone has 351.6px.
+  `scripts/workers/upload-newsletter.mjs` only. The library card asks an account from 30 days old
+  (`CARD_AFTER_MS`), once. A yes or a no there, or at sign-up, also keeps the story-end box from asking.
+- **Part 3.** `app/lib/storyMeta.js` holds the link, the canonical address and the words. Share in the row
+  is a 36px circle at every width, one control: with its word the group was 402px, which left the back link 222px
+  of 616 at 820 and 1280. A story with `readerMode` forwards to `/reader`, so its row is never seen for long.
 - **Part 2.** `app/lib/sources.js` says what is kept and where: `source_labels`, `arrivals`, `signup_sources`.
   A site can be `unknown`: a reader who moved between pages without accepting cookies, where nothing still
   knows. Counting has no start date to set: it begins at the first label made or the first record kept.
 - `/privacy` said the site used Google Analytics. Nothing loads it; the sentence is gone.
 
-Later commits on the branch finish parts 2, 3 and 4 (each says which), so take the branch whole or up to a
-part's last commit. Parts 5 and 3 need no other part; part 4 needs 5, and part 2 needs 4.
+- **Fixes after the pictures:** the icon-only Share; "Inspiring Story by" in search results; the library card on;
+  and the sign-up form's boxes and contrast, the story footer's side padding, the quiz card's heading on phones,
+  the cookie notice's link (now `/privacy`) and the label maker's two buttons.
 Pictures: branch `review/mkt-1`, folder `review/mkt-1/` (never merged).
 
-Proved: rules 877, ci 2195, newsletter 126, account 217 and 33 on the emulator, account pages 8, Apple 12,
-gifts screens 38, Fifty to One 46 (form) and 172 (emulator), analytics 3, this round's own 20, lint at its
-baseline. The canonical link and description were checked on a build of invented stories (2 pages); the "Story
-links" CI step checks every live story page, first on the push that takes part 3 live.
+Proved: rules 877, ci 2195, newsletter 128, account 217 and 33 on the emulator, account pages 8, Apple 12,
+gifts screens 38, Fifty to One 46 (form) and 172 (emulator), analytics 3, this round's own 26, lint at its
+baseline. One build from the live catalogue: 278 story pages, 269 with a trailer quote and 9 without, all with the
+right canonical link and words. On the same build, the CI steps the Gateway doors failure had skipped: Fifty to
+One 34, print and copy 20, cookie notice 36, story responses 15, designed states 17.
 
 ### Watch
 
