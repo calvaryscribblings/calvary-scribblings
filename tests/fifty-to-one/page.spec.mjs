@@ -292,7 +292,7 @@ test('the rules page is part 6, character for character, from the page itself', 
   await doc(page, '/fifty-to-one/rules');
   const rebuilt = await page.evaluate(() => {
     const t = (el) => el.textContent;
-    const out = [t(document.querySelector('h1')), t(document.querySelector('.ftd-sub')), t(document.querySelector('[data-updated]'))];
+    const out = [t(document.querySelector('h1')), t(document.querySelector('.ftd-sub')), t(document.querySelector('[data-updated]')), t(document.querySelector('[data-changed]'))];
     for (const sec of document.querySelectorAll('[data-rules-section]')) {
       out.push('', t(sec.querySelector('h2')));
       for (const c of sec.querySelectorAll('[data-clause]')) {
@@ -307,6 +307,21 @@ test('the rules page is part 6, character for character, from the page itself', 
     .replace('[link to the privacy note]', 'calvaryscribblings.co.uk/fifty-to-one/privacy');
   expect(rebuilt).toBe(expected);
   await expect(page.locator('[data-updated]')).toHaveText(`Last updated: ${longDate(RULES_VERSION)}`);
+});
+
+test('FTO-5: “What changed” sits under the date in its type and colour, centred, 640 px at most, each number a link to its clause', async ({ page }) => {
+  await doc(page, '/fifty-to-one/rules');
+  const look = (sel) => page.locator(sel).evaluate((e) => { const s = getComputedStyle(e); return [s.fontFamily, s.fontSize, s.fontWeight, s.fontStyle, s.lineHeight, s.color, s.textAlign]; });
+  expect(await look('[data-changed]')).toEqual(await look('[data-updated]'));
+  await expect(page.locator('[data-changed]')).toHaveCSS('text-wrap', 'balance');
+  await expect(page.locator('[data-updated] [data-changed]')).toHaveCount(0);
+  const a = await page.locator('[data-updated]').boundingBox(), b = await page.locator('[data-changed]').boundingBox();
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+  expect(b.width).toBeLessThanOrEqual(640);
+  expect(Math.abs(b.x + b.width / 2 - (a.x + a.width / 2))).toBeLessThanOrEqual(1);
+  expect(await page.locator('[data-changed] a').evaluateAll((as) => as.map((x) => [x.textContent, x.getAttribute('href')]))).toEqual([['4.1', '#c-4-1'], ['4.3', '#c-4-3'], ['7.2', '#c-7-2']]);
+  await page.goto('/fifty-to-one/privacy');
+  await expect(page.locator('[data-changed]')).toHaveCount(0);
 });
 
 test('every clause has its own anchor, unique on the page; the contents and the links go where they say', async ({ page }) => {

@@ -52,7 +52,7 @@ export const OBJECTS = Object.freeze({
 // rules page's "Last updated" is drawn from it, so the two always move together: change the text,
 // change this to the day the change goes live. Were it ever null again, the entry Function would
 // refuse every real entry: nobody can agree to rules that do not exist.
-export const RULES_VERSION = '2026-12-10';
+export const RULES_VERSION = '2026-12-28';
 
 // ── LIMITS ────────────────────────────────────────────────────────────────────────────────────
 export const LIMITS = Object.freeze({

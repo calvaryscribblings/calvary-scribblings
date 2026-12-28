@@ -73,8 +73,13 @@ committed, and its samples never ship.
   date of the push). Every entry stores it. **To change the text:** change the module and the fixture,
   and move `RULES_VERSION` to the day the change goes live (rule 12.2: "Any change is posted here with
   the date it was made").
+- **Changed once, on 28 December 2026 (FTO-5), before entries opened:** 4.1's second item adds "in any
+  language", 4.3 counts a writer's own translation into English as their own work, and 7.2 lets us ask
+  a finalist for dated drafts or notes. "What changed: …" (`RULES_CHANGED`) says so under "Last
+  updated", each number a link to its clause; both files hold the words.
 - **`/fifty-to-one/privacy`**: part 2, word for word, in `app/lib/fiftyToOnePrivacy.js`, held to
-  `tests/fifty-to-one/privacy-part2.txt`. Its own `PRIVACY_VERSION` (the date it went live).
+  `tests/fifty-to-one/privacy-part2.txt`. Its own `PRIVACY_VERSION` (the date it went live:
+  10 December 2026, whatever the rules' date does since).
 - Both pages: the site's Navbar and Footer, the same link card as `/fifty-to-one`, their own
   canonical addresses, listed in `app/sitemap.js`. The shared frame is `app/fifty-to-one/DocShell.js`.
 - **The competition page:** the privacy box takes part 3's text and "Read the privacy note";

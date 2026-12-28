@@ -6,7 +6,7 @@
 
 import DocShell, { Marked, docMetadata } from '../DocShell';
 import {
-  RULES_TITLE, RULES_SUBTITLE, RULES_UPDATED, RULES_SECTIONS, RULES_PATH, PRIVACY_PATH, MARKS, clauseId,
+  RULES_TITLE, RULES_SUBTITLE, RULES_UPDATED, RULES_CHANGED, RULES_CHANGED_CLAUSES, RULES_SECTIONS, RULES_PATH, PRIVACY_PATH, MARKS, clauseId,
 } from '../../lib/fiftyToOneRules.js';
 
 export const metadata = docMetadata({
@@ -31,6 +31,9 @@ const CSS = `
 .ftr-clause .ftd-list li{font-size:clamp(18px,1.32vw,19px);font-weight:500;line-height:1.55;color:#2D2140}
 `;
 
+// FTO-5: what the last change was, each clause number a link to it
+const CHANGED = <Marked text={RULES_CHANGED} links={RULES_CHANGED_CLAUSES.map((n) => [n, `#${clauseId(n)}`])} />;
+
 function Item({ text, itemLead }) {
   const i = itemLead ? text.indexOf(itemLead) : -1;
   return i > 0 ? <li><strong className="ftd-strong">{text.slice(0, i)}</strong>{text.slice(i)}</li> : <li>{text}</li>;
@@ -38,7 +41,7 @@ function Item({ text, itemLead }) {
 
 export default function FiftyToOneRules() {
   return (
-    <DocShell section="rules" width={1052} title={RULES_TITLE} subtitle={RULES_SUBTITLE} updated={RULES_UPDATED} css={CSS}>
+    <DocShell section="rules" width={1052} title={RULES_TITLE} subtitle={RULES_SUBTITLE} updated={RULES_UPDATED} changed={CHANGED} css={CSS}>
       <div className="ftr-grid">
         <nav aria-label="Contents" className="ftr-nav">
           <p className="ftr-nav-title">CONTENTS</p>

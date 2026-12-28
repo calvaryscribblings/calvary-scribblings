@@ -3,6 +3,7 @@
 // its clause numbers, and tests/ci/fifty-to-one-rules.test.mjs holds it to that text CHARACTER FOR
 // CHARACTER (tests/fifty-to-one/rules-part6.txt). House style is already applied: never normalise
 // the punctuation. The one change from part 6: 11.5's "[link to the privacy note]" is the link.
+// FTO-5 (28 Dec 2026): 4.1, 4.3, 7.2 and the "What changed" line, in Ikenna's words, here and there.
 //
 // CHANGING THE TEXT: change it here AND in the fixture, and move RULES_VERSION
 // (app/lib/fiftyToOneEntry.js) to the London date the change goes live. "Last updated" is drawn
@@ -25,6 +26,9 @@ export function longDate(iso) {
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';
 }
 export const RULES_UPDATED = longDate(RULES_VERSION);
+/** FTO-5: what the last change was, under "Last updated" (Ikenna, 28 Dec 2026). Each number links to its clause. */
+export const RULES_CHANGED = 'What changed: 4.1 and 4.3 now cover a novel first written in another language, and 7.2 lets us ask a finalist for dated drafts or notes.';
+export const RULES_CHANGED_CLAUSES = Object.freeze(['4.1', '4.3', '7.2']);
 
 /** The anchor of a clause: "4.1" → "c-4-1" (as the mock, so emails can link straight to it). */
 export const clauseId = (n) => `c-${String(n).replace('.', '-')}`;
@@ -126,7 +130,7 @@ export const RULES_SECTIONS = Object.freeze([
         text: 'Your novel must be:',
         items: [
           'complete',
-          'unpublished: not published in print, as an ebook or online — self-publishing included',
+          'unpublished: not published in print, as an ebook or online, in any language — self-publishing included',
           'adult fiction (not children’s or young adult), written in English',
           'between 40,000 and 100,000 words long',
           'your own work'
@@ -138,7 +142,7 @@ export const RULES_SECTIONS = Object.freeze([
       },
       {
         n: '4.3',
-        text: 'Your own work means the writing is yours. Using AI as an assistant — for research, say, or to check spelling and grammar — is fine. A novel written by AI is not eligible.'
+        text: 'Your own work means the writing is yours. If you wrote your novel in another language, your own translation of it into English counts as your own work. Using AI as an assistant — for research, say, or to check spelling and grammar — is fine. A novel written by AI is not eligible.'
       },
       {
         n: '4.4',
@@ -235,7 +239,7 @@ export const RULES_SECTIONS = Object.freeze([
       },
       {
         n: '7.2',
-        text: 'We may check eligibility at any stage, and may ask a finalist for proof of age and identity. An entry found to break these rules is removed, even after an announcement, and any prize it has won is withdrawn.'
+        text: 'We may check eligibility at any stage, and may ask a finalist for proof of age and identity, and for dated drafts or notes of the novel. An entry found to break these rules is removed, even after an announcement, and any prize it has won is withdrawn.'
       }
     ]
   },
@@ -381,7 +385,7 @@ export const isClause = (n) => CLAUSES.includes(n);
 
 /** The rules as plain text, laid out as part 6 is (the test compares this to the fixture). */
 export function rulesAsText() {
-  const out = [RULES_TITLE, RULES_SUBTITLE, `Last updated: ${RULES_UPDATED}`];
+  const out = [RULES_TITLE, RULES_SUBTITLE, `Last updated: ${RULES_UPDATED}`, RULES_CHANGED];
   for (const s of RULES_SECTIONS) {
     out.push('', `${s.n}. ${s.title}`);
     for (const c of s.clauses) {
