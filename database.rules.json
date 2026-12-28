@@ -435,6 +435,28 @@
           ".write": "auth != null && auth.uid === $uid",
           ".validate": "newData.isString() && newData.val().length <= 64"
         },
+        "newsletter": {
+          ".write": "auth != null && auth.uid === $uid && newData.exists()",
+          ".validate": "newData.hasChildren(['answer', 'at', 'place', 'words'])",
+          "answer": {
+            ".validate": "newData.isBoolean()"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+          },
+          "place": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z-]{3,20}$/)"
+          },
+          "words": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300"
+          },
+          "joined": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000 && newData.parent().child('answer').val() === true"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
         "$other": {
           ".validate": false
         }

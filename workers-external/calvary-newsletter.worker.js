@@ -61,6 +61,12 @@ function draftUrl(env, id) {
   return `${env.FIREBASE_DATABASE_URL}/newsletter_drafts/${id}.json?auth=${env.FIREBASE_SECRET}`;
 }
 
+// MKT-1: which box on the site a reader joined from, kept on their row. A copy of NEWSLETTER_PLACES in
+// app/lib/newsletter.js (tests/newsletter/subscribe.test.mjs). Anything else is ignored, never refused.
+const PLACES = ["story-end", "library", "fifty-to-one", "sign-up", "completion", "library-card"];
+// One person, one address, however it was typed.
+const sameAddress = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -77,26 +83,31 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/subscribe") {
       try {
-        const { email, name } = await request.json();
+        const { email, name, place } = await request.json();
         if (!email || !email.includes("@")) {
           return Response.json({ error: "Valid email required" }, { status: 400, headers: cors });
         }
         const subsRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`);
-        const subsData = await subsRes.json();
-        if (subsData) {
-          const existing = Object.values(subsData).find((s) => s.email === email);
-          if (existing && existing.status !== "unsubscribed") {
-            return Response.json({ error: "Already subscribed" }, { status: 409, headers: cors });
-          }
+        // MKT-1: an unread list can't say whether they have a row, so nothing is written.
+        if (!subsRes.ok) return Response.json({ error: "Could not record subscription." }, { status: 502, headers: cors });
+        const mine = Object.entries((await subsRes.json()) || {}).filter(([, s]) => sameAddress(s?.email) === sameAddress(email));
+        if (mine.some(([, s]) => s.status !== "unsubscribed")) {
+          return Response.json({ error: "Already subscribed" }, { status: 409, headers: cors });
         }
+        const joinedFrom = PLACES.includes(place) ? { place } : {};
+        const subscribedAt = new Date().toISOString();
         // The write response was previously discarded. A rejected write — a
         // rules change, a bad secret, a validate failure on an over-long name —
         // was therefore invisible: the subscriber got a welcome email for a
         // subscription that had not been stored. Fail loudly instead.
-        const writeRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`, {
-          method: "POST",
+        // MKT-1: a reader who left and comes back gets their own row again, not a second one.
+        const back = mine.length > 0;
+        const writeRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers${back ? `/${encodeURIComponent(mine[0][0])}` : ""}.json?auth=${env.FIREBASE_SECRET}`, {
+          method: back ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, name: name || "", status: "active", subscribedAt: new Date().toISOString() }),
+          body: JSON.stringify(back
+            ? { status: "active", subscribedAt, place: null, ...joinedFrom, ...(name ? { name } : {}) }
+            : { email, name: name || "", status: "active", subscribedAt, ...joinedFrom }),
         });
         if (!writeRes.ok) {
           const detail = await writeRes.text();
@@ -307,14 +318,16 @@ export default {
         const subsRes = await fetch(dbUrl);
         const subsData = await subsRes.json();
         if (!subsData) return new Response(unsubscribePage("Email not found.", false), { headers: { "Content-Type": "text/html" } });
-        const entry = Object.entries(subsData).find(([, v]) => v.email === email);
-        if (!entry) return new Response(unsubscribePage("Email not found in our list.", false), { headers: { "Content-Type": "text/html" } });
-        const [key] = entry;
-        await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers/${key}.json?auth=${env.FIREBASE_SECRET}`, {
+        // MKT-1: every row with this address, in one write. Before, only the first was marked, so a
+        // reader who had left and rejoined could never leave again.
+        const rows = Object.entries(subsData).filter(([, v]) => sameAddress(v?.email) === sameAddress(email));
+        if (!rows.length) return new Response(unsubscribePage("Email not found in our list.", false), { headers: { "Content-Type": "text/html" } });
+        const left = await fetch(dbUrl, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "unsubscribed" }),
+          body: JSON.stringify(Object.fromEntries(rows.map(([key]) => [`${key}/status`, "unsubscribed"]))),
         });
+        if (!left.ok) throw new Error(`unsubscribe write failed (HTTP ${left.status})`);
         return new Response(unsubscribePage(email, true), { headers: { "Content-Type": "text/html" } });
       } catch (err) {
         return new Response(unsubscribePage("Something went wrong.", false), { headers: { "Content-Type": "text/html" } });

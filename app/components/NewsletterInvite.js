@@ -1,5 +1,8 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { useAuth } from '../lib/AuthContext';
+import { SUBSCRIBE_URL } from '../lib/newsletter';
+import { readAnswer } from '../lib/newsletterAccount';
 
 // ── Story-end newsletter invitation ───────────────────────────────────────────
 // An inline panel in the story page's dark tail, between AboutTheAuthor and the
@@ -21,13 +24,12 @@ import { useState, useEffect, useRef } from 'react';
 // shared duration is 320ms; 600ms is set on .nli-panel below rather than by
 // touching the shared rule.
 //
-// SUBSCRIPTION STATE: `subscribers` is admin-read-only (database.rules.json), and
-// no per-user newsletter flag exists anywhere, so there is no way to know before
-// asking. localStorage is the only pre-render signal; the Worker's 409 is the
+// SUBSCRIPTION STATE: `subscribers` is admin-read-only (database.rules.json). An
+// account that has said yes to the newsletter is never asked here (MKT-1,
+// app/lib/newsletterAccount.js); if that can't be read, the box shows as it always
+// did. For everyone else localStorage is the pre-render signal; the Worker's 409 is the
 // authoritative one and is treated as success, not as an error, so a subscriber
 // on a fresh device is asked at most once and never again.
-
-const SUBSCRIBE_URL = 'https://calvary-newsletter.calvarymediauk.workers.dev/subscribe';
 
 // One global key — dismissed or subscribed once, gone from every story after.
 const STORAGE_KEY = 'cs_newsletter_invite';
@@ -37,6 +39,8 @@ const FADE_MS = 340;
 export default function NewsletterInvite({ user }) {
   // null = the localStorage check hasn't run yet; nothing renders until it has.
   const [show, setShow] = useState(null);
+  const { user: account, loading } = useAuth() || {};
+  const [yesFrom, setYesFrom] = useState(undefined); // { uid, yes } once the account has been asked
   const [email, setEmail] = useState('');
   const [phase, setPhase] = useState('form'); // form → fading → done
   const [doneLine, setDoneLine] = useState('');
@@ -52,6 +56,14 @@ export default function NewsletterInvite({ user }) {
     try { seen = window.localStorage.getItem(STORAGE_KEY); } catch (e) { /* private mode */ }
     setShow(!seen);
   }, []);
+
+  const uid = account?.uid || null;
+  useEffect(() => {
+    if (!show || !uid) return undefined;
+    let on = true;
+    readAnswer(uid).then((a) => on && setYesFrom({ uid, yes: a?.answer === true }), () => on && setYesFrom({ uid, yes: false }));
+    return () => { on = false; };
+  }, [show, uid]);
 
   // Prefill from the account. Only fills a field the reader hasn't touched, so a
   // late-arriving auth state can never overwrite what someone is typing.
@@ -91,7 +103,7 @@ export default function NewsletterInvite({ user }) {
         headers: { 'Content-Type': 'application/json' },
         // `name` is optional on the Worker and only warms the welcome email's
         // greeting — "Hi Sarah" instead of "Hi there".
-        body: JSON.stringify({ email: value, name: (user?.displayName || '').trim() || undefined }),
+        body: JSON.stringify({ email: value, name: (user?.displayName || '').trim() || undefined, place: 'story-end' }),
       });
       if (res.ok) {
         remember('subscribed');
@@ -122,7 +134,8 @@ export default function NewsletterInvite({ user }) {
     setShow(false);
   };
 
-  if (!show) return null;
+  if (!show || loading) return null;
+  if (uid && phase === 'form' && (yesFrom?.uid !== uid || yesFrom.yes)) return null;
 
   return (
     <section className="nli-section">

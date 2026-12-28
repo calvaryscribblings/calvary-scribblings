@@ -31,3 +31,27 @@ describe('MKT-1 · storyReads, the whole node', () => {
     for (const uid of [OWNER, FOUNDER_A]) await assertFails(as(uid).ref(`storyReads/${SLUG}/${uid}`).set(1));
   });
 });
+
+describe('MKT-1 · users_private/{uid}/newsletter', () => {
+  const at = `users_private/${OWNER}/newsletter`;
+  const YES = { answer: true, at: Date.now() - 1000, place: 'sign-up', words: 'Send me the Friday newsletter' };
+  test('its owner keeps an answer, then marks it joined; they and the founders read it, nobody else does', async () => {
+    await assertSucceeds(as(OWNER).ref(at).set(YES));
+    await assertSucceeds(as(OWNER).ref(`${at}/joined`).set(Date.now() - 500));
+    await assertSucceeds(as(OWNER).ref(at).get());
+    await assertSucceeds(as(FOUNDER_A).ref(at).get());
+    await assertFails(as(STRANGER).ref(at).get());
+    await assertFails(env.unauthenticatedContext().database().ref(at).get());
+  });
+  test('nobody else writes it, and it holds these fields only', async () => {
+    await assertFails(as(STRANGER).ref(at).set(YES));
+    await assertFails(as(FOUNDER_A).ref(at).set(YES));
+    for (const bad of [{ ...YES, extra: 1 }, { ...YES, answer: 'yes' }, { ...YES, place: 'Not A Place' }, { ...YES, at: Date.now() + 3600000 }, { ...YES, words: 'x'.repeat(301) }, { answer: true }, { ...YES, answer: false, joined: 1 }]) {
+      await assertFails(as(OWNER).ref(at).set(bad));
+    }
+  });
+  test('deleting the private node takes it too', async () => {
+    await assertSucceeds(as(OWNER).ref(at).set(YES));
+    await assertSucceeds(as(OWNER).ref(`users_private/${OWNER}`).set(null));
+  });
+});

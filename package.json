@@ -70,6 +70,7 @@
     "test:ci": "node --test \"tests/ci/*.test.mjs\"",
     "test:fto:form": "firebase emulators:exec --only auth,database,storage --project demo-calvary-fto \"playwright test -c tests/fifty-to-one/playwright.form.config.mjs\"",
     "test:analytics:ui": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/admin/playwright.analytics.config.mjs\"",
+    "test:mkt:ui": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/mkt/playwright.config.mjs\"",
     "test:gifts:ui": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/gifts/playwright.config.mjs\"",
     "test:gifts:emulator": "firebase emulators:exec --only auth,database --project demo-calvary-fto \"node --test --test-concurrency=1 tests/gifts/*.emulator.test.mjs\"",
     "test:fto:emulator": "firebase emulators:exec --only auth,database,storage --project demo-calvary-fto \"node --test --test-concurrency=1 tests/fifty-to-one/*.emulator.test.mjs\"",

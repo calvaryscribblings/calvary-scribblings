@@ -13,6 +13,8 @@ import { useAuth } from '../lib/AuthContext';
 import { completeProfile, needsCompletion, signupSettled, COMPLETION_COPY, IDENTITY_FIELDS, completionExempt } from '../lib/profileCompletion';
 import { AgeRefused, AGE_COPY } from '../lib/age';
 import { handleStatusLine, HANDLE_COPY, HandleRefused } from '../lib/handle';
+import { answerYes } from '../lib/newsletterAccount';
+import NewsletterTick from './NewsletterTick';
 import HandleField, { readHandleOwner, useHandleCheck } from './HandleField';
 
 
@@ -25,6 +27,7 @@ export default function ProfileCompletion() {
   const [handle, setHandle] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [wantsNews, setWantsNews] = useState(false);   // MKT-1: never ticked for them
   const [check, setCheck] = useHandleCheck(handle, { uid: user?.uid || null, enabled: needed });
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export default function ProfileCompletion() {
         const { updateProfile } = await import('firebase/auth');
         await updateProfile(user, { displayName: name.trim() }).catch(() => {});
       }
+      if (wantsNews) answerYes(user, 'completion');   // MKT-1: its own write, never waited for
       setNeeded(false);
     } catch (err) {
       if (err instanceof AgeRefused) {
@@ -131,6 +135,7 @@ export default function ProfileCompletion() {
             <HandleField id="pc-handle" value={handle} onChange={setHandle} check={check}
               inputClassName="pc-input" labelClassName="pc-label" hintClassName="pc-hint" />
           </div>
+          <NewsletterTick id="pc-news" checked={wantsNews} onChange={setWantsNews} />
           <button className="pc-btn" onClick={submit} disabled={saving}>{saving ? 'Please wait…' : COMPLETION_COPY.submit}</button>
           <button className="pc-out" onClick={() => logout?.()}>{COMPLETION_COPY.signOut}</button>
         </div>
