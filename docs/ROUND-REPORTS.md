@@ -50,6 +50,15 @@ belonging to an account.
   knows. Counting has no start date to set: it begins at the first label made or the first record kept.
 - `/privacy` said the site used Google Analytics. Nothing loads it; the sentence is gone.
 
+Later commits on the branch finish parts 2, 3 and 4 (each says which), so take the branch whole or up to a
+part's last commit. Parts 5 and 3 need no other part; part 4 needs 5, and part 2 needs 4.
+Pictures: branch `review/mkt-1`, folder `review/mkt-1/` (never merged).
+
+Proved: rules 877, ci 2195, newsletter 126, account 217 and 33 on the emulator, account pages 8, Apple 12,
+gifts screens 38, Fifty to One 46 (form) and 172 (emulator), analytics 3, this round's own 20, lint at its
+baseline. The canonical link and description were checked on a build of invented stories (2 pages); the "Story
+links" CI step checks every live story page, first on the push that takes part 3 live.
+
 ### Watch
 
 CI on `8edeb808`: "rules and hygiene" passed. "Reader tests" failed at the Gateway doors step, the
