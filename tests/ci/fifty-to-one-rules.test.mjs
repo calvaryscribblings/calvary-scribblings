@@ -40,9 +40,9 @@ test('“Last updated” and RULES_VERSION move together: a London date, YYYY-MM
   assert.equal(longDate('2027-01-05'), '5 January 2027');
 });
 
-test('FTO-5: the privacy note keeps its own date; the rules may be newer', () => {
-  assert.equal(PRIVACY_VERSION, '2026-12-10');
-  assert.equal(PRIVACY_UPDATED, '10 December 2026');
+test('the privacy note keeps its own date (SHARE-1: 28 December); the rules are never older', () => {
+  assert.equal(PRIVACY_VERSION, '2026-12-28');
+  assert.equal(PRIVACY_UPDATED, '28 December 2026');
   assert.ok(RULES_VERSION >= PRIVACY_VERSION);
 });
 

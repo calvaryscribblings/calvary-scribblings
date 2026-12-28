@@ -10,11 +10,14 @@
 // (the guard's manifest mode), while the writers' details sit in backups for up to 60 days (the daily
 // database backups' 30, and the guard's own 30 after the 8 May run).
 //
+// SHARE-1 (28 Dec 2026) added a finalist's proof of age and identity, drafts and notes (rule 7.2). They go to an
+// address only the names keeper reads, which is still OWED (docs/FIFTY-TO-ONE.md).
+//
 // "Last updated" is the London date it went live: change PRIVACY_VERSION whenever the text changes.
 
 import { longDate, RULES_PATH } from './fiftyToOneRules.js';
 
-export const PRIVACY_VERSION = '2026-12-10';
+export const PRIVACY_VERSION = '2026-12-28';
 export const PRIVACY_UPDATED = longDate(PRIVACY_VERSION);
 export const PRIVACY_TITLE = 'Fifty to One — Privacy note';
 export const PRIVACY_SUBTITLE = 'What we keep when you enter, who sees it and when we delete it';
@@ -46,6 +49,7 @@ export const PRIVACY_SECTIONS = Object.freeze([
       'the boxes you ticked, the date of the rules you agreed to and the time your entry arrived',
       'a link between your entry and your Calvary account, so that each account enters once',
       'a record of the emails we send you about your entry',
+      'if you’re a finalist, any proof of age and identity, drafts or notes we ask you to send',
     ],
   },
   {
@@ -57,6 +61,7 @@ export const PRIVACY_SECTIONS = Object.freeze([
     items: [
       'Your manuscript and synopsis are never made public. They’re kept in private storage, with no public link.',
       'Your name and contact details are kept apart from your entry. One person at Calvary Scribblings who isn’t a judge sees them, so they can check eligibility and take names out of entries before the judges read them. They’re also the only one on our team who downloads the files you sent, and each time they open the list of names, it’s recorded.',
+      'If you’re a finalist and we ask for proof of age and identity, drafts or notes, only that same person sees them.',
       'The rest of our team sees your entry’s number, title, word count, country and the time it arrived, but not your name.',
       'The judges see your entry number, title, synopsis and manuscript, and never your contact details. They learn your name only if your novel is a finalist. They read entries on our website, except in round three, when each judge reads the ten shortlisted novels as copies marked with the judge’s own name.',
       'If your novel is a finalist, we publish your name, or your pen name if you gave one, with your novel’s title and your Spotlight interview.',
@@ -78,6 +83,7 @@ export const PRIVACY_SECTIONS = Object.freeze([
       'Anyone who downloads your entry to check it or judge it deletes their copy when judging ends.',
       'Our database backups keep copies of your details for up to 60 days before they expire. Your manuscript and synopsis are never copied into our backups.',
       'Resend keeps its own record of the emails it sends for us, under its own policy.',
+      'Proof of age and identity, drafts and notes are deleted as soon as we’ve checked them.',
     ],
   },
   {
