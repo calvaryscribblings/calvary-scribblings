@@ -68,6 +68,7 @@ test('the Sources card, and a label made, tidied, kept and copied', async ({ pag
   const row = (id) => page.locator(`[data-source="${id}"] td`);
   await expect(row('label:lynda')).toHaveText(['lynda', '7', '1', '1', '0 of 1', '1']);          // without the founder
   await expect(row('label:share')).toHaveText(['share (the Share button)', '2', '0', '0', '—', '0']);
+  await expect(row('label:newsletter')).toHaveText(['Friday newsletter', '0', '0', '0', '—', '0']);     // SHARE-1: the Worker's own label
   await expect(row('none:')).toHaveText(['No record, such as accounts made in the app', '—', '1', '0', '0 of 1', '0']);
   await expect(row('before:')).toHaveText(['Joined before counting began', '—', '1', '0', '—', '0']);
   const make = page.getByRole('button', { name: 'Make the link' }), say = page.locator('.src-say');
