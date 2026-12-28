@@ -27,7 +27,7 @@ test('the shared link is the clean address and the label', () => {
 test('Share is never on a writer’s proof, and the last one not while the story is locked', () => {
   const page = readFileSync('app/stories/[slug]/page-client.js', 'utf8');
   const uses = [...page.matchAll(/(?:.*\n)?.*<ShareStory /g)].map((m) => m[0]);
-  assert.equal(uses.length, 3);
+  assert.equal(uses.length, 2);   // one in the row, one at the foot
   for (const u of uses) assert.match(u, /!proof/);
   assert.match(page, /!proof && gateSettled && gate\?\.access !== 'preview' && !story\.contentIsPreview && \(\s*<div className="story-share-end">/);
 });

@@ -1503,8 +1503,6 @@ useEffect(() => {
   <a href={`/${story.category}`} className="back-link">
     ← {displayCategory}{displaySubcategory ? ` · ${displaySubcategory}` : ''}
   </a>
-  {/* MKT-1: Share. The icon here on a phone; the pill at the end of the group from 600px. */}
-  {!proof && <ShareStory slug={slug} title={story.title} variant="icon" />}
   {/* GIFT-3: the pills in ONE group, so on a phone they wrap together onto the line under the back
       link; all three in ink gold (ruling 13). */}
   <span className="story-pills" data-story-pills>
@@ -1530,7 +1528,8 @@ useEffect(() => {
     onSignIn={() => setShowAuthModal(true)}
     sheetStory={{ slug, title: story.title, author: story.author, cover: story.coverSmall || story.cover || story.coverImage || null, kind: `${displayCategory}${displaySubcategory ? ` · ${displaySubcategory}` : ''}` }}
   />}
-  {!proof && <ShareStory slug={slug} title={story.title} variant="pill" />}
+  {/* MKT-1: Share ends the group; on a phone it sits on the back link's line (lib/storyPills.js) */}
+  {!proof && <ShareStory slug={slug} title={story.title} variant="icon" />}
   </span>
 </div>
               <div className={`prose${isPoetry ? '' : ' has-dropcap'}${isVerse ? ' is-verse' : ''}`} id="story-content" dangerouslySetInnerHTML={{ __html: tagParagraphs(tagSubheads(story.content || '<p>Content coming soon.</p>')) }} />

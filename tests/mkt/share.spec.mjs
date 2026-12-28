@@ -1,6 +1,7 @@
 // MKT-1 part 3 — Share on the story page, in a real browser: where it sits, and what it does with a
 // share sheet, without one, and when the copy fails. The invented story only.
 import { test, expect } from '@playwright/test';
+import { CATEGORIES, SUBCATEGORIES } from '../../app/lib/taxonomy.js';
 import { SLUG, TITLE, cookies, db, fence, noOverflow, reader, reset, signIn, FOUNDER_A } from './harness.mjs';
 
 const LINK = `https://calvaryscribblings.co.uk/stories/${SLUG}?via=share`;
@@ -28,8 +29,8 @@ for (const width of [360, 390, 820, 1280]) {
     await signIn(page, FOUNDER_A);
     await expect(page.locator('[data-gift-pill]')).toBeVisible();
     const phone = width < 600;
-    await expect(share(page, 'icon')).toBeVisible({ visible: phone });
-    await expect(share(page, 'pill')).toBeVisible({ visible: !phone });
+    await expect(share(page, 'icon')).toHaveCount(1);
+    await expect(share(page, 'icon')).toHaveText('');
     await expect(page.getByRole('button', { name: 'Share this story' })).toHaveCount(2);
     // the closing plays, and Share arrives with the footer
     await page.locator('.last-page').scrollIntoViewIfNeeded();
@@ -41,13 +42,12 @@ for (const width of [360, 390, 820, 1280]) {
       const b = document.querySelector(`[data-share="${v}"] button`), hit = getComputedStyle(b, '::before');
       const pills = [...document.querySelectorAll('.story-pills .sp-pill')].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, w: r.width, r: r.right }; });
       return { row: box('.back-link-row'), back: box('.back-link'), share: box(`[data-share="${v}"] button`), end: box('[data-share="end"] button'), main: box('.story-footer'), pills, hit: [parseFloat(hit.width), parseFloat(hit.height)] };
-    }, phone ? 'icon' : 'pill');
+    }, 'icon');
     test.info().annotations.push({ type: 'measured', description: JSON.stringify({ width, row: m.row.w, pills: m.pills.map((p) => Math.round(p.w * 10) / 10) }) });
     console.log(`[measured] ${width}: row ${m.row.w}px, pills ${m.pills.map((p) => p.w.toFixed(1)).join(' + ')}`);
-    expect(m.share.h).toBeCloseTo(36, 0);
+    expect(m.share.h).toBeCloseTo(36, 0); expect(m.share.w).toBeCloseTo(36, 0);
     expect(Math.min(...m.hit)).toBeGreaterThanOrEqual(44);
     if (phone) {
-      expect(m.share.w).toBeCloseTo(36, 0);
       expect(Math.abs(m.share.r - m.row.r)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(m.share.cy - m.back.cy)).toBeLessThanOrEqual(1);
       expect(m.pills[0].y).toBeGreaterThanOrEqual(m.share.b);        // Save and Gift keep the line below
@@ -72,9 +72,9 @@ test('with a share sheet: the title and the link go to it, and nothing is copied
 test('without one: the link is copied, and it says so for 1.6 seconds; nothing in the row moves', async ({ page }) => {
   await reset(); await device(page, {});
   await open(page, { width: 820 });
-  const row = () => page.locator('.back-link-row').evaluate((e) => [e.offsetHeight, e.querySelector('[data-share="pill"]').offsetWidth]);
+  const row = () => page.locator('.back-link-row').evaluate((e) => [e.offsetHeight, e.querySelector('[data-share="icon"]').offsetWidth]);
   const before = await row();
-  await share(page, 'pill').click();
+  await share(page, 'icon').click();
   const note = page.locator('[data-share-note]');
   await expect(note).toHaveText('Link copied.');
   const at = Date.now();
@@ -115,3 +115,33 @@ test('the link’s own words: canonical, description and card', async ({ page })
   expect(await at('meta[name=description]')).toMatch(/^‘The tide keeps what the town forgets.’ .* by Ada Fixture on Calvary Scribblings\.$/);
   expect((await db.ref('cms_stories').get()).numChildren()).toBe(1);
 });
+
+for (const width of [820, 1280]) {
+  test(`at ${width}: every category and subcategory keeps the row to one line; with Book Reader the group moves as one`, async ({ page }) => {
+    await reset(); await reader(FOUNDER_A);
+    await open(page, { width }); await signIn(page, FOUNDER_A);
+    await expect(page.locator('[data-gift-pill]')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const names = CATEGORIES.flatMap(({ value, label }) => [label, ...(SUBCATEGORIES[value] || []).map((x) => `${label} · ${x}`)]);
+    expect(names.length).toBeGreaterThan(40);
+    const two = await page.evaluate((all) => {
+      const back = document.querySelector('.back-link'), group = document.querySelector('.story-pills');
+      return all.filter((n) => {
+        back.textContent = `← ${n}`;
+        const b = back.getBoundingClientRect(), g = group.getBoundingClientRect(), range = document.createRange();
+        range.selectNodeContents(back);
+        return g.top >= b.bottom || g.height > 37 || new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+      });
+    }, names);
+    expect(two).toEqual([]);
+    // A Book Reader story forwards to /reader at once, so its button is added here to measure the row.
+    await page.evaluate(() => {
+      const a = document.createElement('a'); a.className = 'sp-pill';
+      a.innerHTML = '<svg width="16" height="16"></svg>Read in Book Reader';
+      document.querySelector('.story-pills').prepend(a);
+    });
+    const tops = await page.locator('.story-pills .sp-pill').evaluateAll((e) => e.map((x) => Math.round(x.getBoundingClientRect().top)));
+    expect(tops.length).toBe(4);
+    expect(new Set(tops).size).toBe(1);
+  });
+}

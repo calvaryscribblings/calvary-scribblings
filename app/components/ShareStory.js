@@ -1,8 +1,7 @@
 'use client';
 
-// MKT-1 — SHARE, on the story page: at the end of the button row on a tablet or computer, the icon
-// alone at the right of the back link on a phone, and ‘Share this story’ at the foot of the page. The
-// same capsule as Save and Gift (app/lib/storyPills.js).
+// MKT-1 — SHARE, on the story page: the icon alone in the button row, and ‘Share this story’ at the
+// foot of the page. The same capsule as Save and Gift (app/lib/storyPills.js).
 //
 // Where the device has a share sheet it opens, with the title and the link. Elsewhere the link is
 // copied. The answer is a small note beside the button, so nothing in the row moves: "Link copied."
@@ -14,14 +13,13 @@ import { storyShareUrl } from '../lib/storyMeta';
 import { ShareIcon, TickIcon } from './gifts/GiftIcons';
 
 export const SHARE_COPY = {
-  pill: 'Share',
   full: 'Share this story',
   copied: 'Link copied.',
   failed: 'Couldn’t copy the link.',
 };
 const SHOWN_MS = { copied: 1600, failed: 4000 };
 
-/** `variant`: 'pill' (the row), 'icon' (a phone's top line) or 'end' (the foot of the page). */
+/** `variant`: 'icon' (the row) or 'end' (the foot of the page). */
 export default function ShareStory({ slug, title, variant }) {
   const [state, setState] = useState('idle');          // idle | copied | failed
   const timer = useRef(null);
@@ -46,7 +44,6 @@ export default function ShareStory({ slug, title, variant }) {
     <span className={`sp-share sp-share-${variant}`} data-share={variant}>
       <button type="button" className={`sp-pill${variant === 'icon' ? ' sp-round' : ''}`} aria-label={SHARE_COPY.full} onClick={share}>
         {state === 'copied' ? <TickIcon size={16} /> : <ShareIcon size={16} />}
-        {variant === 'pill' && SHARE_COPY.pill}
         {variant === 'end' && SHARE_COPY.full}
       </button>
       <span role="status" className="sp-note-at">{state !== 'idle' && <span className="sp-note" data-share-note={state}>{SHARE_COPY[state]}</span>}</span>
