@@ -398,6 +398,13 @@ mock, wording and all: `app/lib/fiftyToOneIneligible.js`.
   - A withdrawal that stopped part way (void, place still owed) is finished by the next press.
   - The page's dialog asks for the address, then confirms ("Withdraw F2O-nnn?"), then calls once.
 
+### The judges' tables (FTO-5)
+
+The panel, both rounds' progress, the results and every judge's own scores share `.fa-table`
+(`buttonsLook.js`). At 720px and under each row is a small card; above it they are the tables they were.
+A cell's own colour, italics, type size or width may stay inline, never its padding, border or background.
+The roles are written out because some browsers drop a table's meaning once its rows are grids.
+
 ### The admin's buttons (FTO-4.2)
 
 Every button under `app/admin/fifty-to-one/` is `<Button>` (`buttons.js`), and its look is CSS

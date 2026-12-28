@@ -48,4 +48,35 @@ ${pressStates('.fa-text', { wash: PLUM, ring: PLUM })}
 .fa-elig .fa-note{flex:1 1 140px;min-width:0}
 .fa-elig .fa-b{min-width:84px}
 @media (max-width:640px){.fa-elig .fa-note{order:1;flex-basis:100%}}
+
+/* FTO-5: the judges' tables. At 720px and under each row is a small card (Ikenna's layout, 28 Dec 2026) */
+.fa-table{margin-top:16px;width:100%;border-collapse:separate;border-spacing:0;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:14px;overflow:hidden}
+.fa-table thead th{padding:12px 16px;text-align:left;border-bottom:1px solid #E4D8EF;background:#F7F3FB;font-family:Cinzel,Georgia,serif;font-size:12px;font-weight:700;letter-spacing:1.5px;color:#4A1A85}
+.fa-table tbody th,.fa-table td{padding:12px 16px;text-align:left;border-bottom:1px solid #E4D8EF;font-size:19.5px;font-weight:600;vertical-align:middle}
+.fa-one{white-space:nowrap}
+@media (max-width:720px){
+.fa-table,.fa-table tbody{display:block}
+.fa-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.fa-table tbody tr{display:grid;column-gap:12px;row-gap:2px;align-items:baseline;padding:14px 16px;border-bottom:1px solid #E4D8EF}
+.fa-table tbody tr:last-child{border-bottom:0}
+.fa-table tbody th,.fa-table tbody td{display:block;min-width:0;width:auto!important;padding:0;border:0;overflow-wrap:anywhere}
+.fa-table tbody td:empty{display:none}
+.fa-t-panel tbody tr{grid-template-columns:minmax(0,1fr) auto}
+.fa-t-panel tbody th{grid-area:1/1}
+.fa-t-panel tbody td:nth-child(2){grid-area:2/1}
+.fa-t-panel tbody td:nth-child(3){grid-area:3/1/auto/-1}
+.fa-t-panel tbody td:nth-child(4){grid-area:1/2/span 2/auto;align-self:center}
+.fa-t-panel tbody td[data-welcome="none"]{padding-top:8px}
+.fa-t-progress tbody tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:10px}
+.fa-t-progress tbody th,.fa-t-progress tbody td:not([data-label]){grid-column:1/-1}
+.fa-t-progress tbody td[data-label]::before{content:attr(data-label);display:block;margin-bottom:2px;font:700 12px/1.3 Cinzel,Georgia,serif;letter-spacing:1.5px;text-transform:uppercase;color:#4A1A85}
+.fa-t-rows tbody tr{grid-template-columns:34px minmax(0,1fr) auto}
+.fa-t-rows tbody td:nth-child(1){grid-area:1/1}
+.fa-t-rows tbody th{grid-area:1/2}
+.fa-t-rows tbody td:nth-child(5){grid-area:1/3;text-align:right}
+.fa-t-rows tbody td:nth-child(2){grid-area:2/2}
+.fa-t-rows tbody td:nth-child(4){grid-area:2/2/auto/-1;justify-self:end}
+.fa-t-rows tbody td:nth-child(6){grid-area:3/2/auto/-1}
+.fa-t-own tbody tr{grid-template-columns:minmax(0,1fr)}
+}
 `;

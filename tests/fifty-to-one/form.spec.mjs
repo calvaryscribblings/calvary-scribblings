@@ -888,6 +888,92 @@ test('FTO-5: over 10 MB, a scan is told it’s a scan and anything else its size
   }
 });
 
+// ── FTO-5: the judges' tables on a phone ────────────────────────────────────────────────────
+// Invented judges and titles. The page is drawn from these answers alone, so every state is here at once.
+const J5 = [['judgeaaaaaaaaaa1', 'Adaeze Fixture-Montgomery', true], ['judgeaaaaaaaaaa2', 'Tomas Placeholder'], ['judgeaaaaaaaaaa3', 'Marguerite Invented'], ['judgeaaaaaaaaaa4', 'Kofi Sample'], ['judgeaaaaaaaaaa5', 'Ines Madeup']];
+function tables(which, now) {
+  const uids = J5.map(([u]) => u);
+  const no = (i) => `F2O-${String(i).padStart(3, '0')}`;
+  const TITLES = ['The Salt Road', 'A House of Seven Unfinished Letters to the Sea', 'Harbour', 'What the Rain Kept', 'The Cartographer’s Daughter'];
+  const progress = uids.map((uid, i) => ({ uid, scored: [20, 7, 0, 12, 20][i], of: 20, thirdsWaiting: i === 1 ? 2 : 0, thirdsDone: i === 0 ? 1 : 0, lastIn: i === 2 ? null : now - [1, 30, 0, 100, 200][i] * 3_600_000 }));
+  const reminders = uids.map((uid, i) => ({ uid, left: i > 0, wouldReach: i === 2, nextFrom: now + 3_600_000, lastAt: i === 1 || i === 3 ? now - 7_200_000 : null }));
+  const result = (id) => {
+    const cut = id === 'one' ? 25 : 10, n = id === 'one' ? 30 : 25;
+    const rows = Array.from({ length: n }, (_, k) => {
+      const i = k + 1, tie = i >= cut - 1 && i <= cut + 1;
+      const js = id === 'one' ? [uids[i % 5], uids[(i + 2) % 5], ...(i % 6 === 0 ? [uids[(i + 1) % 5]] : [])] : uids;
+      const scores = Object.fromEntries(js.map((u, x) => [u, x === 0 ? 10 : 6]));
+      return { no: no(i), title: TITLES[k % 5], place: tie ? cut - 1 : i, scores, kinds: js.length === 3 ? { [js[2]]: 'third' } : {}, sum: Object.values(scores).reduce((a, b) => a + b, 0), count: js.length, result: tie ? 'panel' : i < cut ? (id === 'one' ? 'longlist' : 'shortlist') : 'out' };
+    });
+    const list = id === 'one' ? 'longlist' : 'shortlist', panel = [no(cut - 1), no(cut), no(cut + 1)];
+    return { rows, size: cut, list, [list]: rows.filter((x) => x.result === list).map((x) => x.no), panel, pending: panel, panelChoice: null, final: false, names: Object.fromEntries(J5) };
+  };
+  const base = { me: uids[0], now, openBlockers: [], openTwoBlockers: [], round: null, roundTwo: null };
+  const judges = (welcome) => J5.map(([uid, name, you]) => ({ uid, name, you: !!you, welcome, canSendWelcome: welcome.state === 'none' }));
+  const open = { state: 'open', progress, reminders, canHandOver: true, canClose: false, unassigned: [], tieReading: [] };
+  const sent = { state: 'sent', at: now - 86_400_000 };
+  if (which === 'panel') return { ...base, judges: judges({ state: 'none', at: null }) };
+  if (which === 'one-open') return { ...base, judges: judges(sent), round: open };
+  if (which === 'one-closed') return { ...base, judges: judges(sent), round: { state: 'closed', result: result('one') } };
+  if (which === 'two-open') return { ...base, judges: judges(sent), round: { state: 'closed', result: { ...result('one'), final: true } }, roundTwo: { ...open, allIn: false } };
+  return { ...base, judges: judges(sent), round: { state: 'closed', result: { ...result('one'), final: true } }, roundTwo: { state: 'closed', result: result('two') } };
+}
+test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables', async ({ page }) => {
+  if (process.env.FTO_SHOTS) await noCookieBar(page);
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  await wire(page, { now: R1 });
+  let which = 'panel';
+  await page.route('**/api/fifty-to-one/rounds', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(tables(which, R1)) }));
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  const admin = page.locator('[data-judging-admin]');
+  const tab = (t) => admin.getByRole('button', { name: t, exact: true });
+  await expect(admin.locator('[data-judge]')).toHaveCount(5);
+  for (which of ['panel', 'one-open', 'one-closed', 'two-open', 'two-closed']) {
+    // the real round again, from the answer for this state
+    await tab('Test round').click(); await expect(admin).toHaveAttribute('data-test-round', 'on');
+    await tab('The real round').click(); await expect(admin).toHaveAttribute('data-test-round', 'off');
+    await admin.locator(`[data-round-tab="${which.startsWith('two') ? 'two' : 'one'}"]`).click();
+    await expect(admin.locator({ panel: '[data-round-one="not_open"]', 'one-open': '[data-round-one="open"]', 'one-closed': '[data-round-one="closed"]', 'two-open': '[data-round-two="open"]', 'two-closed': '[data-round-two="closed"]' }[which])).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [360, 390, 430, 640, 720, 721, 820, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const m = await admin.evaluate((el) => {
+        const over = [];
+        for (const t of el.querySelectorAll('table')) {
+          const b = t.getBoundingClientRect(), p = t.parentElement.getBoundingClientRect();
+          if (b.right > p.right + 0.5) over.push(`table ${t.className} by ${b.right - p.right}`);
+          for (const c of t.querySelectorAll('tbody th, tbody td, tbody button, .fa-one')) { const r = c.getBoundingClientRect(); if (r.width && (r.right > b.right + 0.5 || r.left < b.left - 0.5)) over.push(`${t.className}: ${c.textContent.slice(0, 30)}`); }
+          // no two cells of a row on top of each other
+          for (const tr of t.querySelectorAll('tbody tr')) { const cs = [...tr.children].map((c) => { const g = document.createRange(); g.selectNodeContents(c); return g.getBoundingClientRect(); }).filter((r) => r.width); cs.forEach((a, i) => cs.slice(i + 1).forEach((z) => { if (Math.min(a.right, z.right) - Math.max(a.left, z.left) > 1 && Math.min(a.bottom, z.bottom) - Math.max(a.top, z.top) > 8) over.push(`overlap: ${tr.textContent.slice(0, 60)}`); })); }
+        }
+        const split = [...el.querySelectorAll('.fa-one')].filter((s) => s.getClientRects().length > 1).length;
+        return { sideways: document.documentElement.scrollWidth - window.innerWidth, over, split, cards: getComputedStyle(el.querySelector('table tbody tr')).display };
+      });
+      expect(m, `${which} at ${width}`).toEqual({ sideways: 0, over: [], split: 0, cards: width <= 720 ? 'grid' : 'table-row' });
+      if (process.env.FTO_SHOTS && [390, 820, 1280].includes(width)) await admin.screenshot({ path: `${process.env.FTO_SHOTS}/judges-${which}-${width}.png` });
+    }
+    // still tables: every row a row of cells with a header, on a phone too
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(admin.getByRole('table').first()).toBeVisible();
+    for (const t of await admin.getByRole('table').all()) {
+      const rows = await t.locator('tbody tr').count();
+      await expect(t.getByRole('rowheader')).toHaveCount(rows);
+      expect(await t.getByRole('cell').count()).toBeGreaterThanOrEqual(rows);
+    }
+    if (which === 'one-open' || which === 'two-open') {
+      const words = which === 'one-open' ? ['Scored', 'Third reads', 'Last in', 'Last reminded'] : ['Scored', 'Last in', 'Last reminded'];
+      const row = admin.locator('[data-progress-row]').first();
+      expect(await row.locator('td[data-label]').evaluateAll((tds) => tds.map((x) => getComputedStyle(x, '::before').content.replaceAll('"', '')))).toEqual(words);
+      await expect(admin.getByRole('columnheader', { name: 'LAST REMINDED' })).toHaveCount(1);
+    }
+    if (which.endsWith('closed')) {
+      const tied = admin.locator('[data-result-kind="panel"]').first();
+      await expect(tied).toHaveCSS('background-color', 'rgb(255, 246, 219)');
+      for (const c of await tied.locator('th,td').all()) await expect(c).toHaveCSS('background-color', NO_FILL);
+    }
+  }
+});
+
 // ── FTO-3.2: the judging room and round one (parts 1, 2 and 4) ──────────────────────────────
 const R1 = ROUND_ONE_OPENS_MS + 3_600_000;
 async function seedJudging(n, paras = 70) {
