@@ -95,6 +95,7 @@ test('the story-end box asks a visitor and a reader with no answer, and not an a
   await signIn(page, 'asked1');
   await expect(box).toHaveCount(1);
   await signIn(page, 'no1');
+  await page.waitForTimeout(2500);                   // the answer has been read by now
   await expect(box).toHaveCount(0);
   await signIn(page, 'asked1');
   await expect(box).toHaveCount(1);

@@ -925,3 +925,17 @@ Ruled on 24 Nov: every string in `SHOP_COPY` (`app/lib/shopHandoff.js`) stands a
 - "Keeping it…" and "Taking you back to the shop…"
 - A refused link: "This link can’t take you back to the shop."
 - Failures: "We couldn’t keep this order just now. Please try again." / "That’s a lot of tries in a short while. Please wait a minute, then try again." / "Your sign-in has expired. Please sign in again to keep this order."
+
+## 28 Dec 2026 (Ikenna): MKT-1, sources, sharing and the newsletter
+
+Seen in pictures and ruled on 28 Dec. Built in MKT-1.
+
+- **The tick box**, at sign-up and in the completion step, empty to start: "Send me the Friday newsletter: new stories, new books and what’s coming up." Under it: "One email a week. You can leave at any time."
+- **The library card**, once, for an account at least 30 days old: "Want the Friday newsletter?" "New stories, new books and what’s coming up, once a week." "Yes please" / "No thanks".
+- **Fifty to One, full or closed:** "The longlist, the shortlist and the winner will all be in our Friday newsletter." The field is "Email address"; the button, "Send me the newsletter".
+- **The answers:** "You’re on the list. See you on Friday." / "You’re already on the list." / "That doesn’t look like an email address." / "That didn’t go through. Try again in a moment."
+- **Share:** the icon alone in the top row, and "Share this story" at the foot. "Link copied." / "Couldn’t copy the link."
+- **A pasted link's words:** ‘the trailer quote’ By the author. **A search result's:** ‘the trailer quote’ Flash Fiction by the author on Calvary Scribblings. The Inspiring category reads "Inspiring Story by". A story with no quote keeps "By the author · category".
+- **Privacy page, dated 28 December 2026.** Analytics: "We don’t use Google Analytics or any advertising tracker on our website. Some links to it carry a label, so we can count how many people arrive through them. The count holds nothing about you. If you create an account, we keep the label or the website you arrived from, so we know what brings readers to us. It’s kept on your device only if you accept cookies." Newsletter: "If you ask for our Friday newsletter, we keep your email address, and when and where you asked. Every issue has a link to leave."
+- **The label maker** (/admin/analytics): "Make a labelled link", "The label is counted each time someone arrives through the link, and kept with any account they make.", "Page address", "Label", "Make the link", "Copy the link", "Ready. Copy the link."
+- **The cookie notice's** "Learn more" opens /privacy.

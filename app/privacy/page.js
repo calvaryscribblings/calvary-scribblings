@@ -23,7 +23,7 @@ export default function PrivacyPage() {
       <section style={S.section}>
         <div style={S.eyebrow}>Legal</div>
         <h1 style={S.h1}>Privacy Policy</h1>
-        <p style={S.updated}><strong style={S.strong}>Last updated: 23 June 2026</strong></p>
+        <p style={S.updated}><strong style={S.strong}>Last updated: 28 December 2026</strong></p>
 
         <p style={S.p}>
           This Privacy Policy explains how <strong style={S.strong}>Calvary Media UK Ltd</strong> ("Calvary", "we", "us") collects, uses, and protects your personal data when you use the <strong style={S.strong}>Story Island</strong> mobile app and related services (the "Service").
