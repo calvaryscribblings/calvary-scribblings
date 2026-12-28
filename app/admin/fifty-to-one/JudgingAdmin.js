@@ -11,13 +11,14 @@
 // FTO-4.1: round two, as round one's (its progress while sealed, "Remind those still reading", "Close
 // round two" with the three-score rule, and the result around the cut, places 8 to 12), and the panel's
 // ties: a tie across the cut left for the panel's vote, recorded here, with who recorded it and when.
-// FTO-5: the tables' look is .fa-table (buttonsLook.js), where each row becomes a small card at 720px and
+// FTO-5: the tables' look is .fa-table (buttonsLook.js), where each row becomes a small card at 743px and
 // under. A cell's own colour, italics, type size or width may stay inline; never its padding, border or
 // background. The roles are written out because some browsers drop a table's meaning once its rows are grids.
 
 import { Fragment, useEffect, useState } from 'react';
 import { markText } from '../../lib/fiftyToOneRounds';
 import { Button, Failure, useAct } from './buttons';
+import { ago } from './ago';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const CZ = 'Cinzel, Georgia, serif';
@@ -62,16 +63,6 @@ const BLOCKERS_TWO = {
 };
 const RESULT = { longlist: 'Longlist', shortlist: 'Shortlist', tie_reading: 'Tie: third reading', panel: 'Tie: panel votes', out: 'Not longlisted' };
 const RESULT_TWO = { ...RESULT, out: 'Not shortlisted' };
-const ago = (ms, now) => {
-  if (!ms) return '—';
-  const d = new Date(ms), n = new Date(now);
-  const t = d.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
-  const day = (x) => x.toLocaleDateString('en-GB', { timeZone: 'Europe/London' });
-  if (day(d) === day(n)) return `Today, ${t}`;
-  if (day(d) === day(new Date(now - 86_400_000))) return 'Yesterday';
-  const days = Math.round((now - ms) / 86_400_000);
-  return `${days} days ago`;
-};
 const WELCOME = { queued: 'Welcome on its way', sending: 'Welcome on its way', failed: 'Welcome not sent yet; trying again', sent: 'Welcome sent' };
 const whenShort = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const andList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
@@ -308,7 +299,7 @@ function ByJudge({ result, names, rows }) {
             return (
               <tr role="row" key={uid} data-by-judge-row={uid}>
                 <th role="rowheader" scope="row" style={{ fontWeight: 700, width: '30%' }}>{(result.names || names)[uid] || '—'}</th>
-                <td role="cell" style={{ fontSize: 17 }}>{mine.length ? mine.map((x, i) => <Fragment key={x.no}>{i > 0 && ' · '}<span className="fa-one">{`${x.no} ${x.scores[uid]}${x.kinds?.[uid] === 'third' || x.kinds?.[uid] === 'tie' ? ' (third)' : ''}`}</span></Fragment>) : '—'}</td>
+                <td role="cell" style={{ fontSize: 17 }}>{mine.length ? mine.map((x, i) => <Fragment key={x.no}>{i > 0 && ' '}<span className="fa-one">{`${x.no} ${x.scores[uid]}${x.kinds?.[uid] === 'third' || x.kinds?.[uid] === 'tie' ? ' (third)' : ''}${i < mine.length - 1 ? ' ·' : ''}`}</span></Fragment>) : '—'}</td>
               </tr>
             );
           })}
@@ -375,7 +366,7 @@ function ResultOne({ result, names, busy, err, act, judges, me }) {
     <div data-result style={{ marginTop: 12 }}>
       <p style={{ ...S.quiet, fontSize: 17 }}>Closed. The longlist ends at 25; {before} made it{result.panel.length ? `, and ${result.panel.length} tie for the last ${places === 1 ? 'place' : 'places'}: the panel votes` : ''}.</p>
       <Rows rows={rows} labels={RESULT} />
-      {result.pending.length > 0 && <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-tie>{result.panel.join(' and ')} still tie for the last {places === 1 ? 'place' : 'places'} after their third readings, so the panel votes (rule 8.3).</p>}
+      {result.pending.length > 0 && <p style={{ marginTop: 14, fontSize: 18, fontWeight: 600, lineHeight: 1.45, color: '#2D2140' }} data-panel-tie>{andList(result.panel)} still tie for the last {places === 1 ? 'place' : 'places'} after their third readings, so the panel votes (rule 8.3).</p>}
       <PanelRecord id="one" result={result} busy={busy} err={err} act={act} judges={judges} me={me} />
       <ByJudge result={result} names={names} rows={rows} />
       <div style={{ marginTop: 18 }}>
