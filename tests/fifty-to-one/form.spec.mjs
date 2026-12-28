@@ -345,6 +345,7 @@ const news = (page) => page.locator('[data-newsletter]');
 async function newsShots(page, card, name) {
   if (!process.env.MKT_SHOTS) return;
   const was = page.viewportSize();
+  await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
   for (const width of [360, 390, 820, 1280]) { await page.setViewportSize({ width, height: 900 }); await page.evaluate(() => document.fonts.ready); await card.evaluate((e) => { document.documentElement.style.scrollBehavior = 'auto'; window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 200); }); await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.MKT_SHOTS}/${name}-${width}.png` }); }
   await page.setViewportSize(was);
 }

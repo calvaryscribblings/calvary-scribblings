@@ -49,6 +49,7 @@ function Ask({ user }) {
         .nc p.nc-done { margin: 0; font-size: 18px; color: #f5f0e8; }
         .nc p.nc-err { flex: 1 0 100%; margin: 0; color: #e8a3a3; }
         .nc-btns { display: flex; gap: 12px; }
+        .nc > [role='status']:empty { position: absolute; }  /* listening, and taking no room in the row */
         .nc button { min-height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid rgba(201,168,76,0.5); background: transparent; font: 600 18px/1 'Cormorant Garamond', Georgia, serif; color: #c9a84c; cursor: pointer; white-space: nowrap; }
         .nc button.nc-yes { background: #c9a84c; border-color: #c9a84c; color: #0c0918; }
         ${pressStates('.nc button.nc-yes', { bg: '#c9a84c', wash: '#0c0918' })}
