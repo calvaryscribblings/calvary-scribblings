@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NEWSLETTER_CARD_ON, WORDS_SHOWN, answerYes, joinIfDue, keepAnswer } from '../../app/lib/newsletterAccount.js';
+import { WORDS_SHOWN, answerYes, hasAnswered, joinIfDue, keepAnswer, oldEnoughForCard } from '../../app/lib/newsletterAccount.js';
 
 const stand = ({ rec = null, answers = ['joined'], failWrites = 0 } = {}) => {
   const s = { rec, asked: [], writes: [] };
@@ -56,8 +56,16 @@ test('a refused write is tried twice and never throws', async () => {
   assert.equal(await answerYes(user(), 'sign-up', s.deps), 'failed');
   assert.deepEqual(s.asked, []);
 });
-test('the library card is off, and every box says where it is', () => {
-  assert.equal(NEWSLETTER_CARD_ON, false);
+test('the library card waits 30 days, and asks nobody whose account has no readable date', () => {
+  const now = Date.UTC(2026, 11, 28), made = (d) => ({ metadata: { creationTime: new Date(now - d * 86400000).toUTCString() } });
+  assert.equal(oldEnoughForCard(made(29.9), now), false);
+  assert.equal(oldEnoughForCard(made(30), now), true);
+  for (const u of [null, {}, { metadata: {} }, { metadata: { creationTime: 'x' } }]) assert.equal(oldEnoughForCard(u, now), false);
+});
+test('a yes and a no are both answers', () => {
+  assert.deepEqual([{ answer: true }, { answer: false }, null, {}, { answer: 'no' }].map(hasAnswered), [true, true, false, false, false]);
+});
+test('every box says where it is', () => {
   assert.match(readFileSync('app/components/NewsletterInvite.js', 'utf8'), /place: 'story-end'/);
   assert.match(readFileSync('app/public-library/page.js', 'utf8'), /place: 'library'/);
 });

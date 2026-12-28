@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { SUBSCRIBE_URL } from '../lib/newsletter';
-import { readAnswer } from '../lib/newsletterAccount';
+import { hasAnswered, readAnswer } from '../lib/newsletterAccount';
 
 // ── Story-end newsletter invitation ───────────────────────────────────────────
 // An inline panel in the story page's dark tail, between AboutTheAuthor and the
@@ -25,7 +25,7 @@ import { readAnswer } from '../lib/newsletterAccount';
 // touching the shared rule.
 //
 // SUBSCRIPTION STATE: `subscribers` is admin-read-only (database.rules.json). An
-// account that has said yes to the newsletter is never asked here (MKT-1,
+// account that has answered, yes or no, is never asked here (MKT-1,
 // app/lib/newsletterAccount.js); if that can't be read, the box shows as it always
 // did. For everyone else localStorage is the pre-render signal; the Worker's 409 is the
 // authoritative one and is treated as success, not as an error, so a subscriber
@@ -40,7 +40,7 @@ export default function NewsletterInvite({ user }) {
   // null = the localStorage check hasn't run yet; nothing renders until it has.
   const [show, setShow] = useState(null);
   const { user: account, loading } = useAuth() || {};
-  const [yesFrom, setYesFrom] = useState(undefined); // { uid, yes } once the account has been asked
+  const [answerFrom, setAnswerFrom] = useState(undefined); // { uid, answered } once the account has been asked
   const [email, setEmail] = useState('');
   const [phase, setPhase] = useState('form'); // form → fading → done
   const [doneLine, setDoneLine] = useState('');
@@ -61,7 +61,7 @@ export default function NewsletterInvite({ user }) {
   useEffect(() => {
     if (!show || !uid) return undefined;
     let on = true;
-    readAnswer(uid).then((a) => on && setYesFrom({ uid, yes: a?.answer === true }), () => on && setYesFrom({ uid, yes: false }));
+    readAnswer(uid).then((a) => on && setAnswerFrom({ uid, answered: hasAnswered(a) }), () => on && setAnswerFrom({ uid, answered: false }));
     return () => { on = false; };
   }, [show, uid]);
 
@@ -135,7 +135,7 @@ export default function NewsletterInvite({ user }) {
   };
 
   if (!show || loading) return null;
-  if (uid && phase === 'form' && (yesFrom?.uid !== uid || yesFrom.yes)) return null;
+  if (uid && phase === 'form' && (answerFrom?.uid !== uid || answerFrom.answered)) return null;
 
   return (
     <section className="nli-section">

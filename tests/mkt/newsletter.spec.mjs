@@ -83,7 +83,8 @@ for (const [name, provider, claims] of [
 
 test('the story-end box asks a visitor and a reader with no answer, and not an account that said yes', async ({ page }) => {
   await reset();
-  await reader('asked1'); await reader('yes1');
+  await reader('asked1'); await reader('yes1'); await reader('no1');
+  await db.ref('users_private/no1/newsletter').set({ answer: false, at: 1, place: 'library-card', words: 'x' });
   await db.ref('users_private/yes1/newsletter').set({ answer: true, at: 1, place: 'sign-up', words: 'x', joined: 1 });
   const { asked } = await fence(page);
   const box = page.locator('.nli-panel');
@@ -93,15 +94,19 @@ test('the story-end box asks a visitor and a reader with no answer, and not an a
   await expect(box).toHaveCount(0);
   await signIn(page, 'asked1');
   await expect(box).toHaveCount(1);
+  await signIn(page, 'no1');
+  await expect(box).toHaveCount(0);
+  await signIn(page, 'asked1');
+  await expect(box).toHaveCount(1);
   await page.locator('#nli-email').fill('other@example.test');
   await page.getByRole('button', { name: 'Send me stories' }).click();
   await expect(box).toContainText('You’re on the list.');
   expect(asked).toEqual([{ email: 'other@example.test', name: 'Ada Fixture', place: 'story-end' }]);
 });
 
-test('the library card (a proposal, off in a real build): asked once, the answer kept', async ({ page }) => {
+test('the library card: asked once, from 30 days on, the answer kept', async ({ page }) => {
   await reset();
-  await reader('card1'); await reader('card2'); await reader('card3', { verified: false });
+  await reader('card1', { days: 31 }); await reader('card2', { days: 31 }); await reader('card3', { days: 31, verified: false }); await reader('card4', { days: 29 });
   const { asked } = await fence(page);
   const card = page.locator('[data-newsletter-card]');
   await page.goto('/public-library'); await cookies(page);
@@ -121,6 +126,9 @@ test('the library card (a proposal, off in a real build): asked once, the answer
   await page.waitForTimeout(5000);
   await expect(card).toHaveCount(0);
   await signIn(page, 'card3');                       // not confirmed: not asked yet
+  await page.waitForTimeout(2000);
+  await expect(card).toHaveCount(0);
+  await signIn(page, 'card4');                       // not yet 30 days
   await page.waitForTimeout(2000);
   await expect(card).toHaveCount(0);
   expect(asked.length).toBe(1);

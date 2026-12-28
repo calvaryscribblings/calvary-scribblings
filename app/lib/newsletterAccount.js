@@ -37,8 +37,13 @@ export const WORDS_SHOWN = {
   'library-card': `${NEWSLETTER_CARD_COPY.title} ${NEWSLETTER_CARD_COPY.body}`,
 };
 
-// ⭑ A PROPOSAL (MKT-1), OFF until Ikenna rules on it: app/components/NewsletterCard.js.
-export const NEWSLETTER_CARD_ON = false;
+/** The library card waits this long after an account is made (Ikenna, 28 Dec 2026): someone who has just
+ *  left the tick box empty isn't asked again. An account with no readable date isn't asked. */
+export const CARD_AFTER_MS = 30 * 86400000;
+export const oldEnoughForCard = (user, now) => now - Date.parse(user?.metadata?.creationTime) >= CARD_AFTER_MS;
+
+/** A yes, or a no: they have been asked, and nothing asks them again. */
+export const hasAnswered = (rec) => typeof rec?.answer === 'boolean';
 
 const pathOf = (uid) => `users_private/${uid}/newsletter`;
 

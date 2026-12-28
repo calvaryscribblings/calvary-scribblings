@@ -1,19 +1,18 @@
 'use client';
-// MKT-1 — A PROPOSAL, SWITCHED OFF (NEWSLETTER_CARD_ON in app/lib/newsletterAccount.js). One small
-// card on /public-library for a signed-in reader who has never answered. Their answer is kept on the
+// MKT-1 (on since 28 Dec 2026). One small card on /public-library for a signed-in reader who has never
+// answered and whose account is at least 30 days old (oldEnoughForCard). Their answer is kept on the
 // account, and it never asks again. It waits for a confirmed address, so its yes can be kept at once.
 import { useEffect, useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
-import { NEWSLETTER_CARD_COPY as C, NEWSLETTER_CARD_ON, answerYes, keepAnswer, readAnswer } from '../lib/newsletterAccount';
+import { NEWSLETTER_CARD_COPY as C, answerYes, keepAnswer, oldEnoughForCard, readAnswer } from '../lib/newsletterAccount';
 import { NEWSLETTER_COPY as N } from '../lib/newsletter';
 import { pressStates, PRESS_KEYFRAMES } from '../lib/pressStates';
 
-// The emulator draws it so it can be tested and pictured; NEXT_PUBLIC_FB_EMULATOR is never set in a real build.
-const ON = NEWSLETTER_CARD_ON || process.env.NEXT_PUBLIC_FB_EMULATOR === '1';
 
 export default function NewsletterCard() {
   const { user } = useAuth() || {};
-  if (!ON || !user || user.isAnonymous || !user.emailVerified) return null;
+  const [now] = useState(() => Date.now());
+  if (!user || user.isAnonymous || !user.emailVerified || !oldEnoughForCard(user, now)) return null;
   return <Ask key={user.uid} user={user} />;         // another account starts afresh
 }
 
@@ -42,7 +41,7 @@ function Ask({ user }) {
   return (
     <section className="nc" aria-labelledby={done ? undefined : 'nc-title'} aria-label={done ? C.title : undefined} data-newsletter-card={phase}>
       <style>{`${PRESS_KEYFRAMES}
-        .nc { box-sizing: border-box; margin: 24px 4%; padding: 24px; border: 1px solid rgba(201,168,76,0.28); border-radius: 12px; background: #0c0918; font-family: 'Cormorant Garamond', Georgia, serif; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+        .nc { box-sizing: border-box; margin: 24px 4%; padding: 24px 20px; border: 1px solid rgba(201,168,76,0.28); border-radius: 12px; background: #0c0918; font-family: 'Cormorant Garamond', Georgia, serif; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
         .nc-text { flex: 1 1 260px; min-width: 0; }
         .nc h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 24px; color: #f5f0e8; text-wrap: balance; }
         .nc p { margin: 4px 0 0; font-size: 16px; font-weight: 500; line-height: 24px; color: #cfc6b6; text-wrap: pretty; }

@@ -28,8 +28,11 @@ export async function reset(extra = {}) {
   if (users.length) await auth.deleteUsers(users.map((u) => u.uid));
 }
 /** An account with a finished profile. */
-export async function reader(uid, { email = `${uid}@example.test`, verified = true, ...profile } = {}) {
-  await auth.createUser({ uid, email, emailVerified: verified, displayName: 'Ada Fixture' });
+export async function reader(uid, { email = `${uid}@example.test`, verified = true, days = 0, ...profile } = {}) {
+  if (days) {
+    const r = await auth.importUsers([{ uid, email, emailVerified: verified, displayName: 'Ada Fixture', metadata: { creationTime: new Date(Date.now() - days * 86400000).toUTCString() } }]);
+    if (r.failureCount) throw r.errors[0].error;
+  } else await auth.createUser({ uid, email, emailVerified: verified, displayName: 'Ada Fixture' });
   await db.ref(`users/${uid}`).set({ displayName: 'Ada Fixture', handle: uid, username: uid, createdAt: Date.now() - 86400000, ...profile });
   await db.ref(`users_private/${uid}/dob`).set('1990-01-01');
 }
