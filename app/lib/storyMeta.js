@@ -14,6 +14,9 @@ export function quoted(quote) {
 
 const stop = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
+// A category's name as a sentence needs it: "Inspiring by …" says something else.
+const KIND = { Inspiring: 'Inspiring Story' };
+
 /** → { description, card }: a search result's words, and a pasted link's. */
 export function storyWords(story) {
   const q = quoted(story.trailerQuote);
@@ -24,7 +27,7 @@ export function storyWords(story) {
     };
   }
   return {
-    description: `${q} ${story.categoryName} by ${story.author} on Calvary Scribblings.`,
+    description: `${q} ${KIND[story.categoryName] || story.categoryName} by ${story.author} on Calvary Scribblings.`,
     card: `${q} By ${stop(String(story.author))}`,
   };
 }
