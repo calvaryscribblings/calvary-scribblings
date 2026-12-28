@@ -169,7 +169,8 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
       setFile({ ...base, ok: false, reason });
       return;
     }
-    const r = await checkManuscript(new Uint8Array(await picked.arrayBuffer()), picked.type || '');
+    // a file the browser can't read has the message for one we couldn't open ('unreadable')
+    const r = await picked.arrayBuffer().then((b) => checkManuscript(new Uint8Array(b), picked.type || '')).catch(() => ({ ok: false, reason: 'unreadable' }));
     if (pick !== picks.current) return;
     setFile({ ...base, ok: r.ok, reason: r.ok ? null : r.reason, kind: r.ok ? r.kind : base.kind });
   };
@@ -186,7 +187,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
     return { out, value: v.ok ? v.value : null, wc };
   };
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setSendError('');
     const { out, wc } = check();
@@ -199,6 +200,15 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
     // FTO-3.4: one body, a line of the fields then the file as it is (encodeEntryBody)
     const body = encodeEntryBody({ fields: { ...f, wordCount: wc, consents: ticks }, file: { name: file.file.name, type: file.file.type } }, file.file);
     setProgress(0);
+    // FTO-5.1: the browser won't read a file that has changed or moved since it was chosen, and the request then
+    // fails exactly as a dropped connection does. So one byte is read first. An earlier copy is never sent
+    // instead: it could be the one with the writer's name still in it.
+    const pick = picks.current;
+    try { await file.file.slice(0, 1).arrayBuffer(); } catch {
+      setProgress(null);
+      if (pick === picks.current) { setErrors({ manuscript: FIELD_MESSAGES.manuscriptChanged }); document.getElementById('f-manuscript')?.focus(); }
+      return;
+    }
     user.getIdToken().then((token) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/fifty-to-one/enter');

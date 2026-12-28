@@ -27,7 +27,7 @@ import { ROUND_PATHS, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_TWO_OPENS
 import { COPY_PATHS } from '../../app/lib/fiftyToOneJudging.js';
 import { cutsFor } from '../../scripts/fifty-to-one/names-check.mjs';
 import { runReadingCopies, downloadObject } from '../../scripts/fifty-to-one/housekeeping.mjs';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -886,6 +886,81 @@ test('FTO-5: over 10 MB, a scan is told it’s a scan and anything else its size
       await page.locator('fieldset', { has: page.locator('#f-manuscript') }).screenshot({ path: `${process.env.FTO_SHOTS}/file-${name}-${width}.png` });
     }
   }
+});
+
+// ── FTO-5.1: a file saved over, changed or moved on the writer's own disk ───────────────────
+// Real files, chosen as a browser chooses them: a press on the button, then CDP's DOM.setFileInputFiles.
+// Playwright's setInputFiles fires its own change event, so it can't show a choice that goes unnoticed.
+const CHANGED_MESSAGE = 'This file has changed or moved since you chose it, so nothing was sent. Choose it again.';
+test('FTO-5.1: the same file chosen again is a new choice; one changed or moved since is never sent, and the form says so; one that can’t be read says that', async ({ page }, info) => {
+  if (process.env.FTO_SHOTS) await noCookieBar(page);
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  const cdp = await page.context().newCDPSession(page);
+  const chooserOpens = async () => { const up = page.waitForEvent('filechooser'); await page.click('.fto-file-btn'); await up; };
+  const choose = async (path) => {
+    await chooserOpens();
+    const { result } = await cdp.send('Runtime.evaluate', { expression: "document.getElementById('f-manuscript')" });
+    await cdp.send('DOM.setFileInputFiles', { files: [path], objectId: result.objectId });
+  };
+  let sentEntries = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/fifty-to-one/enter')) sentEntries += 1; });
+  const message = page.locator('#e-manuscript'), name = page.locator('.fto-filename'), size = page.locator('.fto-filekind');
+  const novel = info.outputPath('the-long-road.docx'), moved = info.outputPath('elsewhere.docx');
+  const save = (bytes, minutes) => { writeFileSync(novel, bytes); const t = new Date(Date.now() + minutes * 60_000); utimesSync(novel, t, t); };
+  await fill(page);
+
+  // a smaller copy saved over the original, and chosen again
+  save(oversize('docx', 11), -30);
+  await choose(novel);
+  await expect(message).toHaveText(SIZE_MESSAGE);
+  save(docx(), -25);
+  await choose(novel);
+  await expect(message).toHaveCount(0);
+  await expect(size).toContainText('KB');
+  // the chooser closed without choosing: the file stays
+  await chooserOpens();
+  await expect(name).toHaveText('the-long-road.docx');
+  await expect(message).toHaveCount(0);
+
+  // changed after it was chosen: nothing sent, said under the file, with the focus on it
+  const refused = async () => {
+    await page.click('.fto-send');
+    await expect(message).toHaveText(CHANGED_MESSAGE);
+    await expect(page.locator('#f-manuscript')).toBeFocused();
+    await expect(page.locator('#e-send')).toHaveCount(0);
+    await expect(page.locator('.fto-send')).toBeEnabled();
+    expect(sentEntries).toBe(0);
+  };
+  save(docx([['word/footnotes.xml', '<w:footnotes/>']]), -20);
+  await refused();
+  await refused();                       // pressed again, the same answer
+  if (process.env.FTO_SHOTS) for (const width of [390, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.locator('fieldset', { has: page.locator('#f-manuscript') }).screenshot({ path: `${process.env.FTO_SHOTS}/file-changed-${width}.png` });
+  }
+  await choose(novel);
+  await expect(message).toHaveCount(0);
+  // moved after it was chosen
+  renameSync(novel, moved);
+  await refused();
+
+  // a file of 10 MB or less that can't be read when it's chosen
+  const locked = info.outputPath('locked.docx');
+  writeFileSync(locked, docx()); chmodSync(locked, 0o000);
+  await choose(locked);
+  await expect(name).toHaveText('locked.docx');
+  await expect(message).toHaveText('We couldn’t open this file. It may be damaged. Save a fresh copy and choose that.');
+  chmodSync(locked, 0o600);
+
+  // chosen again where it is now, it goes; and a connection that really drops still says so
+  await choose(moved);
+  await expect(message).toHaveCount(0);
+  await page.route('**/api/fifty-to-one/enter', (route) => route.abort('connectionreset'));
+  await page.click('.fto-send');
+  await expect(page.locator('#e-send')).toContainText('The connection dropped before we could confirm your entry.');
+  await expect(message).toHaveCount(0);
+  expect(sentEntries).toBe(1);
 });
 
 // ── FTO-5: the judges' tables on a phone ────────────────────────────────────────────────────

@@ -948,4 +948,5 @@ Seen in pictures and ruled on 28 Dec. Built in MKT-1.
 - **Under "Last updated: 28 December 2026" on the rules:** "What changed: 4.1 and 4.3 now cover a novel first written in another language, and 7.2 lets us ask a finalist for dated drafts or notes." The privacy note is unchanged and keeps 10 December.
 - **A file over 10 MB, on the entry form:** "This file is over 10 MB. Save a smaller copy and choose it again." A scan of up to 100 MB is told instead that no text can be read in it, in the words it already had.
 - **Search results:** the News & Updates category reads "News by".
+- **On Send, when the file has changed or moved (FTO-5.1):** "This file has changed or moved since you chose it, so nothing was sent. Choose it again."
 - **Sign-up:** the "Age Go" tag beside Date of birth is gone (ACC-05).
