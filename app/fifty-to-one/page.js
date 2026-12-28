@@ -284,6 +284,17 @@ ${pressStates('.fto a.fto-btn-open', { bg: '#5B23A0', wash: '#F5F0E8', ring: '#4
 ${pressStates('.fto-light-btn', { bg: '#F5F0E8', wash: '#4A1A85' })}
 ${pressStates('.fto-outline-btn', { wash: '#F5F0E8' })}
 .fto-outline-btn:disabled:not([aria-busy="true"]){opacity:.7}
+.fto-news{margin-top:24px;padding-top:24px;border-top:1px solid rgba(255,255,255,.16)}
+.fto-news-line,.fto-news-done{margin:0;font-size:clamp(19px,1.6vw,21px);font-weight:600;line-height:1.45;color:#E4D8EF;text-wrap:pretty}
+.fto-news-done{margin-top:16px;font-weight:700;color:#FFFFFF}
+.fto-news form{margin-top:16px}
+.fto-news .fto-label{color:#FFFFFF}
+.fto-news-row{margin-top:8px;display:flex;flex-wrap:wrap;gap:12px}
+.fto-news-row .fto-field{flex:1 1 280px;min-width:0;margin:0;height:56px}
+.fto-news-row .fto-light-btn{flex:0 0 auto;margin:0}
+.fto-news .fto-field:focus-visible{outline:2px solid #F5F0E8;outline-offset:3px}
+.fto-news-err{color:#FFD3D9}
+@media (max-width:640px){.fto-news-row .fto-field,.fto-news-row .fto-light-btn{flex:1 0 100%}}
 .fto-number-box{margin-top:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px;text-align:center}
 .fto-number-label{margin:0;font-family:'Cinzel',Georgia,serif;font-size:13px;font-weight:700;letter-spacing:2px;color:#CDBBE3}
 .fto-number{margin:6px 0 0;font-family:'Cinzel',Georgia,serif;font-size:44px;font-weight:700;letter-spacing:2px;line-height:1.1;color:#C9A84C}

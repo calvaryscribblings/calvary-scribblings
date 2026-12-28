@@ -328,6 +328,75 @@ test('full: the card, at 50 standing', async ({ page }) => {
   await expect(page.locator('[data-entry="full"]')).toContainText('All 50 places are taken.');
 });
 
+// ── MKT-1: the newsletter in the full and closed cards ──────────────────────────────────────
+const NEWS = 'https://calvary-newsletter.calvarymediauk.workers.dev/subscribe';
+/** The newsletter Worker, stood in for: `answer(body)` → a status, 'abort', or a promise of one. */
+async function newsletter(page, answer) {
+  const asked = [];
+  await page.route(NEWS, async (route) => {
+    asked.push(JSON.parse(route.request().postData()));
+    const r = await answer(asked.at(-1));
+    return r === 'abort' ? route.abort('failed') : route.fulfill({ status: r, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{}' });
+  });
+  return asked;
+}
+const news = (page) => page.locator('[data-newsletter]');
+
+for (const [state, width] of [['closed', 390], ['full', 1280]]) {
+  test(`MKT-1: ${state}, at ${width}: the newsletter is asked for once, and says so`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    if (state === 'full') await put(FTO_PATHS.tally, { issued: 50, standing: 50 });
+    let let_go; const held = new Promise((r) => { let_go = r; });
+    await open(page, await wire(page, state === 'full' ? OPEN : { ...OPEN, now: CLOSES_MS + 60_000 }));
+    const asked = await newsletter(page, () => held);
+    const card = page.locator(`[data-entry="${state}"]`);
+    await expect(card).toContainText('The longlist, the shortlist and the winner will all be in our Friday newsletter.');
+    const field = page.getByLabel('Email address'), button = page.getByRole('button', { name: 'Send me the newsletter' });
+    await expect(field).toHaveValue('');
+    await field.fill('not an address');
+    await button.click();
+    await expect(page.locator('#fto-news-err')).toHaveText('That doesn’t look like an email address.');
+    expect(asked).toEqual([]);
+    const [a, b] = [await field.boundingBox(), await button.boundingBox()];
+    expect(b.height).toBeGreaterThanOrEqual(44); expect(a.height).toBe(b.height);
+    if (width > 640) expect(a.y).toBe(b.y); else expect(a.width).toBe(b.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await field.fill('  reader@example.test ');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await field.press('Enter');
+    let_go(200);
+    await expect(card).toContainText('You’re on the list. See you on Friday.');
+    await expect(field).toHaveCount(0);
+    expect(asked).toEqual([{ email: 'reader@example.test', place: 'fifty-to-one' }]);
+  });
+}
+
+test('MKT-1: signed in, the field is filled in; a failure keeps it; already on the list is said', async ({ page }) => {
+  await put(FTO_PATHS.tally, { issued: 50, standing: 50 });
+  const u = await tokenFor();
+  const answers = [500, 'abort', 409];
+  const asked = await (async () => { const w = await wire(page, OPEN); const a = await newsletter(page, () => answers.shift()); await open(page, w, u.uid); return a; })();
+  const field = page.getByLabel('Email address'), button = page.getByRole('button', { name: 'Send me the newsletter' });
+  await expect(field).not.toHaveValue('');
+  const own = await field.inputValue();
+  for (let i = 0; i < 2; i++) {
+    await button.click();
+    await expect(page.locator('#fto-news-err')).toHaveText('That didn’t go through. Try again in a moment.');
+    await expect(field).toHaveValue(own);
+    await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  }
+  await button.click();
+  await expect(news(page)).toContainText('You’re already on the list.');
+  expect(asked.map((x) => [x.email, x.place])).toEqual(Array(3).fill([own, 'fifty-to-one']));
+});
+
+test('MKT-1: the newsletter isn’t asked for while entries are open or coming', async ({ page }) => {
+  await open(page, await wire(page, OPEN));
+  await expect(page.locator('[data-entry="signed-out"]')).toBeVisible();
+  await expect(news(page)).toHaveCount(0);
+});
+
 test('the form at 390 px: no sideways scroll', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const u = await tokenFor();
