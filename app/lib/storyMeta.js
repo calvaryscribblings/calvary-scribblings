@@ -14,8 +14,8 @@ export function quoted(quote) {
 
 const stop = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
-// A category's name as a sentence needs it: "Inspiring by …" says something else.
-const KIND = { Inspiring: 'Inspiring Story' };
+// A category's name as a sentence needs it: "Inspiring by …" says something else, and "News & Updates by …" is no sentence.
+const KIND = { Inspiring: 'Inspiring Story', 'News & Updates': 'News' };
 
 /** → { description, card }: a search result's words, and a pasted link's. */
 export function storyWords(story) {

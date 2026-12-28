@@ -432,21 +432,6 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           font-weight: 500;
         }
 
-        .auth-dob-tag {
-          font-size: 0.55rem;
-          font-weight: 500;
-          letter-spacing: 0.08em;
-          background: rgba(107,47,173,0.15);
-          border: 1px solid rgba(107,47,173,0.25);
-          color: #9b6dff;
-          padding: 0.1rem 0.45rem;
-          border-radius: 1px;
-          text-transform: uppercase;
-          vertical-align: middle;
-          margin-left: 0.4rem;
-          font-family: 'Cormorant Garamond', Georgia, serif;
-        }
-
         .auth-input {
           width: 100%;
           background: rgba(255,255,255,0.03);
@@ -733,10 +718,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
 
                 {mode === 'register' && (
                   <div className="auth-field">
-                    <label className="auth-label">
-                      {AGE_COPY.label}
-                      <span className="auth-dob-tag">Age Go</span>
-                    </label>
+                    <label className="auth-label">{AGE_COPY.label}</label>
                     <input className="auth-input" type="date" value={dob} onChange={e => setDob(e.target.value)} />
                     <div className="auth-hint">{AGE_COPY.hint}</div>
                   </div>

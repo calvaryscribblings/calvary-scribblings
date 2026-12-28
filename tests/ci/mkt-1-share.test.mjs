@@ -18,6 +18,7 @@ test('a quote that already has quote marks gets no second pair; an apostrophe is
 test('no trailer quote keeps the words it had', () => {
   for (const trailerQuote of [undefined, '', '  ']) {
     assert.match(storyWords({ ...S, categoryName: 'Inspiring' }).description, /’ Inspiring Story by Ada Fixture on Calvary Scribblings\.$/);
+    assert.match(storyWords({ ...S, categoryName: 'News & Updates' }).description, /’ News by Ada Fixture on Calvary Scribblings\.$/);
     assert.deepEqual(storyWords({ ...S, trailerQuote }), { description: 'By Ada Fixture · Flash Fiction · Calvary Scribblings', card: 'By Ada Fixture · Flash Fiction' });
   }
 });

@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  RULES_SECTIONS, RULES_UPDATED, CLAUSES, MARKS, PRIVACY_PATH, RULES_PATH, clauseId, clauseUrl, isClause, longDate, rulesAsText,
+  RULES_SECTIONS, RULES_UPDATED, RULES_CHANGED, RULES_CHANGED_CLAUSES, CLAUSES, MARKS, PRIVACY_PATH, RULES_PATH, clauseId, clauseUrl, isClause, longDate, rulesAsText,
 } from '../../app/lib/fiftyToOneRules.js';
 import { PRIVACY_VERSION, PRIVACY_UPDATED, PRIVACY_SECTIONS, PRIVACY_INTRO, privacyAsText } from '../../app/lib/fiftyToOnePrivacy.js';
 import { RULES_VERSION, LIMITS, INELIGIBLE_REASONS } from '../../app/lib/fiftyToOneEntry.js';
@@ -38,8 +38,22 @@ test('“Last updated” and RULES_VERSION move together: a London date, YYYY-MM
   assert.equal(RULES_UPDATED, longDate(RULES_VERSION));
   assert.equal(longDate('2026-12-10'), '10 December 2026');
   assert.equal(longDate('2027-01-05'), '5 January 2027');
-  assert.equal(PRIVACY_VERSION, RULES_VERSION, 'both pages went live together');
-  assert.equal(PRIVACY_UPDATED, RULES_UPDATED);
+});
+
+test('FTO-5: the privacy note keeps its own date; the rules may be newer', () => {
+  assert.equal(PRIVACY_VERSION, '2026-12-10');
+  assert.equal(PRIVACY_UPDATED, '10 December 2026');
+  assert.ok(RULES_VERSION >= PRIVACY_VERSION);
+});
+
+test('FTO-5: 4.1, 4.3 and 7.2 as ruled, and “What changed” names each clause once', () => {
+  const byN = Object.fromEntries(RULES_SECTIONS.flatMap((s) => s.clauses).map((c) => [c.n, c]));
+  assert.equal(byN['4.1'].items[1], 'unpublished: not published in print, as an ebook or online, in any language — self-publishing included');
+  assert.equal(byN['4.3'].text, 'Your own work means the writing is yours. If you wrote your novel in another language, your own translation of it into English counts as your own work. Using AI as an assistant — for research, say, or to check spelling and grammar — is fine. A novel written by AI is not eligible.');
+  assert.ok(byN['7.2'].text.startsWith('We may check eligibility at any stage, and may ask a finalist for proof of age and identity, and for dated drafts or notes of the novel. An entry found to break these rules is removed'));
+  assert.equal(RULES_CHANGED, 'What changed: 4.1 and 4.3 now cover a novel first written in another language, and 7.2 lets us ask a finalist for dated drafts or notes.');
+  assert.deepEqual(RULES_CHANGED.match(/\d+\.\d+/g), [...RULES_CHANGED_CLAUSES]);
+  for (const n of RULES_CHANGED_CLAUSES) assert.ok(isClause(n), n);
 });
 
 test('12 sections and 54 clauses, each with its own anchor, unique, as the mock’s (#c-4-1)', () => {

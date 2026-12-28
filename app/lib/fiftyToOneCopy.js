@@ -94,7 +94,7 @@ export const MANUSCRIPT_MESSAGES = Object.freeze({
   wrong_type: 'This file isn’t a .docx or a PDF. Save your novel as one of those and choose it again.',
   old_word_format: 'This is an older Word file (.doc). Save it as a .docx or a PDF and choose it again.',
   word_template: 'This is a Word template, not a document. Save it as a .docx or a PDF and choose it again.',
-  too_large: 'This file is over 10 MB. Save a smaller copy, or a PDF, and choose it again.',
+  too_large: 'This file is over 10 MB. Save a smaller copy and choose it again.',
   empty: 'This file is empty. Choose your manuscript again.',
   unreadable: 'We couldn’t open this file. It may be damaged. Save a fresh copy and choose that.',
   encrypted: 'This file is password-protected. Save a copy without the password and choose that.',

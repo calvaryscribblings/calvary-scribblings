@@ -939,3 +939,13 @@ Seen in pictures and ruled on 28 Dec. Built in MKT-1.
 - **Privacy page, dated 28 December 2026.** Analytics: "We don’t use Google Analytics or any advertising tracker on our website. Some links to it carry a label, so we can count how many people arrive through them. The count holds nothing about you. If you create an account, we keep the label or the website you arrived from, so we know what brings readers to us. It’s kept on your device only if you accept cookies." Newsletter: "If you ask for our Friday newsletter, we keep your email address, and when and where you asked. Every issue has a link to leave."
 - **The label maker** (/admin/analytics): "Make a labelled link", "The label is counted each time someone arrives through the link, and kept with any account they make.", "Page address", "Label", "Make the link", "Copy the link", "Ready. Copy the link."
 - **The cookie notice's** "Learn more" opens /privacy.
+
+## 28 Dec 2026 (Ikenna): FTO-5, the rules, the file messages, News in search results
+
+- **Rule 4.1, second item:** "unpublished: not published in print, as an ebook or online, in any language — self-publishing included".
+- **Rule 4.3:** "Your own work means the writing is yours. If you wrote your novel in another language, your own translation of it into English counts as your own work. Using AI as an assistant — for research, say, or to check spelling and grammar — is fine. A novel written by AI is not eligible."
+- **Rule 7.2, first sentence:** "We may check eligibility at any stage, and may ask a finalist for proof of age and identity, and for dated drafts or notes of the novel."
+- **Under "Last updated: 28 December 2026" on the rules:** "What changed: 4.1 and 4.3 now cover a novel first written in another language, and 7.2 lets us ask a finalist for dated drafts or notes." The privacy note is unchanged and keeps 10 December.
+- **A file over 10 MB, on the entry form:** "This file is over 10 MB. Save a smaller copy and choose it again." A scan of up to 100 MB is told instead that no text can be read in it, in the words it already had.
+- **Search results:** the News & Updates category reads "News by".
+- **Sign-up:** the "Age Go" tag beside Date of birth is gone (ACC-05).

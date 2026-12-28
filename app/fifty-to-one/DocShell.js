@@ -69,6 +69,7 @@ const CSS = `
 .ftd-h1{margin:0;font-size:clamp(40px,5vw,64px);font-weight:700;line-height:1.05;color:#2A0B4F}
 .ftd-sub{margin:14px auto 0;max-width:640px;font-size:clamp(19px,1.6vw,22px);font-weight:600;font-style:italic;line-height:1.4;color:#4A1A85}
 .ftd-updated{margin:10px 0 0;font-size:17px;font-weight:600;line-height:1.4;color:#5E5470}
+.ftd-changed{max-width:640px;margin-inline:auto;text-wrap:balance}
 .ftd-main{padding:clamp(32px,5vw,64px) 24px clamp(56px,7vw,96px)}
 .ftd-h2{margin:0;font-size:clamp(26px,2.3vw,32px);font-weight:700;line-height:1.15;color:#2A0B4F}
 .ftd-h2-n{color:#5B23A0}
@@ -80,7 +81,7 @@ const CSS = `
 .ftd-arches div{flex:0 0 240px;height:120px;margin:0 -20px;border-radius:120px 120px 0 0}
 `;
 
-export default function DocShell({ width, title, subtitle, updated, css = '', children, section }) {
+export default function DocShell({ width, title, subtitle, updated, changed = null, css = '', children, section }) {
   return (
     <div className="ftd" data-doc={section}>
       <style>{CSS + css}</style>
@@ -98,6 +99,7 @@ export default function DocShell({ width, title, subtitle, updated, css = '', ch
             <h1 className="ftd-h1">{title}</h1>
             <p className="ftd-sub">{subtitle}</p>
             <p className="ftd-updated" data-updated>Last updated: {updated}</p>
+            {changed && <p className="ftd-updated ftd-changed" data-changed>{changed}</p>}
           </div>
         </div>
       </header>

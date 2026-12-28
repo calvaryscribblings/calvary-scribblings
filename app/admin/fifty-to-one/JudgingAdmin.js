@@ -11,8 +11,11 @@
 // FTO-4.1: round two, as round one's (its progress while sealed, "Remind those still reading", "Close
 // round two" with the three-score rule, and the result around the cut, places 8 to 12), and the panel's
 // ties: a tie across the cut left for the panel's vote, recorded here, with who recorded it and when.
+// FTO-5: the tables' look is .fa-table (buttonsLook.js), where each row becomes a small card at 720px and
+// under. A cell's own colour, italics, type size or width may stay inline; never its padding, border or
+// background. The roles are written out because some browsers drop a table's meaning once its rows are grids.
 
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { markText } from '../../lib/fiftyToOneRounds';
 import { Button, Failure, useAct } from './buttons';
 
@@ -26,9 +29,6 @@ const S = {
   later: { display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, border: '1.5px solid #CDBBE3', fontSize: 18, fontWeight: 700, color: '#2A0B4F', opacity: 0.55 },
   h2: { margin: 0, fontFamily: CZ, fontSize: 15, fontWeight: 700, letterSpacing: 2, color: '#2A0B4F' },
   seal: { marginTop: 12, display: 'flex', gap: 12, alignItems: 'center', background: '#FFFFFF', border: '1px solid #E4D8EF', borderRadius: 14, padding: '16px 18px' },
-  table: { marginTop: 16, width: '100%', borderCollapse: 'separate', borderSpacing: 0, background: '#FFFFFF', border: '1px solid #E4D8EF', borderRadius: 14, overflow: 'hidden' },
-  th: { padding: '12px 16px', textAlign: 'left', borderBottom: '1px solid #E4D8EF', background: '#F7F3FB', fontFamily: CZ, fontSize: 12, fontWeight: 700, letterSpacing: 1.5, color: '#4A1A85' },
-  td: { padding: '12px 16px', textAlign: 'left', borderBottom: '1px solid #E4D8EF', fontSize: 19.5, fontWeight: 600, verticalAlign: 'middle' },
   quiet: { margin: '6px 0 0', fontSize: 15.5, fontWeight: 600, fontStyle: 'italic', lineHeight: 1.4, color: '#5E5470' },
   input: { minHeight: 48, padding: '0 14px', border: '1.5px solid #CDBBE3', borderRadius: 12, fontFamily: FF, fontSize: 18, color: '#1F1430', background: '#FFFFFF', flex: '1 1 220px' },
   err: { margin: '10px 0 0', color: '#9B1C1C', fontSize: 16, fontWeight: 600 },
@@ -127,21 +127,21 @@ export default function JudgingAdmin({ user }) {
 
       <section style={{ marginTop: 28 }} data-panel>
         <h3 style={S.h2}>THE {test ? 'TEST ' : ''}PANEL · {d.judges.length}</h3>
-        <table style={S.table}>
-          <tbody>
+        <table role="table" className="fa-table fa-t-panel">
+          <tbody role="rowgroup">
             {d.judges.map((j) => (
-              <tr key={j.uid} data-judge={j.uid}>
-                <th scope="row" style={{ ...S.td, fontWeight: 700 }}>{j.name}{j.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
-                <td style={{ ...S.td, fontSize: 16, color: '#5E5470' }}>account ending {j.uid.slice(-6)}</td>
-                <td style={{ ...S.td, fontSize: 16 }} data-welcome={j.welcome?.state || 'none'}>
+              <tr role="row" key={j.uid} data-judge={j.uid}>
+                <th role="rowheader" scope="row" style={{ fontWeight: 700 }}>{j.name}{j.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
+                <td role="cell" style={{ fontSize: 16, color: '#5E5470' }}>account ending {j.uid.slice(-6)}</td>
+                <td role="cell" style={{ fontSize: 16 }} data-welcome={j.welcome?.state || 'none'}>
                   {j.canSendWelcome
                     ? <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `judge:welcome:${j.uid}`} busyWord="Sending…" onClick={() => act(`judge:welcome:${j.uid}`, { action: 'sendWelcome', uid: j.uid }, `Send ${j.name} the judges’ welcome email?`)}>Send the welcome</Button>
                     : <span style={{ fontStyle: 'italic', color: '#5E5470' }}>{WELCOME[j.welcome?.state] || ''}{j.welcome?.state === 'sent' && j.welcome.at ? `, ${whenShort(j.welcome.at)}` : ''}</span>}
                 </td>
-                <td style={S.td}>{!r && !d.roundTwo && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `judge:remove:${j.uid}`} busyWord="Removing…" onClick={() => act(`judge:remove:${j.uid}`, { action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</Button>}</td>
+                <td role="cell">{!r && !d.roundTwo && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `judge:remove:${j.uid}`} busyWord="Removing…" onClick={() => act(`judge:remove:${j.uid}`, { action: 'removeJudge', uid: j.uid }, `Remove ${j.name} from the panel?`)}>Remove</Button>}</td>
               </tr>
             ))}
-            {!d.judges.length && <tr><td style={S.td}>No judges yet.</td></tr>}
+            {!d.judges.length && <tr role="row"><td role="cell">No judges yet.</td></tr>}
           </tbody>
         </table>
         <Failure err={err} of={['judge:welcome:', 'judge:remove:']} className="fa-err-panel" />
@@ -169,17 +169,17 @@ export default function JudgingAdmin({ user }) {
         {r && r.state !== 'closed' && (
           <>
             <div style={S.seal} data-sealed><Lock /><p style={{ margin: 0, fontSize: 19, fontWeight: 600, lineHeight: 1.4, color: '#2D2140' }}>Scores are sealed. Nobody sees them, you included, until you close the round.</p></div>
-            <table style={S.table} data-progress>
-              <thead><tr><th scope="col" style={{ ...S.th, width: '34%' }}>JUDGE</th><th scope="col" style={S.th}>SCORED</th><th scope="col" style={S.th}>THIRD READS</th><th scope="col" style={S.th}>LAST IN</th><th scope="col" style={S.th}>LAST REMINDED</th><th scope="col" style={S.th}><span style={{ position: 'absolute', left: -9999 }}>Hand over</span></th></tr></thead>
-              <tbody>
+            <table role="table" className="fa-table fa-t-progress" data-progress>
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" style={{ width: '34%' }}>JUDGE</th><th role="columnheader" scope="col">SCORED</th><th role="columnheader" scope="col">THIRD READS</th><th role="columnheader" scope="col">LAST IN</th><th role="columnheader" scope="col">LAST REMINDED</th><th role="columnheader" scope="col"><span style={{ position: 'absolute', left: -9999 }}>Hand over</span></th></tr></thead>
+              <tbody role="rowgroup">
                 {r.progress.map((p) => (
-                  <tr key={p.uid} data-progress-row={p.uid}>
-                    <th scope="row" style={{ ...S.td, fontWeight: 700 }}>{names[p.uid] || '—'}{d.judges.find((j) => j.uid === p.uid)?.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
-                    <td style={S.td}>{p.scored} of {p.of}</td>
-                    <td style={S.td}>{p.thirdsWaiting ? `${p.thirdsWaiting} waiting` : p.thirdsDone ? `${p.thirdsDone} done` : 'None'}</td>
-                    <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
-                    <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
-                    <td style={S.td}>{r.canHandOver && p.scored < p.of && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `handover:${p.uid}`} busyWord="Handing over…" onClick={() => act(`handover:${p.uid}`, { action: 'handover', uid: p.uid }, `Hand ${names[p.uid]}’s ${p.of - p.scored} unscored entries to the least busy judges?`)}>Hand over what’s left</Button>}</td>
+                  <tr role="row" key={p.uid} data-progress-row={p.uid}>
+                    <th role="rowheader" scope="row" style={{ fontWeight: 700 }}>{names[p.uid] || '—'}{d.judges.find((j) => j.uid === p.uid)?.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
+                    <td role="cell" data-label="Scored">{p.scored} of {p.of}</td>
+                    <td role="cell" data-label="Third reads">{p.thirdsWaiting ? `${p.thirdsWaiting} waiting` : p.thirdsDone ? `${p.thirdsDone} done` : 'None'}</td>
+                    <td role="cell" data-label="Last in" style={{ fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
+                    <td role="cell" data-label="Last reminded" style={{ fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
+                    <td role="cell">{r.canHandOver && p.scored < p.of && <Button kind="fa-pg fa-row" disabled={!!busy} busy={busy === `handover:${p.uid}`} busyWord="Handing over…" onClick={() => act(`handover:${p.uid}`, { action: 'handover', uid: p.uid }, `Hand ${names[p.uid]}’s ${p.of - p.scored} unscored entries to the least busy judges?`)}>Hand over what’s left</Button>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -229,15 +229,15 @@ function RoundTwo({ d, names, busy, err, act, test }) {
       {t && t.state !== 'closed' && (
         <>
           <div style={S.seal} data-sealed><Lock /><p style={{ margin: 0, fontSize: 19, fontWeight: 600, lineHeight: 1.4, color: '#2D2140' }}>Scores are sealed. Nobody sees them, you included, until you close the round.</p></div>
-          <table style={S.table} data-progress>
-            <thead><tr><th scope="col" style={{ ...S.th, width: '34%' }}>JUDGE</th><th scope="col" style={S.th}>SCORED</th><th scope="col" style={S.th}>LAST IN</th><th scope="col" style={S.th}>LAST REMINDED</th></tr></thead>
-            <tbody>
+          <table role="table" className="fa-table fa-t-progress" data-progress>
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col" style={{ width: '34%' }}>JUDGE</th><th role="columnheader" scope="col">SCORED</th><th role="columnheader" scope="col">LAST IN</th><th role="columnheader" scope="col">LAST REMINDED</th></tr></thead>
+            <tbody role="rowgroup">
               {t.progress.map((p) => (
-                <tr key={p.uid} data-progress-row={p.uid}>
-                  <th scope="row" style={{ ...S.td, fontWeight: 700 }}>{names[p.uid] || '—'}{d.judges.find((j) => j.uid === p.uid)?.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
-                  <td style={S.td}>{p.scored} of {p.of}</td>
-                  <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
-                  <td style={{ ...S.td, fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
+                <tr role="row" key={p.uid} data-progress-row={p.uid}>
+                  <th role="rowheader" scope="row" style={{ fontWeight: 700 }}>{names[p.uid] || '—'}{d.judges.find((j) => j.uid === p.uid)?.you ? <span style={{ fontWeight: 600, fontStyle: 'italic', color: '#5E5470' }}> (you)</span> : null}</th>
+                  <td role="cell" data-label="Scored">{p.scored} of {p.of}</td>
+                  <td role="cell" data-label="Last in" style={{ fontStyle: 'italic', color: '#5E5470' }}>{ago(p.lastIn, d.now)}</td>
+                  <td role="cell" data-label="Last reminded" style={{ fontStyle: 'italic', color: '#5E5470' }} data-last-reminded={p.uid}>{reminded[p.uid]?.lastAt ? whenShort(reminded[p.uid].lastAt) : 'Not yet'}</td>
                 </tr>
               ))}
             </tbody>
@@ -301,14 +301,14 @@ function ByJudge({ result, names, rows }) {
     <>
       <h4 style={{ ...S.h2, marginTop: 28 }}>EVERY JUDGE’S OWN SCORES</h4>
       <p style={S.quiet}>For the founders only. The judges never see these.</p>
-      <table style={S.table} data-by-judge>
-        <tbody>
+      <table role="table" className="fa-table fa-t-own" data-by-judge>
+        <tbody role="rowgroup">
           {judges.map((uid) => {
             const mine = rows.filter((x) => x.scores[uid] !== undefined);
             return (
-              <tr key={uid} data-by-judge-row={uid}>
-                <th scope="row" style={{ ...S.td, fontWeight: 700, width: '30%' }}>{(result.names || names)[uid] || '—'}</th>
-                <td style={{ ...S.td, fontSize: 17 }}>{mine.map((x) => `${x.no} ${x.scores[uid]}${x.kinds?.[uid] === 'third' || x.kinds?.[uid] === 'tie' ? ' (third)' : ''}`).join(' · ') || '—'}</td>
+              <tr role="row" key={uid} data-by-judge-row={uid}>
+                <th role="rowheader" scope="row" style={{ fontWeight: 700, width: '30%' }}>{(result.names || names)[uid] || '—'}</th>
+                <td role="cell" style={{ fontSize: 17 }}>{mine.length ? mine.map((x, i) => <Fragment key={x.no}>{i > 0 && ' · '}<span className="fa-one">{`${x.no} ${x.scores[uid]}${x.kinds?.[uid] === 'third' || x.kinds?.[uid] === 'tie' ? ' (third)' : ''}`}</span></Fragment>) : '—'}</td>
               </tr>
             );
           })}
@@ -320,20 +320,19 @@ function ByJudge({ result, names, rows }) {
 
 function Rows({ rows, labels }) {
   return (
-    <table style={S.table}>
-      <thead><tr><th scope="col" style={S.th}>PLACE</th><th scope="col" style={S.th}>ENTRY</th><th scope="col" style={S.th}>TITLE</th><th scope="col" style={S.th}>SCORES</th><th scope="col" style={S.th}>AVERAGE</th><th scope="col" style={S.th}>RESULT</th></tr></thead>
-      <tbody>
+    <table role="table" className="fa-table fa-t-rows">
+      <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">PLACE</th><th role="columnheader" scope="col">ENTRY</th><th role="columnheader" scope="col">TITLE</th><th role="columnheader" scope="col">SCORES</th><th role="columnheader" scope="col">AVERAGE</th><th role="columnheader" scope="col">RESULT</th></tr></thead>
+      <tbody role="rowgroup">
         {rows.map((x) => {
           const tie = x.result === 'panel' || x.result === 'tie_reading';
-          const c = tie ? S.tie : null;
           return (
-            <tr key={x.no} data-result-row={x.no} data-result-kind={x.result}>
-              <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 16, fontWeight: 700 }}>{x.place}</td>
-              <td style={{ ...S.td, ...c, fontFamily: CZ, fontSize: 14, fontWeight: 700, color: '#4A1A85' }}>{x.no}</td>
-              <th scope="row" style={{ ...S.td, ...c, fontWeight: 700, fontStyle: 'italic' }}>{x.title}</th>
-              <td style={{ ...S.td, ...c }}>{Object.values(x.scores).join(', ') || '—'}</td>
-              <td style={{ ...S.td, ...c, fontWeight: 700 }} data-mark>{Number.isFinite(x.sum) && Number.isFinite(x.count) ? markText(x) : x.mark}</td>
-              <td style={{ ...S.td, ...c, fontSize: 18, fontWeight: 700, color: tie ? '#5C4A12' : x.result === 'out' ? '#5E5470' : '#2A0B4F', fontStyle: x.result === 'out' ? 'italic' : undefined }}>{labels[x.result]}{x.byPanel ? ' (the panel)' : ''}</td>
+            <tr role="row" key={x.no} style={tie ? S.tie : undefined} data-result-row={x.no} data-result-kind={x.result}>
+              <td role="cell" style={{ fontFamily: CZ, fontSize: 16, fontWeight: 700 }}>{x.place}</td>
+              <td role="cell" style={{ fontFamily: CZ, fontSize: 14, fontWeight: 700, color: '#4A1A85' }}>{x.no}</td>
+              <th role="rowheader" scope="row" style={{ fontWeight: 700, fontStyle: 'italic' }}>{x.title}</th>
+              <td role="cell">{Object.values(x.scores).join(', ') || '—'}</td>
+              <td role="cell" style={{ fontWeight: 700 }} data-mark>{Number.isFinite(x.sum) && Number.isFinite(x.count) ? markText(x) : x.mark}</td>
+              <td role="cell" style={{ fontSize: 18, fontWeight: 700, color: tie ? '#5C4A12' : x.result === 'out' ? '#5E5470' : '#2A0B4F', fontStyle: x.result === 'out' ? 'italic' : undefined }}>{labels[x.result]}{x.byPanel ? ' (the panel)' : ''}</td>
             </tr>
           );
         })}
