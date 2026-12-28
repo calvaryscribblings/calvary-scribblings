@@ -273,7 +273,7 @@ test('all four formats render in the cron mail', async () => {
   assert.match(html, /<strong>bold<\/strong>/);
   assert.match(html, /<em>italic<\/em>/);
   assert.match(html, /<u style="text-decoration:underline;">underlined<\/u>/);
-  assert.match(html, /<a href="https:\/\/calvaryscribblings\.co\.uk\/x" style="color:#6b2fad;">a link<\/a>/);
+  assert.match(html, /<a href="https:\/\/calvaryscribblings\.co\.uk\/x\?via=newsletter" style="color:#6b2fad;">a link<\/a>/);
 });
 
 test('escapes hold in the cron mail', async () => {
@@ -285,7 +285,7 @@ test('escapes hold in the cron mail', async () => {
   assert.ok(!html.includes('<script>'), 'a raw tag reached the mail');
   assert.ok(html.includes('&amp; ampersand'), 'a bare ampersand was not escaped');
   assert.ok(!text.includes('**bold**'), 'markers leaked into the text part');
-  assert.ok(text.includes('a link (https://calvaryscribblings.co.uk/x)'), 'link text/plain form missing');
+  assert.ok(text.includes('a link (https://calvaryscribblings.co.uk/x?via=newsletter)'), 'link text/plain form missing');
 });
 
 test('the story card is intact in the cron mail', async () => {
