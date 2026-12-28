@@ -1,104 +1,76 @@
-// One-shot analytics computation from the live DB, using the SAME pure module
-// the dashboard uses (app/lib/analyticsMetrics.js) so the numbers match exactly.
+// The reader figures from the live database, through the SAME module /admin/analytics uses
+// (app/lib/analyticsMetrics.js), so the two agree.
 //
-//   node scripts/compute-metrics.mjs
+//   node scripts/compute-metrics.mjs [--since 2026-07]
 //
-// Read-only. Mints an OAuth token from serviceAccountKey.json (service account
-// bypasses rules) and reads the nodes the dashboard reads, then prints
-// DAU/WAU/MAU, registered total, activation, cohorts, and honest reads.
-// Nothing is written.
+// READ-ONLY: every handle is wrapped in readOnlyDb(), which throws on a write. It prints COUNTS
+// ONLY (MKT-1): no name, address, uid or title. The founders and the live test reader are left out.
 
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cert } from 'firebase-admin/app';
+import { resolve } from 'node:path';
+import { cert, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getDatabase } from 'firebase-admin/database';
+import { loadServiceAccount } from './security/service-account.mjs';
+import { DB_URL, readOnlyDb } from './safety/guard.mjs';
+import { FOUNDER_UIDS } from '../app/lib/founders.js';
 import {
-  extractActivity, computeActives, computeCohorts,
-  computeActivation, computeHonestReads,
+  computeActives, countMembers, extractActivity, monthlyAccounts, testReaderUids, undatedAccounts, withoutReaders,
 } from '../app/lib/analyticsMetrics.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(__dirname, '..');
-const DB_URL = 'https://calvary-scribblings-default-rtdb.europe-west1.firebasedatabase.app';
+const NODES = {
+  storyReads: 'storyReads', users: 'users', streaks: 'userStreaks', submissions: 'quiz_submissions', badges: 'userBadges',
+  points: 'points', comments: 'comments', squarePosts: 'square_posts', openPages: 'open_pages',
+};
+const clean = (e) => String(e || '').trim().toLowerCase();
 
-async function getToken() {
-  const svc = JSON.parse(await readFile(resolve(ROOT, 'serviceAccountKey.json'), 'utf8'));
-  return (await cert(svc).getAccessToken()).access_token;
+/** Active newsletter addresses, each once, and how many are an account's. Pure. */
+export function newsletterCounts(subscribers, accountEmails) {
+  const active = new Set(Object.values(subscribers || {}).filter((r) => r?.status !== 'unsubscribed').map((r) => clean(r?.email)).filter(Boolean));
+  const mine = new Set([...accountEmails].map(clean));
+  return { active: active.size, withAccount: [...active].filter((e) => mine.has(e)).length };
 }
 
-async function readNode(path, token) {
-  const res = await fetch(`${DB_URL}/${path}.json?access_token=${token}`);
-  if (!res.ok) {
-    console.error(`  ! ${path} read failed: HTTP ${res.status}`);
-    return null;
-  }
-  return res.json();
-}
+const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}% (${n} of ${d})` : 'none due yet');
 
-function pct(x) { return x == null ? '  — ' : `${Math.round(x * 100)}%`; }
+export function lines({ raw, subscribers, emails, now, since }) {
+  const act = extractActivity(raw);
+  const a = computeActives(act.byIdentity, now, act.isAccount);
+  const m = countMembers(raw.users);
+  const n = newsletterCounts(subscribers, emails);
+  return [
+    `accounts                ${Object.keys(raw.users || {}).length}  (${undatedAccounts(raw.users)} with neither joinDate nor createdAt)`,
+    `active, last 7 days     ${a.wau}  (${a.wauIn} signed in, ${a.wauOut} signed out)`,
+    `active, last 30 days    ${a.mau}  (${a.mauIn} signed in, ${a.mauOut} signed out)`,
+    `members now             ${m.total}  (${m.gold} Gold, ${m.platinum} Platinum)`,
+    `newsletter addresses    ${n.active}  (${n.withAccount} belong to an account)`,
+    `new accounts by month   accounts · read a story · active in the fourth week`,
+    ...monthlyAccounts(raw, act, now, since).map((r) => `  ${r.month}  ${r.accounts} · ${pct(r.read, r.accounts)} · ${pct(r.active, r.due)}`),
+  ];
+}
 
 async function main() {
-  console.log('Minting service-account token …');
-  const token = await getToken();
-
-  console.log('Reading nodes …');
-  const [storyReads, users, streaks, submissions, badges, points, comments, squarePosts, openPages, stories] =
-    await Promise.all([
-      readNode('storyReads', token),
-      readNode('users', token),
-      readNode('userStreaks', token),
-      readNode('quiz_submissions', token),
-      readNode('userBadges', token),
-      readNode('points', token),
-      readNode('comments', token),
-      readNode('square_posts', token),
-      readNode('open_pages', token),
-      readNode('cms_stories', token),
-    ]);
-
-  const raw = { storyReads, users, streaks, submissions, badges, points, comments, squarePosts, openPages, stories };
-  const now = Date.now();
-  const titleFor = (slug) => stories?.[slug]?.title || slug;
-
-  const activity = extractActivity(raw);
-  const actives = computeActives(activity.byIdentity, now);
-  const cohorts = computeCohorts(raw, activity, now);
-  const activation = computeActivation(raw, activity);
-  const reads = computeHonestReads(activity, titleFor);
-
-  const registeredTotal = users ? Object.keys(users).length : 0;
-  const identities = Object.keys(activity.byIdentity).length;
-  const userIds = users ? new Set(Object.keys(users)) : new Set();
-  const anonIdentities = Object.keys(activity.byIdentity).filter(id => !userIds.has(id)).length;
-
-  console.log('\n══════════════════ HONEST ANALYTICS (live) ══════════════════');
-  console.log(`  Computed at        : ${new Date(now).toISOString()}`);
-  console.log(`  Registered users   : ${registeredTotal}`);
-  console.log(`  Distinct identities: ${identities}  (signed-in ${identities - anonIdentities} + anon ${anonIdentities})`);
-  console.log('  ── Active (rolling) ──');
-  console.log(`  DAU (today so far) : ${actives.dau}`);
-  console.log(`  DAU avg (last 7d)  : ${actives.avg7}`);
-  console.log(`  WAU (last 7 days)  : ${actives.wau}`);
-  console.log(`  MAU (last 30 days) : ${actives.mau}`);
-  console.log(`  DAU line (30d)     : [${actives.line.join(',')}]`);
-  if (activation) {
-    console.log('  ── Activation ──');
-    console.log(`  Signup→first read  : ${pct(activation.rate)}  (${activation.activated}/${activation.eligible} cohortable users; median ${activation.medianDays ?? '—'}d to first read)`);
+  const at = process.argv.indexOf('--since');
+  const since = at > 0 ? process.argv[at + 1] : '';
+  if (since && !/^\d{4}-\d{2}$/.test(since)) throw new Error('--since needs YYYY-MM');
+  const app = initializeApp({ credential: cert(loadServiceAccount()), databaseURL: DB_URL });
+  const db = readOnlyDb(getDatabase(app));
+  const read = async (p) => (await db.ref(p).get()).val();
+  const keys = Object.keys(NODES);
+  const [tester, subscribers, ...vals] = await Promise.all([read('ops/live_test_reader/uid'), read('subscribers'), ...keys.map((k) => read(NODES[k]))]);
+  const all = Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
+  // The page can't read the tester's uid, so it goes by the record. Say so if the two ever disagree.
+  if (tester && all.users?.[tester] && !testReaderUids(all.users).includes(tester)) console.warn('! the page would not recognise the live test reader');
+  const emails = new Set();
+  for (let page; ;) {
+    const r = await getAuth(app).listUsers(1000, page);
+    r.users.forEach((u) => { if (u.email && !FOUNDER_UIDS.includes(u.uid) && u.uid !== tester) emails.add(u.email); });
+    if (!(page = r.pageToken)) break;
   }
-  console.log('  ── Registered cohorts (W1..W4) ──');
-  for (const c of cohorts.registered) {
-    console.log(`  ${c.label}  n=${String(c.size).padStart(4)}  W1 ${pct(c.w1)}  W2 ${pct(c.w2)}  W3 ${pct(c.w3)}  W4 ${pct(c.w4)}`);
-  }
-  console.log('  ── Anonymous cohorts (W1..W4) ──');
-  for (const c of cohorts.anonymous) {
-    console.log(`  ${c.label}  n=${String(c.size).padStart(4)}  W1 ${pct(c.w1)}  W2 ${pct(c.w2)}  W3 ${pct(c.w3)}  W4 ${pct(c.w4)}`);
-  }
-  console.log('  ── Honest unique reads per story (top 10) ──');
-  console.log(`  Ledger total reads : ${reads.total} across ${reads.storyCount} stories`);
-  for (const r of reads.rows) {
-    console.log(`  ${String(r.readers).padStart(5)}  ${r.title}`);
-  }
-  console.log('══════════════════════════════════════════════════════════════\n');
+  const raw = withoutReaders(all, [...FOUNDER_UIDS, tester, ...testReaderUids(all.users)].filter(Boolean));
+  console.log(lines({ raw, subscribers, emails, now: Date.now(), since }).join('\n'));
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then(() => process.exit(0), (e) => { console.error(`compute-metrics failed: ${e.message}`); process.exit(1); });
+}

@@ -6,9 +6,11 @@ import { readWithDeadline } from '../../lib/reliableRead';
 import { reconnectDatabase } from '../../lib/useReliable';
 import Unavailable from '../../components/Unavailable';
 import { BADGES } from '../../lib/badges';
+import { FOUNDER_UIDS } from '../../lib/founders';
 import {
   extractActivity, computeActives, computeCohorts,
-  computeActivation, computeHonestReads,
+  computeActivation, computeHonestReads, accountMadeAt, countMembers, platformSplit,
+  testReaderUids, undatedAccounts, withoutReaders,
 } from '../../lib/analyticsMetrics';
 
 const ADMIN_EMAIL = 'ikennaworksfromhome@gmail.com';
@@ -65,32 +67,35 @@ const s = {
   bigNumSub:   { fontSize: '0.78rem', fontWeight: 500, color: 'rgba(255,255,255,0.3)', marginTop: '0.3rem', fontFamily: 'Cormorant Garamond, Georgia, serif' },
   gate:        { minHeight: '100vh', background: '#0f0f0f', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontFamily: "Cormorant Garamond, Georgia, serif", flexDirection: 'column', gap: '1rem', textAlign: 'center' },
   loadingBar:  { height: 22, borderRadius: 4, background: 'linear-gradient(90deg, rgba(255,255,255,0.04), rgba(255,255,255,0.08), rgba(255,255,255,0.04))', backgroundSize: '200% 100%', animation: 'shimmer 1.4s ease-in-out infinite', marginBottom: '0.5rem' },
-  banner:      { fontSize: '0.82rem', fontWeight: 500, color: 'rgba(255,255,255,0.55)', background: 'rgba(124,58,237,0.06)', border: '1px solid rgba(124,58,237,0.2)', borderRadius: 8, padding: '0.75rem 1rem', marginBottom: '1.75rem', fontFamily: 'Cormorant Garamond, Georgia, serif', lineHeight: 1.55 },
   th:          { textAlign: 'right', fontSize: '0.72rem', fontWeight: 700, color: 'rgba(255,255,255,0.35)', padding: '0.3rem 0.4rem', fontFamily: 'Cormorant Garamond, Georgia, serif', textTransform: 'uppercase', letterSpacing: '0.06em' },
   td:          { textAlign: 'right', fontSize: '0.95rem', padding: '0.3rem 0.4rem', fontFamily: 'Cormorant Garamond, Georgia, serif' },
 };
 
 // coverage-caption text reused as the dashboard's honesty layer
 const COVERAGE = {
-  active:      'Active = a timestamped action: read (signed-in, via streak), quiz, comment, Square post, badge or reward. Rolling window; range selector does not apply. Read-ledger empty → pure signed-out readers not yet counted.',
-  dau:         'Distinct active identities per UTC day, last 30 days. Signed-in reads contribute only their most-recent day until the read-ledger populates, so early days are a floor.',
-  registered:  'Every record under users/. Includes users with no joinDate (pre-dating signup stamping).',
-  signups:     'users.joinDate within the selected range. Only email/password registrations carry joinDate; others are not counted here.',
-  activation:  'joinDate vs the reader’s first entry in the storyReads ledger. Computes once the read-ledger populates (see banner).',
-  cohortReg:   'Registered users grouped by signup week; retention = any timestamped activity in each later week. Denominator counts only members whose week has fully elapsed. Read-only activity is under-weighted until the ledger populates.',
-  cohortAnon:  'Signed-out readers keyed by their storyReads UUID, grouped by first read. Fills once the read-ledger populates.',
-  streak:      'userStreaks.current — signed-in readers only.',
-  ledgerReads: 'Distinct readerIds in the storyReads ledger (signed-in uid + signed-out UUID). The honest, engagement-gated read count. Empty until a client build sends readerId (see banner).',
-  selfReads:   'Distinct signed-in readers with the story flagged in users.readStories. Owner-scoped (not world-writable) but signed-in only, and re-reads are not counted.',
-  perUser:     'users.readCount — signed-in readers only; a client transaction, so forgeable per own record but not world-writable.',
-  badges:      'userBadges.earnedAt within range — signed-in only.',
-  breadth:     'comments.createdAt / square_posts.createdAt within range — signed-in only.',
-  attempts:    'cms_stories.quizMeta.attemptCount — server-incremented (record-attempt Worker). Trustworthy. All-time.',
-  submissions: 'quiz_submissions within range — one record per user per story; pass/tier is client-written but owner-scoped.',
-  completion:  'Completed passes ÷ all-time attempt counter. The attempt counter carries no timestamps, so this is shown at All-time only.',
-  scribbles:   'INTEGRITY-LIMITED: points/{uid} is writable by any signed-in user (no owner check). Do not present as truth — shown for operational awareness only.',
-  payouts:     'DORMANT: no in-repo writer for payout_requests; payouts are not yet enabled. Node is also open-write — treat as a stub.',
+  active:      'Active = read a story, took a quiz, commented, posted, earned a badge or a reward. Rolling windows; the range selector doesn’t apply. Signed-out readers are counted by device, so one person on two devices is two. A story read again counts only for signed-in readers.',
+  dau:         'Different readers active on each UTC day, last 30 days. A read is dated once per story per reader, so going back to a story adds only a signed-in reader’s latest day.',
+  registered:  (n) => `Every account with a profile. New accounts are dated by joinDate, then createdAt. ${neither(n)}`,
+  activation:  (n) => `Accounts that have read a story, from the read ledger or the reader’s own list. The days are from the account being made to its first read in the ledger. ${neither(n)}`,
+  cohortReg:   (n) => `Accounts grouped by the week they were made (joinDate, then createdAt). W4 = active 28 to 34 days later. Only accounts whose week is over are counted. ${neither(n)}`,
+  cohortAnon:  'Signed-out readers, by device, grouped by the week of their first read. A story read again isn’t dated, so these are a floor.',
+  streak:      'userStreaks.current. Signed-in readers only.',
+  ledgerReads: 'Different readers per story in the read ledger, signed in and signed out, each counted once.',
+  selfReads:   'Signed-in readers with the story on their own list. It goes back further than the read ledger; reading again isn’t counted.',
+  perUser:     'users.readCount. Signed-in readers only, and written by the reader’s own browser.',
+  badges:      'Badges earned within the range. Signed-in readers only.',
+  breadth:     'Comments and Square posts made within the range. Signed-in readers only.',
+  platform:    'Reads reported by the website and the apps within the range, by UTC day. It counts reads, not people, and holds no names, so founders’ reads are in it.',
+  attempts:    'Quiz attempts, all time, counted by the server. The counter holds no names, so founders’ attempts are in it.',
+  submissions: 'Quiz results within the range, one per reader per story, written by the server.',
+  completion:  'Passes ÷ the all-time attempt counter. The counter has no dates, so this shows at All time only.',
+  scribbles:   'The sum of every balance. A reader’s own browser writes its balance, so treat this as a guide.',
+  payouts:     'Payouts aren’t open. Nothing in the site writes a request.',
+  members:     'Readers whose account is on a Gold or Platinum membership now. Day and week passes aren’t in it.',
 };
+// Said on every card dated by the account.
+const neither = (n) => (n === 0 ? 'Every account has one of the two dates.' : `${n} account${n === 1 ? ' has' : 's have'} neither date and ${n === 1 ? 'isn’t' : 'aren’t'} dated here.`);
+const PLATFORMS = [['web', 'Website'], ['ios', 'iPhone and iPad'], ['android', 'Android'], ['other', 'Not said (older app versions)']];
 
 function HBar({ label, value, max, suffix }) {
   const pct = max > 0 ? (value / max) * 100 : 0;
@@ -270,7 +275,7 @@ export default function AnalyticsPage() {
   const isAdmin = user && (user.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || user.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1' || (user.email && user.email.toLowerCase() === ADMIN_EMAIL));
 
   const [range, setRange]               = useState('30d');
-  const [raw, setRaw]                   = useState(null);
+  const [fetched, setRaw]               = useState(null);
   const [errors, setErrors]             = useState({});
   const [fetching, setFetching]         = useState(false);
   const [lastFetchedAt, setLastFetched] = useState(null);
@@ -297,8 +302,8 @@ export default function AnalyticsPage() {
       }
     };
 
-    const keys = ['stories', 'submissions', 'streaks', 'badges', 'users', 'points', 'payouts', 'storyReads', 'comments', 'squarePosts', 'openPages'];
-    const paths = ['cms_stories', 'quiz_submissions', 'userStreaks', 'userBadges', 'users', 'points', 'payout_requests', 'storyReads', 'comments', 'square_posts', 'open_pages'];
+    const keys = ['stories', 'submissions', 'streaks', 'badges', 'users', 'points', 'payouts', 'storyReads', 'comments', 'squarePosts', 'openPages', 'clients'];
+    const paths = ['cms_stories', 'quiz_submissions', 'userStreaks', 'userBadges', 'users', 'points', 'payout_requests', 'storyReads', 'comments', 'square_posts', 'open_pages', 'story_clients'];
     const results = await Promise.all(paths.map(fetchPath));
 
     const next = {}, errs = {};
@@ -321,7 +326,9 @@ export default function AnalyticsPage() {
   const activityErrPath = activityErrKey ? ACTIVITY_PATHS[activityErrKey] : undefined;
 
   const metrics = useMemo(() => {
-    if (!raw) return null;
+    if (!fetched) return null;
+    // The founders and the live test reader are in none of the cards that know who did what.
+    const raw = withoutReaders(fetched, [...FOUNDER_UIDS, ...testReaderUids(fetched.users)]);
     const rangeMs = RANGES.find(r => r.value === range)?.ms ?? Infinity;
     const now = Date.now();
     const cutoff = rangeMs === Infinity ? 0 : now - rangeMs;
@@ -329,15 +336,17 @@ export default function AnalyticsPage() {
 
     // ── Honest spine (shared module) ──────────────────────────────────────
     const activity   = extractActivity(raw);
-    const actives     = computeActives(activity.byIdentity, now);
+    const actives     = computeActives(activity.byIdentity, now, activity.isAccount);
     const cohorts     = computeCohorts(raw, activity, now);
     const activation  = computeActivation(raw, activity);
     const honestReads = computeHonestReads(activity, titleFor);
-    const ledgerEmpty = honestReads.storyCount === 0;
+    const undated     = undatedAccounts(raw.users);
+    const members     = raw.users ? countMembers(raw.users) : null;
+    const platforms   = platformSplit(raw.clients, cutoff ? new Date(cutoff).toISOString().slice(0, 10) : '');
 
     const registeredTotal = raw.users ? Object.keys(raw.users).length : null;
     const newSignups = raw.users
-      ? Object.values(raw.users).filter(u => typeof u?.joinDate === 'number' && u.joinDate >= cutoff).length
+      ? Object.values(raw.users).filter(u => { const t = accountMadeAt(u); return t !== null && t >= cutoff; }).length
       : null;
 
     // ── Engagement breadth (range-scoped counts) ──────────────────────────
@@ -462,8 +471,7 @@ export default function AnalyticsPage() {
         })()
       : null;
 
-    // Signed-in distinct readers per story (self-reported readStories) — has
-    // data today; kept as the honest-ish interim until the ledger populates.
+    // Signed-in distinct readers per story, from the reader's own list. Older than the ledger.
     const selfReads = raw.users
       ? (() => {
           const counts = {};
@@ -488,12 +496,12 @@ export default function AnalyticsPage() {
       : [];
 
     return {
-      actives, cohorts, activation, honestReads, ledgerEmpty,
+      actives, cohorts, activation, honestReads, undated, members, platforms,
       registeredTotal, newSignups, commentsInRange, squarePostsInRange,
       attemptsPerStory, tierDist, hardballPassRate, completion,
       streakDist, badgeDist, storiesPerUser, selfReads, totalScribbles, pendingPayouts,
     };
-  }, [raw, range]);
+  }, [fetched, range]);
 
   if (authLoading) return <div style={s.gate}>Loading…</div>;
   if (!user) return (
@@ -569,16 +577,6 @@ export default function AnalyticsPage() {
           </div>
         )}
 
-        {m && m.ledgerEmpty && (
-          <div style={s.banner}>
-            <strong style={{ color: '#c4b5fd' }}>Read-ledger not yet populating.</strong> The <code style={s.errPath}>storyReads</code> ledger is empty,
-            so active-user, cohort and per-story-read metrics currently draw only on signed-in activity (reads via streaks, quizzes, comments,
-            Square, badges, rewards). Signed-out readers and pure signed-in readers who never trip a reward are not yet counted. This fills once a
-            client build sends <code style={s.errPath}>readerId</code> to <code style={s.errPath}>/api/hit</code> (app OTA). Numbers below are a
-            floor, not a ceiling — safe to quote as minimums.
-          </div>
-        )}
-
         {m && (
           <>
             {/* ─── A. GROWTH & ACTIVE USERS ─────────────────────────────── */}
@@ -587,13 +585,13 @@ export default function AnalyticsPage() {
               <div style={s.grid2}>
                 <Card title="Weekly / Monthly active" coverage={COVERAGE.active} err={activityErr} errPath={activityErrPath}>
                   <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
-                    <div><div style={s.bigNum}>{m.actives.wau}</div><div style={s.bigNumSub}>WAU · last 7 days</div></div>
-                    <div><div style={s.bigNum}>{m.actives.mau}</div><div style={s.bigNumSub}>MAU · last 30 days</div></div>
+                    <div><div style={s.bigNum}>{m.actives.wau}</div><div style={s.bigNumSub}>WAU · last 7 days</div><div style={s.bigNumSub}>{m.actives.wauIn} signed in · {m.actives.wauOut} signed out</div></div>
+                    <div><div style={s.bigNum}>{m.actives.mau}</div><div style={s.bigNumSub}>MAU · last 30 days</div><div style={s.bigNumSub}>{m.actives.mauIn} signed in · {m.actives.mauOut} signed out</div></div>
                     <div><div style={s.bigNum}>{m.actives.avg7}</div><div style={s.bigNumSub}>DAU · 7-day average</div></div>
                   </div>
                 </Card>
 
-                <Card title="Registered readers" coverage={COVERAGE.registered} err={errors.users} errPath="users">
+                <Card title="Registered readers" coverage={COVERAGE.registered(m.undated)} err={errors.users} errPath="users">
                   <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
                     <div><div style={s.bigNum}>{(m.registeredTotal ?? 0).toLocaleString('en-GB')}</div><div style={s.bigNumSub}>Total accounts</div></div>
                     <div><div style={s.bigNum}>{m.newSignups ?? '—'}</div><div style={s.bigNumSub}>New signups · {RANGES.find(r => r.value === range)?.label.toLowerCase()}</div></div>
@@ -604,13 +602,13 @@ export default function AnalyticsPage() {
                   <LineChart data={m.actives.line} />
                 </Card>
 
-                <Card title="Activation · signup → first read" coverage={COVERAGE.activation} err={errors.users || activityErr} errPath={errors.users ? 'users' : activityErrPath}>
+                <Card title="Activation · signup → first read" coverage={COVERAGE.activation(m.undated)} err={errors.users || activityErr} errPath={errors.users ? 'users' : activityErrPath}>
                   {m.activation && m.activation.activated > 0
                     ? (<div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
                         <div><div style={s.bigNum}>{pct(m.activation.rate)}</div><div style={s.bigNumSub}>{m.activation.activated}/{m.activation.eligible} activated</div></div>
                         <div><div style={s.bigNum}>{m.activation.medianDays ?? '—'}</div><div style={s.bigNumSub}>median days to first read</div></div>
                       </div>)
-                    : <div style={s.waiting}>Awaiting read-ledger data — activation is measured from the first <code style={s.errPath}>storyReads</code> entry per user, which is empty until the readerId build ships.</div>}
+                    : <div style={s.empty}>No dated account has read a story yet.</div>}
                 </Card>
               </div>
             </div>
@@ -619,11 +617,11 @@ export default function AnalyticsPage() {
             <div style={s.section}>
               <div style={s.sectionTitle}>B · Retention & Habit</div>
               <div style={s.grid2}>
-                <Card title="Registered cohort retention" coverage={COVERAGE.cohortReg} err={errors.users || activityErr} errPath={errors.users ? 'users' : activityErrPath}>
-                  <CohortTable rows={m.cohorts.registered} emptyNote="No cohortable users (need joinDate)." />
+                <Card title="Registered cohort retention" coverage={COVERAGE.cohortReg(m.undated)} err={errors.users || activityErr} errPath={errors.users ? 'users' : activityErrPath}>
+                  <CohortTable rows={m.cohorts.registered} emptyNote="No account has a joinDate or a createdAt." />
                 </Card>
                 <Card title="Anonymous reader retention" coverage={COVERAGE.cohortAnon} err={errors.storyReads} errPath="storyReads">
-                  <CohortTable rows={m.cohorts.anonymous} emptyNote="Awaiting read-ledger data — anonymous cohorts derive entirely from the storyReads UUID ledger, which is empty until the readerId build ships." />
+                  <CohortTable rows={m.cohorts.anonymous} emptyNote="No signed-out reads yet." />
                 </Card>
                 <Card title="Streak distribution · current" coverage={COVERAGE.streak} err={errors.streaks} errPath="userStreaks">
                   {m.streakDist ? <Donut buckets={m.streakDist} /> : <div style={s.empty}>No streak data.</div>}
@@ -638,9 +636,9 @@ export default function AnalyticsPage() {
                 <Card title="Verified unique reads · per story" coverage={COVERAGE.ledgerReads} err={errors.storyReads} errPath="storyReads">
                   {m.honestReads.rows.length
                     ? m.honestReads.rows.map(x => <HBar key={x.slug} label={x.title} value={x.readers} max={maxLedger} />)
-                    : <div style={s.waiting}>Ledger empty — no verified reads recorded yet. See the interim signed-in count in the next card.</div>}
+                    : <div style={s.empty}>No reads recorded yet.</div>}
                 </Card>
-                <Card title="Distinct signed-in readers · per story (interim)" coverage={COVERAGE.selfReads} err={errors.users} errPath="users">
+                <Card title="Distinct signed-in readers · per story" coverage={COVERAGE.selfReads} err={errors.users} errPath="users">
                   {m.selfReads?.length
                     ? m.selfReads.map(x => <HBar key={x.slug} label={x.title} value={x.count} max={maxSelf} />)
                     : <div style={s.empty}>No reads recorded yet.</div>}
@@ -675,8 +673,10 @@ export default function AnalyticsPage() {
                     ? m.badgeDist.map(b => <HBar key={b.id} label={`${b.icon}  ${b.label}`} value={b.count} max={maxBadge} />)
                     : <div style={s.empty}>No badges earned in window.</div>}
                 </Card>
-                <Card title="Platform split · web / iOS / Android" coverage="Ships with Phase B instrumentation (metrics/daily/platform via /api/hit). No platform data is captured today.">
-                  <div style={s.waiting}>Awaiting instrumentation — platform attribution is not stored yet. Arrives once the /api/hit piggyback + app OTA land.</div>
+                <Card title="Platform split · web / iOS / Android" coverage={COVERAGE.platform} err={errors.clients} errPath="story_clients">
+                  {m.platforms.total
+                    ? PLATFORMS.map(([k, label]) => <HBar key={k} label={label} value={m.platforms[k]} max={m.platforms.total} />)
+                    : <div style={s.empty}>No reads reported in this range.</div>}
                 </Card>
               </div>
             </div>
@@ -733,12 +733,16 @@ export default function AnalyticsPage() {
               </div>
             </div>
 
-            {/* ─── G. MEMBERSHIP & CONVERSION (reserved) ────────────────── */}
+            {/* ─── G. MEMBERSHIP ────────────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>G · Membership & Conversion</div>
+              <div style={s.sectionTitle}>G · Membership</div>
               <div style={s.grid2}>
-                <Card title="Reserved · ships with paid tiers" coverage="No membership/subscription model exists yet. This section is a stub reserving free→paid conversion, MRR, and churn for when tiers ship (users/{uid}/membership).">
-                  <div style={s.waiting}>Not yet built — reserved for conversion, MRR and churn once memberships exist.</div>
+                <Card title="Members now" coverage={COVERAGE.members} err={errors.users} errPath="users">
+                  <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
+                    <div><div style={s.bigNum}>{m.members?.total ?? '—'}</div><div style={s.bigNumSub}>Members</div></div>
+                    <div><div style={s.bigNum}>{m.members?.gold ?? '—'}</div><div style={s.bigNumSub}>Gold</div></div>
+                    <div><div style={s.bigNum}>{m.members?.platinum ?? '—'}</div><div style={s.bigNumSub}>Platinum</div></div>
+                  </div>
                 </Card>
               </div>
             </div>

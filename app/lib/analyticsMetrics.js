@@ -1,7 +1,7 @@
 // Analytics computation — the SINGLE source of truth for /admin/analytics.
 //
-// Pure functions only: no imports, no Firebase, no DOM. This lets the exact
-// same code run in two places and never diverge:
+// Pure functions only: no Firebase, no DOM, and imports only from pure modules.
+// This lets the exact same code run in two places and never diverge:
 //   - app/admin/analytics/page.js  (client, computes from wholesale raw nodes)
 //   - scripts/compute-metrics.mjs  (Node, reads via service account)
 //
@@ -18,7 +18,75 @@
 // are deliberately NOT used. Coverage caveats travel with each metric as UI
 // labels defined in the page.
 
+import { joinedAt } from './squareSafety.js';
+import { normaliseTier } from './membership.js';
+
 const DAY = 86400000;
+
+// ---------------------------------------------------------------------------
+// MKT-1 — who is left out, who is signed in, and when an account was made
+// ---------------------------------------------------------------------------
+
+// The live test reader (tests/live/test-reader.mjs). Its uid is only at ops/live_test_reader, which
+// no browser can read, so the page knows it by its record: this name, and neither a handle nor an
+// email, which every real reader's completed record has one of. A test holds the name to the harness's.
+export const TEST_READER_NAME = 'Live test reader';
+export function testReaderUids(users) {
+  return Object.entries(users || {})
+    .filter(([, u]) => u?.displayName === TEST_READER_NAME && !u.handle && !u.email)
+    .map(([uid]) => uid);
+}
+
+/** The raw nodes without these accounts: keyed by uid, by slug then uid, or carrying authorUid. */
+export function withoutReaders(raw, uids) {
+  const out = new Set(uids);
+  const keep = (node, test) => (node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).filter(test)) : node);
+  const byUid = (node) => keep(node, ([uid]) => !out.has(uid));
+  const byAuthor = (node) => keep(node, ([, v]) => !out.has(v?.authorUid));
+  const each = (node, f) => (node && typeof node === 'object' ? Object.fromEntries(Object.entries(node).map(([k, v]) => [k, f(v)])) : node);
+  return {
+    ...raw,
+    users: byUid(raw.users), streaks: byUid(raw.streaks), submissions: byUid(raw.submissions),
+    badges: byUid(raw.badges), points: byUid(raw.points),
+    storyReads: each(raw.storyReads, byUid), comments: each(raw.comments, byAuthor),
+    squarePosts: byAuthor(raw.squarePosts), openPages: byAuthor(raw.openPages),
+  };
+}
+
+/** When the account was made: joinDate, then createdAt (ms), or null. */
+export const accountMadeAt = joinedAt;
+
+/** How many accounts carry neither date, and so are in no cohort and no activation figure. */
+export const undatedAccounts = (users) => Object.values(users || {}).filter((u) => accountMadeAt(u) === null).length;
+
+/**
+ * Did this account read a story, ever? The ledger, or the reader's own list, which is older than
+ * the ledger: an account from before it would otherwise look as if it had never read.
+ */
+export const hasRead = (uid, user, readerFirst) =>
+  readerFirst[uid] != null || Object.keys(user?.readStories || {}).length > 0;
+
+/** Members now, from users/{uid}/membership. A subscription only: a pass isn't on that field. */
+export function countMembers(users) {
+  const n = { gold: 0, platinum: 0 };
+  for (const u of Object.values(users || {})) { const t = normaliseTier(u?.membership); if (t !== 'free') n[t]++; }
+  return { ...n, total: n.gold + n.platinum };
+}
+
+/** story_clients/{day}/hit/{client__version…} → opens per platform, from `sinceDay` (YYYY-MM-DD) on. */
+export function platformSplit(clients, sinceDay = '') {
+  const n = { web: 0, ios: 0, android: 0, other: 0 };
+  for (const [day, surfaces] of Object.entries(clients || {})) {
+    if (day < sinceDay) continue;
+    for (const [bucket, v] of Object.entries(surfaces?.hit || {})) {
+      const client = bucket.split('__')[0].toLowerCase();
+      if (client === 'key-verify') continue;             // scripts/security/verify-admin-key.mjs, not a reader
+      const k = client === 'web' ? 'web' : client.includes('ios') ? 'ios' : client.includes('android') ? 'android' : 'other';
+      n[k] += Number(v) || 0;
+    }
+  }
+  return { ...n, total: n.web + n.ios + n.android + n.other };
+}
 
 // day 0 (1970-01-01) was a Thursday; subtract 3 so week buckets start Monday.
 export function dayIndex(ms) { return Math.floor(ms / DAY); }
@@ -57,8 +125,10 @@ function pushEvent(map, identity, ts) {
   (map[identity] ||= []).push(ts);
 }
 
-// Returns { byIdentity: {id: [ts,...]}, readerFirst: {readerId: firstTs} }.
-// readerFirst is storyReads-only (used for anon cohorts + honest reads).
+// Returns { byIdentity: {id: [ts,...]}, readerFirst: {readerId: firstTs}, isAccount(id) }.
+// readerFirst is storyReads-only (used for anon cohorts + honest reads). isAccount says whether an
+// identity is a signed-in reader: a users record, any signed-in activity, or a Firebase uid's shape
+// (28 letters and digits; a device id is a UUID). An account with no profile record is still one.
 export function extractActivity(raw) {
   const byIdentity = {};              // identity -> [ts]
   const readerFirst = {};             // readerId -> earliest storyReads ts
@@ -78,7 +148,10 @@ export function extractActivity(raw) {
     }
   }
 
+  const deviceOrUid = new Set(Object.keys(byIdentity));   // everything the ledger alone knows
+
   // Signed-in activity nodes (keyed by / carrying a uid) — union in.
+  const ledgerEvents = Object.fromEntries(Object.entries(byIdentity).map(([id, t]) => [id, t.length]));
   if (raw.comments) {
     for (const bySlug of Object.values(raw.comments)) {
       if (!bySlug) continue;
@@ -122,11 +195,10 @@ export function extractActivity(raw) {
       }
     }
   }
-  // userStreaks.lastReadAt — the ONE signed-in reading signal available while
-  // the storyReads ledger is empty. The streak engine overwrites lastReadAt to
-  // the latest read day, so this contributes at most ONE event per user (their
-  // most-recent read day). That is a strict floor for DAU history — it never
-  // fabricates an active day — and it is exact for "active within a window".
+  // userStreaks.lastReadAt — the day of a signed-in reader's latest read, re-reads
+  // included, which the ledger (one entry per story per reader) doesn't have. The
+  // streak engine overwrites it, so it is at most ONE event per user: a floor for
+  // DAU history, and exact for "active within a window".
   if (raw.streaks) {
     for (const [uid, st] of Object.entries(raw.streaks)) {
       if (st && typeof st.lastReadAt === 'number') pushEvent(byIdentity, uid, st.lastReadAt);
@@ -134,14 +206,16 @@ export function extractActivity(raw) {
   }
 
   for (const id of Object.keys(byIdentity)) byIdentity[id].sort((a, b) => a - b);
-  return { byIdentity, readerFirst, readsPerStory };
+  const isAccount = (id) => !!raw.users?.[id] || !deviceOrUid.has(id)
+    || byIdentity[id].length > ledgerEvents[id] || /^[A-Za-z0-9]{28}$/.test(id);
+  return { byIdentity, readerFirst, readsPerStory, isAccount };
 }
 
 // ---------------------------------------------------------------------------
 // DAU / WAU / MAU
 // ---------------------------------------------------------------------------
 
-export function computeActives(byIdentity, now) {
+export function computeActives(byIdentity, now, isAccount = () => true) {
   const perDay = {};                  // dayIndex -> Set(identity)
   const wau = new Set(), mau = new Set(), dau = new Set();
   const todayDay = dayIndex(now);
@@ -162,7 +236,12 @@ export function computeActives(byIdentity, now) {
   }
   const last7 = line.slice(23);
   const avg7 = Math.round(last7.reduce((a, b) => a + b, 0) / 7);
-  return { dau: dau.size, wau: wau.size, mau: mau.size, line, avg7 };
+  const signedIn = (set) => [...set].filter(isAccount).length;
+  const wauIn = signedIn(wau), mauIn = signedIn(mau);
+  return {
+    dau: dau.size, wau: wau.size, mau: mau.size, line, avg7,
+    wauIn, wauOut: wau.size - wauIn, mauIn, mauOut: mau.size - mauIn,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -190,16 +269,15 @@ function retentionRow(members, byIdentity, startOf, now) {
 }
 
 export function computeCohorts(raw, activity, now, { maxRows = 10 } = {}) {
-  const { byIdentity, readerFirst } = activity;
-  const userIds = raw.users ? new Set(Object.keys(raw.users)) : new Set();
+  const { byIdentity, readerFirst, isAccount } = activity;
 
-  // Registered cohorts: bucket users with a joinDate by signup week.
+  // Registered cohorts: bucket users by the week the account was made.
   const regBuckets = {};              // weekIdx -> [uid]
-  const startReg = {};                // uid -> joinDate
+  const startReg = {};                // uid -> joinDate, else createdAt
   if (raw.users) {
     for (const [uid, u] of Object.entries(raw.users)) {
-      const jd = u?.joinDate;
-      if (typeof jd !== 'number') continue;     // only users we can cohort
+      const jd = accountMadeAt(u);
+      if (jd === null) continue;                // counted by undatedAccounts, and said on the card
       startReg[uid] = jd;
       (regBuckets[weekIndex(jd)] ||= []).push(uid);
     }
@@ -208,12 +286,12 @@ export function computeCohorts(raw, activity, now, { maxRows = 10 } = {}) {
     .map(Number).sort((a, b) => b - a).slice(0, maxRows)
     .map(w => ({ label: weekLabel(w), ...retentionRow(regBuckets[w], byIdentity, id => startReg[id], now) }));
 
-  // Anonymous cohorts: readerIds in storyReads that are NOT registered uids,
+  // Anonymous cohorts: readerIds in storyReads that are NOT accounts,
   // bucketed by first-touch week. Anon identities only have storyReads events.
   const anonBuckets = {};
   const startAnon = {};
   for (const [readerId, firstTs] of Object.entries(readerFirst)) {
-    if (userIds.has(readerId)) continue;        // that's a signed-in reader
+    if (isAccount(readerId)) continue;          // that's a signed-in reader
     startAnon[readerId] = firstTs;
     (anonBuckets[weekIndex(firstTs)] ||= []).push(readerId);
   }
@@ -225,7 +303,7 @@ export function computeCohorts(raw, activity, now, { maxRows = 10 } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Activation — signed-up users who then produced a first read (storyReads[uid]).
+// Activation — accounts that have read a story, and how long the first read took.
 // ---------------------------------------------------------------------------
 
 export function computeActivation(raw, activity) {
@@ -234,14 +312,12 @@ export function computeActivation(raw, activity) {
   let eligible = 0, activated = 0;
   const daysToFirst = [];
   for (const [uid, u] of Object.entries(raw.users)) {
-    const jd = u?.joinDate;
-    if (typeof jd !== 'number') continue;
+    const jd = accountMadeAt(u);
+    if (jd === null) continue;
     eligible++;
-    const first = readerFirst[uid];             // first read keyed by this uid
-    if (first != null && first >= jd) {
-      activated++;
-      daysToFirst.push((first - jd) / DAY);
-    }
+    if (hasRead(uid, u, readerFirst)) activated++;
+    const first = readerFirst[uid];             // only the ledger has a date for it
+    if (first != null && first >= jd) daysToFirst.push((first - jd) / DAY);
   }
   daysToFirst.sort((a, b) => a - b);
   const medianDays = daysToFirst.length
@@ -261,4 +337,35 @@ export function computeHonestReads(activity, titleFor, { top = 10 } = {}) {
     .sort((a, b) => b.readers - a.readers);
   const total = rows.reduce((sum, r) => sum + r.readers, 0);
   return { rows: rows.slice(0, top), total, storyCount: rows.length };
+}
+
+// ---------------------------------------------------------------------------
+// MKT-1 — new accounts by month: how many read, and how many were still active in week four.
+// "Fourth week" is the cohort table's W4: days 28 to 34 after the account was made, and an account
+// counts towards it only once that week is over.
+// ---------------------------------------------------------------------------
+
+export const londonMonth = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit' }).slice(0, 7);
+
+/** { due: the account's fourth week is over, active: it did something in it }. */
+export function fourthWeek(madeAt, times, now) {
+  const lo = madeAt + 28 * DAY, hi = madeAt + 35 * DAY;
+  return { due: now >= hi, active: now >= hi && (times || []).some((t) => t >= lo && t < hi) };
+}
+
+export function monthlyAccounts(raw, activity, now, since = '') {
+  const rows = {};
+  for (const [uid, u] of Object.entries(raw.users || {})) {
+    const made = accountMadeAt(u);
+    if (made === null) continue;
+    const month = londonMonth(made);
+    if (month < since) continue;
+    const r = (rows[month] ||= { month, accounts: 0, read: 0, due: 0, active: 0 });
+    r.accounts++;
+    if (hasRead(uid, u, activity.readerFirst)) r.read++;
+    const w4 = fourthWeek(made, activity.byIdentity[uid], now);
+    if (w4.due) r.due++;
+    if (w4.active) r.active++;
+  }
+  return Object.values(rows).sort((a, b) => a.month.localeCompare(b.month));
 }
