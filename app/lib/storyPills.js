@@ -51,6 +51,8 @@ export const STORY_PILLS_CSS = `
 .sp-round { width: 36px; padding: 0; justify-content: center; }
 .sp-round::before { left: -5px; right: -5px; }
 .sp-note-at { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; pointer-events: none; }
+/* on a phone, above the circle: below it is the Gift pill */
+.sp-share-icon .sp-note-at { top: auto; bottom: calc(100% + 4px); }
 .sp-note { display: block; padding: 6px 12px; border-radius: 8px; background: ${INK_GOLD}; color: #f5f0e8; white-space: nowrap;
   font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 15px; line-height: 20px; letter-spacing: 0; text-transform: none; }
 .sp-share-end .sp-note-at { right: auto; left: 50%; transform: translateX(-50%); }

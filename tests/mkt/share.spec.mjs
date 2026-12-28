@@ -92,6 +92,8 @@ test('a share sheet that breaks falls back to copying; a copy that fails says so
   await expect(note).toHaveText('Couldn’t copy the link.');
   const b = await note.boundingBox();
   expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(360);
+  expect(b.y + b.height).toBeLessThanOrEqual((await share(page, 'icon').boundingBox()).y);      // clear of the Gift pill
+  expect(b.y).toBeGreaterThanOrEqual((await page.locator('main').boundingBox()).y);              // and on the cream
   expect(await noOverflow(page)).toBe(true);
 });
 
