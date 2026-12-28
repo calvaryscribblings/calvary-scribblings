@@ -1,0 +1,115 @@
+// MKT-1 part 3 — Share on the story page, in a real browser: where it sits, and what it does with a
+// share sheet, without one, and when the copy fails. The invented story only.
+import { test, expect } from '@playwright/test';
+import { SLUG, TITLE, cookies, db, fence, noOverflow, reader, reset, signIn, FOUNDER_A } from './harness.mjs';
+
+const LINK = `https://calvaryscribblings.co.uk/stories/${SLUG}?via=share`;
+const body = (access) => ({ access, content: '<p>An invented paragraph, in full.</p>'.repeat(12), preview: '<p>An invented opening.</p>' });
+async function open(page, { width = 390, access = 'full' } = {}) {
+  await page.setViewportSize({ width, height: 844 });
+  await fence(page);
+  await page.route('**/api/story', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body(access)) }));
+  await page.goto(`/stories/${SLUG}`); await cookies(page);
+  await expect(page.locator('.story-pills')).toBeVisible();
+}
+/** Stand in for the device: its share sheet, and its clipboard. */
+const device = (page, { sheet = null, clipboard = 'ok' }) => page.addInitScript(([s, c]) => {
+  window.__shared = []; window.__copied = [];
+  Object.defineProperty(navigator, 'share', { configurable: true, value: s ? async (d) => { window.__shared.push(d); if (s !== 'ok') throw new DOMException('x', s); } : undefined });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { if (c !== 'ok') throw new Error('refused'); window.__copied.push(t); } } });
+}, [sheet, clipboard]);
+const seen = (page) => page.evaluate(() => ({ shared: window.__shared, copied: window.__copied }));
+const share = (page, variant) => page.locator(`[data-share="${variant}"] button`);
+
+for (const width of [360, 390, 820, 1280]) {
+  test(`at ${width}: one Share in the row, in its place, and one at the foot`, async ({ page }) => {
+    await reset(); await reader(FOUNDER_A);
+    await open(page, { width });
+    await signIn(page, FOUNDER_A);
+    await expect(page.locator('[data-gift-pill]')).toBeVisible();
+    const phone = width < 600;
+    await expect(share(page, 'icon')).toBeVisible({ visible: phone });
+    await expect(share(page, 'pill')).toBeVisible({ visible: !phone });
+    await expect(page.getByRole('button', { name: 'Share this story' })).toHaveCount(2);
+    // the closing plays, and Share arrives with the footer
+    await page.locator('.last-page').scrollIntoViewIfNeeded();
+    await expect(page.locator('main.story-closed')).toHaveCount(1);
+    await expect(page.locator('.story-share-end')).toHaveCSS('opacity', '1');
+    await expect(page.locator('.story-footer')).toHaveCSS('opacity', '1');
+    const m = await page.evaluate((v) => {
+      const box = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom, cy: r.y + r.height / 2, cx: r.x + r.width / 2 }; };
+      const b = document.querySelector(`[data-share="${v}"] button`), hit = getComputedStyle(b, '::before');
+      const pills = [...document.querySelectorAll('.story-pills .sp-pill')].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, w: r.width, r: r.right }; });
+      return { row: box('.back-link-row'), back: box('.back-link'), share: box(`[data-share="${v}"] button`), end: box('[data-share="end"] button'), main: box('.story-footer'), pills, hit: [parseFloat(hit.width), parseFloat(hit.height)] };
+    }, phone ? 'icon' : 'pill');
+    test.info().annotations.push({ type: 'measured', description: JSON.stringify({ width, row: m.row.w, pills: m.pills.map((p) => Math.round(p.w * 10) / 10) }) });
+    console.log(`[measured] ${width}: row ${m.row.w}px, pills ${m.pills.map((p) => p.w.toFixed(1)).join(' + ')}`);
+    expect(m.share.h).toBeCloseTo(36, 0);
+    expect(Math.min(...m.hit)).toBeGreaterThanOrEqual(44);
+    if (phone) {
+      expect(m.share.w).toBeCloseTo(36, 0);
+      expect(Math.abs(m.share.r - m.row.r)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.share.cy - m.back.cy)).toBeLessThanOrEqual(1);
+      expect(m.pills[0].y).toBeGreaterThanOrEqual(m.share.b);        // Save and Gift keep the line below
+    } else {
+      expect(m.pills.at(-1).r).toBeCloseTo(m.share.r, 0);            // it ends the group
+      expect(new Set(m.pills.map((p) => Math.round(p.y))).size).toBe(1);
+    }
+    expect(m.end.y).toBeGreaterThanOrEqual(m.main.b);
+    expect(Math.abs(m.end.cx - m.main.cx)).toBeLessThanOrEqual(0.5);
+    expect(await noOverflow(page)).toBe(true);
+  });
+}
+
+test('with a share sheet: the title and the link go to it, and nothing is copied; closing it says nothing', async ({ page }) => {
+  await reset(); await device(page, { sheet: 'AbortError' });
+  await open(page);
+  await share(page, 'icon').click();
+  await expect.poll(() => seen(page)).toEqual({ shared: [{ title: TITLE, url: LINK }], copied: [] });
+  await expect(page.locator('[data-share-note]')).toHaveCount(0);
+});
+
+test('without one: the link is copied, and it says so for 1.6 seconds; nothing in the row moves', async ({ page }) => {
+  await reset(); await device(page, {});
+  await open(page, { width: 820 });
+  const row = () => page.locator('.back-link-row').evaluate((e) => [e.offsetHeight, e.querySelector('[data-share="pill"]').offsetWidth]);
+  const before = await row();
+  await share(page, 'pill').click();
+  const note = page.locator('[data-share-note]');
+  await expect(note).toHaveText('Link copied.');
+  const at = Date.now();
+  expect(await row()).toEqual(before);
+  await expect(note).toHaveCount(0, { timeout: 3000 });
+  expect(Date.now() - at).toBeLessThan(2200);
+  expect(await seen(page)).toEqual({ shared: [], copied: [LINK] });
+});
+
+test('a share sheet that breaks falls back to copying; a copy that fails says so, on a 360 phone, inside the page', async ({ page }) => {
+  await reset(); await device(page, { sheet: 'NotAllowedError', clipboard: 'refused' });
+  await open(page, { width: 360 });
+  await share(page, 'icon').click();
+  const note = page.locator('[data-share-note]');
+  await expect(note).toHaveText('Couldn’t copy the link.');
+  const b = await note.boundingBox();
+  expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(360);
+  expect(await noOverflow(page)).toBe(true);
+});
+
+test('locked: Share stays at the top, and goes from the foot', async ({ page }) => {
+  await reset();
+  await open(page, { access: 'preview' });
+  await expect(share(page, 'icon')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-share="end"]')).toHaveCount(0);
+});
+
+test('the link’s own words: canonical, description and card', async ({ page }) => {
+  await reset();
+  await open(page);
+  const at = (q, a = 'content') => page.locator(q).first().getAttribute(a);
+  expect(await at('link[rel=canonical]', 'href')).toBe(`https://calvaryscribblings.co.uk/stories/${SLUG}`);
+  expect(await at('meta[property="og:description"]')).toBe('‘The tide keeps what the town forgets.’ By Ada Fixture.');
+  expect(await at('meta[name="twitter:description"]')).toBe('‘The tide keeps what the town forgets.’ By Ada Fixture.');
+  expect(await at('meta[name=description]')).toMatch(/^‘The tide keeps what the town forgets.’ .* by Ada Fixture on Calvary Scribblings\.$/);
+  expect((await db.ref('cms_stories').get()).numChildren()).toBe(1);
+});

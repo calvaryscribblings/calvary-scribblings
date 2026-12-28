@@ -11,6 +11,10 @@
 //     Each holds 4.5:1 or better; #6f5a21 on the pressed wash is 4.67:1.
 //   · On a phone the group takes its own line under the back link, 8px apart; on a computer it sits to
 //     the back link's right.
+//
+// MKT-1 adds Share (components/ShareStory.js). Three full pills don't fit a phone's line, so there it
+// is the icon alone, a 36px circle at the right edge of the back link's line; from 600px it ends the
+// group. One of the two is display:none, so a screen reader meets one Share in the row, not two.
 export const INK_GOLD = '#6f5a21';
 export const INK_GOLD_BORDER = 'rgba(127,103,38,0.45)';
 export const INK_GOLD_BORDER_ON = 'rgba(127,103,38,0.75)';
@@ -40,6 +44,16 @@ export const STORY_PILLS_CSS = `
 .sp-pill[data-state="saved"]:active { background: #5f4c1b; }
 .sp-pill[data-state="offline"] { border-style: dashed; cursor: default; }
 .sp-pill[data-state="offline"]:active { background: transparent; transform: none; }
+@media (max-width: 599px) { .back-link-row > .back-link { flex: 1 1 0; min-width: 0; } .sp-share-pill { display: none; } }
+@media (min-width: 600px) { .sp-share-icon { display: none; } }
+.sp-share { position: relative; }
+.sp-share-pill, .sp-share-icon { flex: 0 0 auto; }
+.sp-round { width: 36px; padding: 0; justify-content: center; }
+.sp-round::before { left: -5px; right: -5px; }
+.sp-note-at { position: absolute; top: calc(100% + 8px); right: 0; z-index: 2; pointer-events: none; }
+.sp-note { display: block; padding: 6px 12px; border-radius: 8px; background: ${INK_GOLD}; color: #f5f0e8; white-space: nowrap;
+  font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 15px; line-height: 20px; letter-spacing: 0; text-transform: none; }
+.sp-share-end .sp-note-at { right: auto; left: 50%; transform: translateX(-50%); }
 .sp-turning { animation: sp-turn 0.9s linear infinite; }
 @keyframes sp-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {

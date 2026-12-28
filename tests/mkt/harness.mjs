@@ -18,7 +18,7 @@ const cover = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w
 
 export async function reset(extra = {}) {
   const at = Date.now() - 60000;
-  const rec = { title: TITLE, author: 'Ada Fixture', authorUid: 'mkt1author', category: 'short', subcategory: '', cover, trailerQuote: QUOTE, published: true, publishAt: new Date(at).toISOString(), publishedAtMs: at, date: new Date(at).toDateString() };
+  const rec = { title: TITLE, author: 'Ada Fixture', authorUid: 'mkt1author', category: 'short', categoryName: 'Short Stories', subcategory: '', cover, trailerQuote: QUOTE, published: true, publishAt: new Date(at).toISOString(), publishedAtMs: at, date: new Date(at).toDateString() };
   await db.ref().set({
     cms_stories: { [SLUG]: { ...rec, content: para(6) } }, story_bodies: { [SLUG]: { content: para(6) } },
     cms_stories_index: { [SLUG]: { ...rec, url: `/stories/${SLUG}` } },
