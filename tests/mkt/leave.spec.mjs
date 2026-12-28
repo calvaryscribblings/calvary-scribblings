@@ -24,7 +24,7 @@ async function open(page, hash, width = 390) {
   await cookies(page);
 }
 const at = (page, state) => page.locator(`[data-leave="${state}"]`);
-const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(700); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize().width}.png` }); } };
+const shot = async (page, name) => { if (SHOTS) { await page.mouse.move(0, 0); await page.waitForTimeout(700); await page.evaluate(() => document.fonts.ready); await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize().width}.png` }); } };
 const box = async (l) => l.boundingBox();
 test.beforeEach(() => { answer = 200; });
 
