@@ -37,10 +37,12 @@ const WORDS = {
 };
 const nameOf = (r) => (r.kind === 'none' || r.kind === 'before' ? WORDS[r.kind] : r.kind === 'site' || BUILT_IN.includes(r.key) ? WORDS[r.key] || r.key : r.key);
 
-export function SourcesTable({ rows }) {
+export function SourcesTable({ rows, note }) {
   return (
-    <div className="src src-wrap" tabIndex={0} role="region" aria-label="Sources">
-      <style>{CSS}</style>
+    <div className="src">
+    <style>{CSS}</style>
+    <p className="src-note">{note}</p>
+    <div className="src-wrap" tabIndex={0} role="region" aria-label="Sources">
       <table>
         <thead><tr>{['Came from', 'Arrivals', 'Accounts made', 'Read a story', 'Active in week four', 'Members now'].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
         <tbody>
@@ -56,6 +58,7 @@ export function SourcesTable({ rows }) {
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }

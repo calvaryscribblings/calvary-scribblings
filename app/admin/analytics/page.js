@@ -624,8 +624,8 @@ export default function AnalyticsPage() {
               <div style={{ ...s.card, marginBottom: '1rem' }}>
                 <LabelMaker labels={fetched?.sourceLabels} onMade={(l) => setRaw((f) => ({ ...f, sourceLabels: { ...f.sourceLabels, [l]: { at: Date.now() } } }))} />
               </div>
-              <Card title="Sources" coverage={COVERAGE.sources} err={sourcesErrKey ? errors[sourcesErrKey] : activityErr} errPath={sourcesErrKey ? SOURCE_PATHS[sourcesErrKey] : activityErrPath}>
-                <SourcesTable rows={m.sources} />
+              <Card title="Sources" err={sourcesErrKey ? errors[sourcesErrKey] : activityErr} errPath={sourcesErrKey ? SOURCE_PATHS[sourcesErrKey] : activityErrPath}>
+                <SourcesTable rows={m.sources} note={COVERAGE.sources} />
               </Card>
             </div>
 

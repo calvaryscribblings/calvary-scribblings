@@ -86,11 +86,16 @@ test('the Sources card, and a label made, tidied, kept and copied', async ({ pag
   expect(await page.evaluate(() => window.__copied)).toEqual(['https://calvaryscribblings.co.uk/membership?tier=gold&via=adas-book-club#plans']);
   await page.getByLabel('Label', { exact: true }).fill('share'); await make.click();
   await expect(say).toContainText('The site uses ‘share’ itself');
+  await page.getByLabel('Label', { exact: true }).fill('adas-book-club'); await make.click();    // made before: the link again
+  await expect(page.getByLabel('The finished link')).toBeVisible();
+  const decline = page.getByRole('button', { name: /^Decline$/i });
+  if (process.env.MKT_SHOTS) { await decline.click(); await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' }); }
   for (const width of [360, 390, 820, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     if (process.env.MKT_SHOTS) {
+      await page.evaluate(() => document.fonts.ready);
       await page.locator('form.src').locator('..').screenshot({ path: `${process.env.MKT_SHOTS}/label-maker-${width}.png` });
-      await page.locator('.src-wrap').locator('..').screenshot({ path: `${process.env.MKT_SHOTS}/sources-card-${width}.png` });
+      await page.locator('.src-wrap').locator('../..').screenshot({ path: `${process.env.MKT_SHOTS}/sources-card-${width}.png` });
     }
     const box = await page.locator('form.src').evaluate((f) => [f.scrollWidth, f.clientWidth]);
     expect(box[0]).toBeLessThanOrEqual(box[1]);
