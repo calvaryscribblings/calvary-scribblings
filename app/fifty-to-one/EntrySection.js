@@ -150,6 +150,10 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
   const words = useMemo(() => countWords(f.synopsis), [f.synopsis]);
   const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
 
+  // FTO-5.1: a browser says nothing when the file chosen is the one the input already holds, so a smaller copy
+  // saved over the original was never looked at. Pressed, the input forgets its file, and any choice is a new
+  // one. The form keeps its own (`file`), so closing the chooser changes nothing.
+  const newChoice = (e) => { e.currentTarget.value = ''; };
   const chooseFile = async (e) => {
     const picked = e.target.files?.[0];
     if (!picked) return;
@@ -314,7 +318,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
                 {file && <p className="fto-filekind">{C.fileKind(file.kind, fileSize(file.size))}</p>}
               </div>
               <label htmlFor="f-manuscript" className="fto-file-btn">{file ? C.change : C.choose}</label>
-              <input id="f-manuscript" ref={fileInput} type="file" accept=".docx,.pdf" className="fto-file-input" onChange={chooseFile} aria-describedby={errors.manuscript ? 'e-manuscript' : undefined} />
+              <input id="f-manuscript" ref={fileInput} type="file" accept=".docx,.pdf" className="fto-file-input" onClick={newChoice} onChange={chooseFile} aria-describedby={errors.manuscript ? 'e-manuscript' : undefined} />
             </div>
             <p className="fto-hint">{C.manuscriptHint}</p>
             {errors.manuscript ? err('manuscript') : (file && !file.ok && !file.reading && <Warn id="e-manuscript">{manuscriptMessage(file.reason)}</Warn>)}
