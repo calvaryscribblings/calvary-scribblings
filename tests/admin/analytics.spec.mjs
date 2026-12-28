@@ -88,6 +88,8 @@ test('the Sources card, and a label made, tidied, kept and copied', async ({ pag
   await expect(say).toContainText('The site uses ‘share’ itself');
   await page.getByLabel('Label', { exact: true }).fill('adas-book-club'); await make.click();    // made before: the link again
   await expect(page.getByLabel('The finished link')).toBeVisible();
+  const widths = await page.locator('form.src .src-btn').evaluateAll((e) => e.map((b) => b.getBoundingClientRect().width));
+  expect(widths.length).toBe(2); expect(widths[0]).toBe(widths[1]);
   const decline = page.getByRole('button', { name: /^Decline$/i });
   if (process.env.MKT_SHOTS) { await decline.click(); await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' }); }
   for (const width of [360, 390, 820, 1280]) {

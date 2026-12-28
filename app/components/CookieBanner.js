@@ -94,7 +94,7 @@ export default function CookieBanner() {
       }}>
         We use cookies to keep you signed in and understand how our platform is used.
         By continuing, you agree to our use of cookies.{' '}
-        <a href="/about" style={{ color: '#a78bfa', textDecoration: 'underline' }}>
+        <a href="/privacy" style={{ color: '#a78bfa', textDecoration: 'underline' }}>
           Learn more
         </a>
       </p>

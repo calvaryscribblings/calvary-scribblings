@@ -12,7 +12,7 @@ const CSS = `
 .src-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 16px; align-items: end; }
 .src-form label { display: block; font-size: 0.95rem; font-weight: 600; color: rgba(255,255,255,0.75); margin-bottom: 6px; }
 .src-form input, .src-link { width: 100%; box-sizing: border-box; height: 44px; padding: 0 12px; border-radius: 6px; background: #171717; border: 1px solid rgba(255,255,255,0.4); color: #fff; font: 500 16px/1.2 'Cormorant Garamond', Georgia, serif; }
-.src-btn { height: 44px; padding: 0 20px; border-radius: 6px; border: 0; background: #7c3aed; color: #fff; font: 700 1rem 'Cormorant Garamond', Georgia, serif; white-space: nowrap; cursor: pointer; }
+.src-btn { min-width: 136px; box-sizing: border-box; height: 44px; padding: 0 20px; border-radius: 6px; border: 0; background: #7c3aed; color: #fff; font: 700 1rem 'Cormorant Garamond', Georgia, serif; white-space: nowrap; cursor: pointer; }
 .src-btn[aria-disabled='true'] { cursor: progress; }
 .src-btn:focus-visible, .src-form input:focus-visible, .src-link:focus-visible { outline: 2px solid #f5f0e8; outline-offset: 2px; }
 @media (hover: hover) { .src-btn:hover { background: #6d28d9; } }

@@ -133,3 +133,35 @@ test('the library card: asked once, from 30 days on, the answer kept', async ({ 
   await expect(card).toHaveCount(0);
   expect(asked.length).toBe(1);
 });
+
+/** Each label and hint, on the ground behind it: the ones under 4.5:1. */
+const faint = (page, root) => page.locator(root).evaluate((box) => {
+  const rgba = (c) => { const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number); return [r, g, b, a]; };
+  const over = (t, u) => [0, 1, 2].map((i) => t[i] * t[3] + u[i] * (1 - t[3]));
+  const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ground = (el) => { const up = []; for (let e = el; e; e = e.parentElement) up.unshift(rgba(getComputedStyle(e).backgroundColor)); return up.reduce((u, c) => over(c, u), [255, 255, 255]); };
+  const words = [...box.querySelectorAll('label, label span, .auth-hint, .pc-hint, .hf-help, .nt-under')].filter((e) => e.offsetParent && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+  if (words.length < 6) return ['too few read'];
+  return words.map((e) => { const g = ground(e), t = lum(over(rgba(getComputedStyle(e).color), g)), u = lum(g); return [e.textContent.trim().slice(0, 30), (Math.max(t, u) + 0.05) / (Math.min(t, u) + 0.05)]; }).filter(([, c]) => c < 4.5);
+});
+
+test('sign-up: labels and hints are readable, and the two password boxes line up at every width', async ({ page }) => {
+  await reset(); await fence(page);
+  await page.goto('/about'); await cookies(page);
+  const modal = await openSignUp(page);
+  expect(await faint(page, '.auth-backdrop')).toEqual([]);
+  for (const width of [320, 360, 390, 820, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [a, b] = await modal.locator('input[type=password]').evaluateAll((e) => e.map((x) => x.getBoundingClientRect().top));
+    expect(Math.abs(a - b), `at ${width}`).toBeLessThan(0.6);
+  }
+});
+
+test('the completion step: labels and hints are readable', async ({ page }) => {
+  await reset(); await fence(page);
+  await page.goto('/about'); await cookies(page);
+  await page.waitForFunction(() => !!window.__FB_EMULATOR_IDP__);
+  await page.evaluate((c) => window.__FB_EMULATOR_IDP__('google.com', c), { sub: 'g-2', email: 'g2@example.test', email_verified: true, name: 'Ada Fixture' });
+  await expect(page.locator('.pc-modal')).toBeVisible({ timeout: 20000 });
+  expect(await faint(page, '.pc-modal')).toEqual([]);
+});

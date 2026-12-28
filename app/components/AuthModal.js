@@ -418,6 +418,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 0.75rem;
+          align-items: end;   /* "Confirm password" takes two lines on a phone: the boxes still line up */
         }
 
         .auth-label {
@@ -425,7 +426,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           font-size: 0.68rem;
           letter-spacing: 0.18em;
           text-transform: uppercase;
-          color: rgba(255,255,255,0.32);
+          color: rgba(255,255,255,0.6);
           margin-bottom: 0.4rem;
           font-family: 'Cormorant Garamond', Georgia, serif;
           font-weight: 500;
@@ -472,7 +473,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
         .auth-hint {
           font-size: 0.7rem;
           font-weight: 500;
-          color: rgba(255,255,255,0.18);
+          color: rgba(255,255,255,0.6);
           margin-top: 0.3rem;
           font-style: italic;
           font-family: 'Cormorant Garamond', Georgia, serif;

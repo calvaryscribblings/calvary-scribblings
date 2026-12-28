@@ -145,3 +145,27 @@ for (const width of [820, 1280]) {
     expect(new Set(tops).size).toBe(1);
   });
 }
+
+test('on a phone the writer’s line starts where the story does, and the quiz card’s heading isn’t squeezed', async ({ page }) => {
+  await reset();
+  await db.ref(`cms_stories/${SLUG}`).update({ hasQuiz: true, quizMeta: { mcqCount: 10 } });
+  await open(page, { width: 390 });
+  const x = (q) => page.locator(q).first().evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().left; });
+  expect(Math.abs(await x('.story-footer') - await x('#story-content'))).toBeLessThanOrEqual(1);
+  for (const width of [360, 390, 599, 600, 820]) {
+    await page.setViewportSize({ width, height: 844 });
+    const h = await page.locator('.qz-head').evaluate((e) => {
+      const lines = (n) => { const r = document.createRange(); r.selectNodeContents(n); return new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size; };
+      const [, label, title, pill] = [...e.querySelectorAll(':scope > span')];
+      const box = (n) => n.getBoundingClientRect();
+      return { lines: [label, title, pill].map(lines), under: box(title).top >= box(label).bottom - 1, together: Math.abs((box(title).top + box(title).bottom) / 2 - (box(pill).top + box(pill).bottom) / 2) < 3 };
+    });
+    expect(h, `at ${width}`).toEqual({ lines: [1, 1, 1], under: width < 600, together: true });
+  }
+});
+
+test('the cookie notice’s Learn more goes to the privacy page', async ({ page }) => {
+  await reset(); await fence(page);
+  await page.goto('/about');
+  await expect(page.locator('[data-cookie-notice] a')).toHaveAttribute('href', '/privacy');
+});

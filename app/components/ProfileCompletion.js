@@ -103,13 +103,13 @@ export default function ProfileCompletion() {
         .pc-sub { font-size: 0.9rem; color: rgba(255,255,255,0.5); margin: 0 0 1.5rem; line-height: 1.5; }
         .pc-field { margin-bottom: 1rem; }
         .pc-label { display: block; font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase;
-          color: rgba(255,255,255,0.32); margin-bottom: 0.4rem; font-weight: 500; }
+          color: rgba(255,255,255,0.6); margin-bottom: 0.4rem; font-weight: 500; }
         .pc-input { width: 100%; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
           border-radius: 1px; padding: 0.78rem 0.95rem; font-size: 0.92rem; color: #e8e0d4;
           font-family: 'Cormorant Garamond', Georgia, serif; outline: none; box-sizing: border-box; }
         .pc-input:focus { border-color: rgba(107,47,173,0.55); }
         .pc-input[type="date"] { color-scheme: dark; }
-        .pc-hint { font-size: 0.72rem; color: rgba(255,255,255,0.42); margin-top: 0.3rem; font-style: italic; }
+        .pc-hint { font-size: 0.72rem; color: rgba(255,255,255,0.6); margin-top: 0.3rem; font-style: italic; }
         .pc-error { background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.2); padding: 0.6rem 0.85rem;
           font-size: 0.82rem; color: #fca5a5; margin-bottom: 1.1rem; }
         .pc-btn { width: 100%; background: #6b2fad; color: #fff; border: none; padding: 0.95rem; font-size: 0.8rem;

@@ -1403,6 +1403,7 @@ useEffect(() => {
         @media (max-width: 640px) {
           .hero-cover-panel { width: 100px; height: 145px; bottom: 0; right: 4%; z-index: 3; }
           .story-body { padding: 2.5rem 1.2rem 4rem; }
+          .story-footer { padding-left: 1.2rem; padding-right: 1.2rem; }
           .hero-content { padding: 2rem 1.2rem 2.5rem 1.2rem; padding-right: calc(4% + 100px + 20px); }
           .story-hero::before { height: 96px; background: linear-gradient(to bottom, #0a0a0a 0, #0a0a0a 48px, rgba(10,10,10,0) 96px); }
           .prose { font-size: 1.05rem; }
