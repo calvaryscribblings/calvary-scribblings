@@ -367,7 +367,8 @@ for (const [state, width] of [['closed', 390], ['full', 1280]]) {
     await button.click();
     await expect(page.locator('#fto-news-err')).toHaveText('That doesn’t look like an email address.');
     expect(asked).toEqual([]);
-    const [a, b] = [await field.boundingBox(), await button.boundingBox()];
+    // both in one instant: the press scrolls the page smoothly, so two readings in turn can differ by the scroll
+    const [a, b] = await page.evaluate((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, width: r.width, height: r.height }; }), [await field.elementHandle(), await button.elementHandle()]);
     expect(b.height).toBeGreaterThanOrEqual(44); expect(a.height).toBe(b.height);
     if (width > 640) expect(a.y).toBe(b.y); else expect(a.width).toBe(b.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

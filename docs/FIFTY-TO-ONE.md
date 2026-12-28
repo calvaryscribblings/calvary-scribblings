@@ -78,8 +78,9 @@ committed, and its samples never ship.
   a finalist for dated drafts or notes. "What changed: …" (`RULES_CHANGED`) says so under "Last
   updated", each number a link to its clause; both files hold the words.
 - **`/fifty-to-one/privacy`**: part 2, word for word, in `app/lib/fiftyToOnePrivacy.js`, held to
-  `tests/fifty-to-one/privacy-part2.txt`. Its own `PRIVACY_VERSION` (the date it went live:
-  10 December 2026, whatever the rules' date does since).
+  `tests/fifty-to-one/privacy-part2.txt`. Its own `PRIVACY_VERSION` is the London date its
+  text last went live: 10 December 2026, then 28 December 2026 (SHARE-1), which added what a finalist may
+  be asked to send: what we keep, who sees it and when it's deleted.
 - Both pages: the site's Navbar and Footer, the same link card as `/fifty-to-one`, their own
   canonical addresses, listed in `app/sitemap.js`. The shared frame is `app/fifty-to-one/DocShell.js`.
 - **The competition page:** the privacy box takes part 3's text and "Read the privacy note";
@@ -972,6 +973,11 @@ for step 7, a **scanned** PDF (a printed page photographed or scanned and saved 
 
 ## Owed before the rounds that need them
 
+- **OWED, before the finalists are contacted (they're announced on 25 March 2027): a new address that
+  only the names keeper reads.** The privacy note (SHARE-1, 28 Dec 2026) promises that only the one
+  person who sees names sees a finalist's proof of age and identity, drafts and notes. Finalists send
+  those documents there and nowhere else: never to contact@, which others read. They are deleted as
+  soon as they've been checked.
 - **Built in FTO-2.5:** the guard's manifest mode for this bucket (above, "Housekeeping").
 - **Ruled 10 Dec, built in FTO-2.6:** what happens to the entry and identity records after 8 May (above).
 - **Built in FTO-2.7:** the rules page, the privacy note, the privacy box, the ineligibility email; `RULES_VERSION` set.
