@@ -285,7 +285,6 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!isAdmin) return;
     fetchAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
   async function fetchAll() {
