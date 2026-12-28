@@ -1,6 +1,7 @@
 // FTO-2.3 — manuscripts built in memory for the entry suites: a .docx-shaped ZIP and plain PDFs,
 // and one of each kind the check must refuse. Invented text only.
 import { deflateRawSync, crc32 } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 
 export function zip(files) {
   const locals = []; const centrals = []; let offset = 0;
@@ -83,4 +84,22 @@ export function linesPdf(pages, { width = 612, height = 792 } = {}) {
   const xref = Buffer.byteLength(out, 'latin1');
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return new Uint8Array(Buffer.from(out, 'latin1'));
+}
+
+// FTO-5 — files over the 10 MB limit, `mb` megabytes long: a scan (pages of pictures, no font), a PDF
+// with text, a Word file with text, and a file that isn't a document at all.
+export function oversize(kind, mb) {
+  const size = mb * 1024 * 1024;
+  const picture = Buffer.alloc(size, 0x5a);                       // what a picture's bytes are doesn't matter: they are never read
+  if (kind === 'junk') return picture;
+  if (kind === 'docx') {
+    const noise = randomBytes(size);                              // a photograph: it doesn't compress
+    return Buffer.from(docx([['word/media/image1.jpeg', noise]]));
+  }
+  const font = kind === 'pdf' ? '9 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>\nendobj\n' : '';
+  return Buffer.concat([
+    Buffer.from(`%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${font}4 0 obj\n<< /Type /XObject /Subtype /Image /Filter /DCTDecode /Length ${size} >>\nstream\n`, 'latin1'),
+    picture,
+    Buffer.from('\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1'),
+  ]);
 }

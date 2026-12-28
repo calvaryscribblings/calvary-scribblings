@@ -1037,6 +1037,11 @@ export async function checkManuscript(bytes, declaredType = '') {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
   if (!b.length) return { ok: false, reason: 'empty' };
   if (b.length > LIMITS.manuscriptBytes) return { ok: false, reason: 'too_large' };
+  return judgeContent(b, declaredType);
+}
+
+/** What the bytes are, whatever their size: checkManuscript's answer once a file is within the limit. */
+async function judgeContent(b, declaredType = '') {
   let result;
   if (pdfHeaderAt(b) >= 0) result = await checkPdf(b);                                              // %PDF- (within 1 KB)
   else if (startsWith(b, [0x50, 0x4b, 0x03, 0x04])) result = await checkDocx(b);                   // PK..
@@ -1044,6 +1049,23 @@ export async function checkManuscript(bytes, declaredType = '') {
   else result = { ok: false, reason: 'wrong_type' };
   if (result.ok && declaredType && declaredType !== result.contentType) return { ok: false, reason: 'type_mismatch' };
   return result;
+}
+
+// ── FTO-5: A FILE OVER 10 MB, ON THE FORM ONLY ─────────────────────────────────────────────
+// Every one is refused. But a scan told only that it's too big is made smaller, sent again and refused
+// again, because it's a scan. So the form reads a file of up to 100 MB and says so the first time.
+// The entry Function never uses this: it refuses by size, as it always has.
+export const OVERSIZE_READ_MAX = 100 * 1024 * 1024;
+
+/** Why a file over the limit is refused: 'no_text' for one with no readable text, otherwise 'too_large'. `file` is a File or Blob. */
+export async function oversizeReason(file) {
+  if (file.size > OVERSIZE_READ_MAX) return 'too_large';
+  try {
+    const r = await judgeContent(new Uint8Array(await file.arrayBuffer()));
+    return r.reason === 'no_text' ? 'no_text' : 'too_large';
+  } catch {
+    return 'too_large';
+  }
 }
 
 /**

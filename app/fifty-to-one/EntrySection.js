@@ -22,7 +22,7 @@ import { postAuthMail } from '../lib/authMail';
 import AuthModal from '../components/AuthModal';
 import GrowTextarea from '../components/GrowTextarea';
 import { OPENS_MS } from '../lib/fiftyToOne.js';
-import { CONSENTS, LIMITS, RULES_VERSION, checkManuscript, countWords, validateEntryFields, MANUSCRIPT_REASONS, encodeEntryBody } from '../lib/fiftyToOneEntry.js';
+import { CONSENTS, LIMITS, RULES_VERSION, checkManuscript, oversizeReason, countWords, validateEntryFields, MANUSCRIPT_REASONS, encodeEntryBody } from '../lib/fiftyToOneEntry.js';
 import { COUNTRY_NAMES } from '../lib/bookstore/countries.js';
 import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize, sendMessage } from '../lib/fiftyToOneCopy.js';
 import NewsletterAsk from './NewsletterAsk';
@@ -141,21 +141,32 @@ function Sent({ result, email, test }) {
 function EntryForm({ user, email, test, onSent, onAlready }) {
   const [f, setF] = useState({ fullName: '', penName: '', country: '', title: '', wordCount: '', synopsis: '' });
   const [ticks, setTicks] = useState({});
-  const [file, setFile] = useState(null);            // { file, name, size, kind, ok, reason }
+  const [file, setFile] = useState(null);            // { file, name, size, kind, ok, reason, reading }
   const [errors, setErrors] = useState({});
   const [sendError, setSendError] = useState('');
   const [progress, setProgress] = useState(null);    // null, or 0–100 while sending
   const fileInput = useRef(null);
+  const picks = useRef(0);                           // the latest file chosen: an answer about an earlier one is dropped
   const words = useMemo(() => countWords(f.synopsis), [f.synopsis]);
   const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
 
   const chooseFile = async (e) => {
     const picked = e.target.files?.[0];
     if (!picked) return;
+    const pick = ++picks.current;
     const base = { file: picked, name: picked.name, size: picked.size, kind: /\.pdf$/i.test(picked.name) || picked.type === 'application/pdf' ? 'pdf' : 'docx' };
     setErrors((x) => ({ ...x, manuscript: undefined }));
-    if (picked.size > LIMITS.manuscriptBytes) { setFile({ ...base, ok: false, reason: 'too_large' }); return; }
+    if (picked.size > LIMITS.manuscriptBytes) {
+      // FTO-5: refused already, whatever it holds; `reading` only holds the message back until we know which
+      setFile({ ...base, ok: false, reason: 'too_large', reading: true });
+      const reason = await oversizeReason(picked);
+      if (pick !== picks.current) return;
+      setErrors((x) => ({ ...x, manuscript: undefined }));
+      setFile({ ...base, ok: false, reason });
+      return;
+    }
     const r = await checkManuscript(new Uint8Array(await picked.arrayBuffer()), picked.type || '');
+    if (pick !== picks.current) return;
     setFile({ ...base, ok: r.ok, reason: r.ok ? null : r.reason, kind: r.ok ? r.kind : base.kind });
   };
 
@@ -296,7 +307,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
           <legend className="fto-legend">{C.yourManuscript}</legend>
           <div className="fto-stack-tight">
             <p className="fto-label">{C.manuscript}</p>
-            <div className={`fto-filebox${errors.manuscript || (file && !file.ok) ? ' fto-filebox-bad' : ''}`}>
+            <div className={`fto-filebox${errors.manuscript || (file && !file.ok && !file.reading) ? ' fto-filebox-bad' : ''}`}>
               <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#5B23A0" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6M9 17h6" /></svg>
               <div className="fto-filemeta">
                 <p className="fto-filename">{file ? file.name : C.noFile}</p>
@@ -306,7 +317,7 @@ function EntryForm({ user, email, test, onSent, onAlready }) {
               <input id="f-manuscript" ref={fileInput} type="file" accept=".docx,.pdf" className="fto-file-input" onChange={chooseFile} aria-describedby={errors.manuscript ? 'e-manuscript' : undefined} />
             </div>
             <p className="fto-hint">{C.manuscriptHint}</p>
-            {errors.manuscript ? err('manuscript') : (file && !file.ok && <Warn id="e-manuscript">{manuscriptMessage(file.reason)}</Warn>)}
+            {errors.manuscript ? err('manuscript') : (file && !file.ok && !file.reading && <Warn id="e-manuscript">{manuscriptMessage(file.reason)}</Warn>)}
           </div>
         </fieldset>
 

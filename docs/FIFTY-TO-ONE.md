@@ -179,6 +179,10 @@ versioning**. The site's service account holds Storage Object Admin on it; nothi
     cannot hold an action). An object stream that will not open is refused.
   - **Refused outright:** `.doc` (OLE), and anything else.
   - **Size:** empty, or over 10 MB.
+  - **On the form only (FTO-5):** a file over 10 MB and up to 100 MB is read by `oversizeReason`, which
+    runs the same content check without the size test. A scan is told it's a scan; anything else, and
+    any file that can't be read, gets the size message. Over 100 MB the file isn't read. All of them are
+    refused, and the Function still answers by size alone.
   - The browser's declared type must agree with the content.
   - `node scripts/fifty-to-one/check-files.mjs <folder>` runs this check over local files.
 
@@ -879,7 +883,7 @@ The same test panel and test entries, after round one's steps above (skip step 1
 |---|---|
 | a real Pages `.docx` | went through |
 | a writer's `.docx` from Google Drive | went through |
-| a scanned PDF over 10 MB | turned away for its size, before the scan check ran |
+| a scanned PDF over 10 MB | turned away for its size, before the scan check ran (since FTO-5 the form says it's a scan) |
 | a smaller scanned PDF | turned away as a scan |
 
 **Still not proven with real files:** a PDF saved from Pages, a PDF saved from Google Docs, and a

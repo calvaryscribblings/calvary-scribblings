@@ -11,9 +11,11 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
 import {
   MANUSCRIPT_REASONS, CONSENTS, DOCX_TYPE, ENTRIES_BUCKET, FTO_PATHS, LIMITS, OBJECTS, PDF_TYPE, RULES_VERSION,
-  checkManuscript, countWords, validateEntryFields, wordTextLetters, TEXT_HEAD,
+  checkManuscript, countWords, validateEntryFields, wordTextLetters, TEXT_HEAD, oversizeReason, OVERSIZE_READ_MAX,
 } from '../../app/lib/fiftyToOneEntry.js';
 import { isId } from '../../app/lib/ids.js';
+import { MANUSCRIPT_MESSAGES } from '../../app/lib/fiftyToOneCopy.js';
+import { oversize } from '../fifty-to-one/fixtures.mjs';
 
 // ── a minimal ZIP writer (stored or deflated parts) ──────────────────────────────────────────
 function zip(files, { encryptFirst = false, sizes = {} } = {}) {
@@ -207,6 +209,26 @@ test('size: empty and over 10 MB are refused; exactly 10 MB is allowed', async (
   assert.equal((await checkManuscript(over)).reason, 'too_large');
   const exact = new Uint8Array(LIMITS.manuscriptBytes); exact.set(Buffer.from(`%PDF-1.7\n${FONT_OBJ}`));   // FTO-3.1: with a font
   assert.equal((await checkManuscript(exact)).ok, true);
+});
+
+test('FTO-5: over 10 MB the form learns whether it is a scan; checkManuscript still answers by size alone', async () => {
+  const file = (bytes, size = bytes.length) => { const f = { size, reads: 0, arrayBuffer: async () => { f.reads += 1; return bytes; } }; return f; };
+  for (const [kind, reason] of [['scan', 'no_text'], ['pdf', 'too_large'], ['docx', 'too_large'], ['junk', 'too_large']]) {
+    const bytes = oversize(kind, 11);
+    assert.equal(await oversizeReason(new Blob([bytes])), reason, kind);
+    assert.deepEqual(await checkManuscript(bytes), { ok: false, reason: 'too_large' }, kind);
+  }
+  // up to 100 MB is read; a byte more isn't
+  assert.equal(OVERSIZE_READ_MAX, 100 * 1024 * 1024);
+  const scan = oversize('scan', 11);
+  const edge = file(scan, OVERSIZE_READ_MAX), past = file(scan, OVERSIZE_READ_MAX + 1);
+  assert.deepEqual([await oversizeReason(edge), edge.reads], ['no_text', 1]);
+  assert.deepEqual([await oversizeReason(past), past.reads], ['too_large', 0]);
+  assert.equal(await oversizeReason({ size: 11 * 1024 * 1024, arrayBuffer: async () => { throw new Error('gone'); } }), 'too_large');
+  assert.equal(MANUSCRIPT_MESSAGES.too_large, 'This file is over 10 MB. Save a smaller copy and choose it again.');
+  // the form alone uses it
+  const { readFileSync } = await import('node:fs');
+  assert.doesNotMatch(readFileSync(new URL('../../functions/api/fifty-to-one/enter.js', import.meta.url), 'utf8'), /oversizeReason/);
 });
 
 test('FTO-3.1, ruling 5: the door check — a file with no readable text is turned away, decided from its structure', async () => {

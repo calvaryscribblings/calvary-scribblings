@@ -27,7 +27,7 @@ import { ROUND_PATHS, ROUND_ONE_OPENS_MS, ROUND_ONE_DEADLINE_MS, ROUND_TWO_OPENS
 import { COPY_PATHS } from '../../app/lib/fiftyToOneJudging.js';
 import { cutsFor } from '../../scripts/fifty-to-one/names-check.mjs';
 import { runReadingCopies, downloadObject } from '../../scripts/fifty-to-one/housekeeping.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { HOUSE_PATHS, PLAN_AT_MS, DELETE_AT_MS, TEST_MODE_ENDS_MS, BUCKET_PERMISSIONS } from '../../app/lib/fiftyToOneHousekeeping.js';
 import { openGuard } from '../../scripts/safety/guard.mjs';
 import { runHousekeeping, listBucket, NAME as HOUSE_NAME } from '../../scripts/fifty-to-one/housekeeping.mjs';
@@ -35,7 +35,7 @@ import { FTO_PATHS } from '../../app/lib/fiftyToOneEntry.js';
 import { OPENS_MS, CLOSES_MS } from '../../app/lib/fiftyToOne.js';
 import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, PROJECT, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
-import { docx, REFUSED, DOCX, goodFields, linesPdf } from './fixtures.mjs';
+import { docx, REFUSED, DOCX, goodFields, linesPdf, oversize } from './fixtures.mjs';
 import { entryBlob } from './entry-request.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
@@ -812,6 +812,80 @@ test('FTO-3.1, ruling 5: a scanned PDF is turned away at the form with Ikenna’
   await open(page, await wire(page, { now: OPENS_MS + 1000 }), u.uid);
   await page.setInputFiles('#f-manuscript', { name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(linesPdf([[], []])) });
   await expect(enter(page)).toContainText('We can’t read any text in this file. Send it as a .docx, or as a PDF saved from your writing software rather than scanned.');
+});
+
+// ── FTO-5: a file over 10 MB ────────────────────────────────────────────────────────────────
+const SIZE_MESSAGE = 'This file is over 10 MB. Save a smaller copy and choose it again.';
+const SCAN_MESSAGE = 'We can’t read any text in this file. Send it as a .docx, or as a PDF saved from your writing software rather than scanned.';
+test('FTO-5: over 10 MB, a scan is told it’s a scan and anything else its size; over 100 MB nothing is read; Send sends nothing; the first answer is dropped', async ({ page }, info) => {
+  if (process.env.FTO_SHOTS) await noCookieBar(page);
+  const u = await tokenFor();
+  await open(page, await wire(page, OPEN), u.uid);
+  let sentEntries = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/api/fifty-to-one/enter')) sentEntries += 1; });
+  const at = (kind, mb, ext) => { const p = info.outputPath(`${kind}-${mb}.${ext}`); writeFileSync(p, oversize(kind, mb)); return p; };
+  // every read is counted, and one whose file is named in __hold waits for __go
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    window.__reads = []; window.__hold = null; window.__fail = null;
+    Blob.prototype.arrayBuffer = async function arrayBuffer() {
+      if (this.name) window.__reads.push(this.name);
+      if (this.name && this.name === window.__fail) throw new DOMException('gone', 'NotReadableError');
+      const out = await read.call(this);
+      if (this.name && this.name === window.__hold) await new Promise((r) => { window.__go = r; });
+      return out;
+    };
+  });
+  await fill(page);
+  await expect(page.locator('.fto-filekind')).toContainText('Word document');
+  const message = page.locator('#e-manuscript');
+  const pick = (p) => page.setInputFiles('#f-manuscript', p);
+  const scan = at('scan', 60, 'pdf');
+  for (const [path, words] of [
+    [scan, SCAN_MESSAGE], [at('pdf', 11, 'pdf'), SIZE_MESSAGE], [at('scan', 11, 'pdf'), SCAN_MESSAGE], [at('docx', 11, 'docx'), SIZE_MESSAGE], [at('junk', 11, 'pdf'), SIZE_MESSAGE],
+  ]) {
+    await pick(path);
+    await expect(message, path).toHaveText(words);
+    await page.click('.fto-send');
+    await expect(message, path).toHaveText(words);
+  }
+  // over 100 MB: the size, and the file never read
+  await pick(at('scan', 101, 'pdf'));
+  await expect(message).toHaveText(SIZE_MESSAGE);
+  expect(await page.evaluate(() => window.__reads.includes('scan-101.pdf'))).toBe(false);
+  // a file that can't be read
+  await page.evaluate(() => { window.__fail = 'scan-11.pdf'; });
+  await pick(info.outputPath('scan-11.pdf'));
+  await expect(message).toHaveText(SIZE_MESSAGE);
+  // while a big file is read: no message yet, and Send sends neither it nor the good file chosen before it
+  const good = { name: 'the-long-road.docx', mimeType: DOCX, buffer: Buffer.from(docx()) };
+  await pick(good);
+  await expect(message).toHaveCount(0);
+  await page.evaluate(() => { window.__hold = 'scan-60.pdf'; });
+  await pick(scan);
+  await expect(page.locator('.fto-filename')).toHaveText('scan-60.pdf');
+  await expect(message).toHaveCount(0);
+  await page.click('.fto-send');
+  await expect(message).toHaveText(SIZE_MESSAGE);
+  await page.waitForFunction(() => !!window.__go);
+  // another file is picked meanwhile: the first answer never lands
+  await pick(good);
+  await expect(page.locator('.fto-filename')).toHaveText('the-long-road.docx');
+  await expect(message).toHaveCount(0);
+  await page.evaluate(() => window.__go());
+  await page.waitForTimeout(500);
+  await expect(page.locator('.fto-filename')).toHaveText('the-long-road.docx');
+  await expect(message).toHaveCount(0);
+  expect(sentEntries).toBe(0);
+  if (process.env.FTO_SHOTS) for (const width of [390, 820]) {
+    await page.evaluate(() => { window.__hold = null; window.__fail = null; });
+    await page.setViewportSize({ width, height: 900 });
+    for (const [name, path] of [['scan', scan], ['size', info.outputPath('pdf-11.pdf')]]) {
+      await pick(path);
+      await expect(message).toBeVisible();
+      await page.locator('fieldset', { has: page.locator('#f-manuscript') }).screenshot({ path: `${process.env.FTO_SHOTS}/file-${name}-${width}.png` });
+    }
+  }
 });
 
 // ── FTO-3.2: the judging room and round one (parts 1, 2 and 4) ──────────────────────────────
