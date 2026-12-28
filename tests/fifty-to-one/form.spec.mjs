@@ -928,6 +928,7 @@ test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables'
   const admin = page.locator('[data-judging-admin]');
   const tab = (t) => admin.getByRole('button', { name: t, exact: true });
   await expect(admin.locator('[data-judge]')).toHaveCount(5);
+  if (process.env.FTO_SHOTS) await page.addStyleTag({ content: 'nextjs-portal{display:none}' });
   for (which of ['panel', 'one-open', 'one-closed', 'two-open', 'two-closed']) {
     // the real round again, from the answer for this state
     await tab('Test round').click(); await expect(admin).toHaveAttribute('data-test-round', 'on');

@@ -4,6 +4,26 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-5: the rules, the file messages and the judges' list (28 Dec 2026)
+
+Every word approved by Ikenna beforehand; built on `claude/fto-5`, one commit a part, and merged in one go. No
+database rules, Worker or settings. `functions/` is unchanged; the entry Function's answers are too, bar the
+rules date it stores with an entry (`2026-12-28`).
+
+1. **The rules:** 4.1 (in any language), 4.3 (a writer's own translation) and 7.2 (dated drafts or notes), with
+   "What changed: …" under "Last updated", each number a link to its clause. The privacy note keeps 10 December.
+2. **Files over 10 MB, on the form only:** up to 100 MB the form reads the file (`oversizeReason`). A scan is
+   told it's a scan; anything else gets "This file is over 10 MB. Save a smaller copy and choose it again." Every
+   one is still refused. While a file is being read, Send sends nothing, not even a good file chosen before it.
+3. **The judges' tables on a phone:** `.fa-table` in `buttonsLook.js`, a card a row at 720px and under. Before,
+   at 390px, the page scrolled sideways in every state. Above 720px, old and new were compared pixel for pixel at 820 and
+   1280 in five states: identical but for the line breaks in every judge's own scores.
+4. **Sign-up:** the "Age Go" tag is gone (ACC-05).
+5. **Search results:** "News by". On the live catalogue's build, 278 story pages (269 with a quote, 9
+   without): 91 changed, each by those words alone.
+
+---
+
 ## MKT-1: see where readers come from, and keep them (28 Dec 2026)
 
 Part 1 went live first (`8edeb808`, served 05:57). Parts 5, 4, 3 and 2 went live together later the same
