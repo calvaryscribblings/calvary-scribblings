@@ -66,3 +66,10 @@ Drawn on a test server with a stand-in Worker. Each state at 390 and 820 wide.
 | Done | `leave/2-done-390.png` | `leave/2-done-820.png` |
 | A dead link | `leave/3-dead-link-390.png` | `leave/3-dead-link-820.png` |
 | A press that fails | `leave/4-failed-390.png` | `leave/4-failed-820.png` |
+
+## After SHARE-1.1
+
+Every live story was drawn again with the old code and the new. These five changed; the other 273 are the same to the pixel. They replace the same five on the sheets.
+
+- A closing mark now stands clear of the "f" before it: `after-1.1/still-becoming.png`, `after-1.1/success-wears-many-faces.png`, `after-1.1/the-falling-out-behind-children-of-blood-and-bone.png`, `after-1.1/the-outrage-is-never-equal.png`
+- No line starts with a dash: `after-1.1/excuse-me.png`
