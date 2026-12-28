@@ -16,7 +16,8 @@ const FIXES = {
   'lust-is-a-symphony-of-colours': cutNote('illuminates my world.'),
   'ladies-diaries': (q) => (/[’'”"]$/.test(q) ? q.replace(/[’'”"]$/, '').replace(/^[‘'“"]/, '') : null),
   'room-14': (q) => (/‘I know\.’$/.test(q) ? q.slice(0, -1) : null),
-  'release-the-footage-how-the-henry-nowak-case-became-an-international-debate': (q) => (/[’'”"]$/.test(q) ? `${q.slice(0, -1)}.` : null),
+  // it opens on speech that closes mid-line and stores no last mark: with its own opening mark, the site adds none
+  'release-the-footage-how-the-henry-nowak-case-became-an-international-debate': (q) => (/^[^‘'“"].*Henry Nowak$/s.test(q) ? `‘${q}.` : null),
   'murdoch-s-torment': (q) => (q.endsWith(',') ? q.slice(0, -1) : null),
   'mr-potential': (q) => (q.split('/').length === 2 && q.includes(' / ') ? q.replace(' / ', ' ') : null),
 };
@@ -34,7 +35,7 @@ for (const [slug, fix] of Object.entries(FIXES)) {
   const lost = Object.keys(index).filter((k) => !(k in record));
   if (lost.length) { refused.push(`${slug}: the new index record would lose ${lost.join(', ')}`); continue; }
   const also = Object.keys(record).filter((k) => k !== 'trailerQuote' && JSON.stringify(index[k]) !== JSON.stringify(record[k]) && typeof record[k] !== 'object');
-  console.log(`${slug}\n   before  ${tail(before)}\n   after   ${tail(after)}${also.length ? `\n   the index record also brings up to date: ${also.join(', ')}` : ''}`);
+  console.log(`${slug}${after[0] === before[0] ? '' : '  (and a mark at the start)'}\n   before  ${tail(before)}\n   after   ${tail(after)}${also.length ? `\n   the index record also brings up to date: ${also.join(', ')}` : ''}`);
   updates[`cms_stories/${slug}/trailerQuote`] = after;
   updates[`${INDEX_PATH}/${slug}`] = record;
   wanted[slug] = after;
