@@ -42,7 +42,7 @@ function Ask({ user }) {
   return (
     <section className="nc" aria-labelledby={done ? undefined : 'nc-title'} aria-label={done ? C.title : undefined} data-newsletter-card={phase}>
       <style>{`${PRESS_KEYFRAMES}
-        .nc { box-sizing: border-box; margin: 24px 4%; padding: 24px; max-width: 680px; border: 1px solid rgba(201,168,76,0.28); border-radius: 12px; background: #0c0918; font-family: 'Cormorant Garamond', Georgia, serif; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+        .nc { box-sizing: border-box; margin: 24px 4%; padding: 24px; border: 1px solid rgba(201,168,76,0.28); border-radius: 12px; background: #0c0918; font-family: 'Cormorant Garamond', Georgia, serif; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
         .nc-text { flex: 1 1 260px; min-width: 0; }
         .nc h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 24px; color: #f5f0e8; text-wrap: balance; }
         .nc p { margin: 4px 0 0; font-size: 16px; font-weight: 500; line-height: 24px; color: #cfc6b6; text-wrap: pretty; }
