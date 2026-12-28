@@ -14,8 +14,8 @@
 
 export const SITE = 'https://calvaryscribblings.co.uk';
 export const LABEL_MAX = 32;
-/** Labels nobody makes: Share adds the one, a gift link is the other. */
-export const BUILT_IN = Object.freeze(['share', 'gift']);
+/** Labels nobody makes: the Share button's, a gift link's, and the one the newsletter Worker adds to its links. */
+export const BUILT_IN = Object.freeze(['share', 'gift', 'newsletter']);
 const LABEL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const isLabel = (v) => typeof v === 'string' && v.length > 0 && v.length <= LABEL_MAX && LABEL.test(v);
 

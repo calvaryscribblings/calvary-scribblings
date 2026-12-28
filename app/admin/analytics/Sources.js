@@ -31,7 +31,7 @@ const CSS = `
 `;
 
 const WORDS = {
-  share: 'share (the Share button)', gift: 'gift (a gift link)', direct: 'Direct: no website sent them',
+  share: 'share (the Share button)', gift: 'gift (a gift link)', newsletter: 'Friday newsletter', direct: 'Direct: no website sent them',
   unknown: 'Not known: they had moved between pages without accepting cookies',
   none: 'No record, such as accounts made in the app', before: 'Joined before counting began',
 };

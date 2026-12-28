@@ -101,8 +101,8 @@ const INLINE_BLOCKS = [
 function makeDb() {
   return {
     subscribers: {
-      a: { email: 'reader.one@example.com', status: 'active' },
-      b: { email: 'reader.two@example.com', status: 'active' },
+      a: { email: 'reader.one@example.com', status: 'active', leave: '1'.repeat(32) },
+      b: { email: 'reader.two@example.com', status: 'active', leave: '2'.repeat(32) },
       c: { email: 'gone@example.com', status: 'unsubscribed' },
     },
     cms_stories: {
@@ -313,14 +313,15 @@ test('both mail parts are present on the cron path', async () => {
   }
 });
 
-test('each recipient gets their own unsubscribe token', async () => {
+test('each recipient gets their own link to leave by, and no address is in it (SHARE-1)', async () => {
   const calls = await runCron(makeDb());
   for (const m of mailsFor(calls, 'Issue 8 — the inline one')) {
-    const token = Buffer.from(m.to[0]).toString('base64');
-    assert.ok(m.html.includes(`token=${token}`), `html token not personalised for ${m.to[0]}`);
-    assert.ok(m.text.includes(`token=${token}`), `text token not personalised for ${m.to[0]}`);
-    assert.ok(!m.html.includes('token=TOKEN'), 'an unreplaced token placeholder shipped in the html');
-    assert.ok(!m.text.includes('token=TOKEN'), 'an unreplaced token placeholder shipped in the text');
+    const link = `https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?t=${(m.to[0] === 'reader.one@example.com' ? '1' : '2').repeat(32)}`;
+    for (const [part, body] of [['html', m.html], ['text', m.text]]) {
+      assert.ok(body.includes(link), `${part} link not this reader's own`);
+      assert.ok(!body.includes('LEAVE-CODE-GOES-HERE') && !body.includes('token='), `an unfilled or old link shipped in the ${part}`);
+    }
+    assert.deepEqual(m.headers, { 'List-Unsubscribe': `<${link}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
   }
 });
 
@@ -415,10 +416,11 @@ test('LIMITS-1: at most 8 stories a tick ask the builder; the rest go live on th
 //                     + 1 heartbeat
 // At 8 due stories that is 27 + the newsletter half. Today (4 Nov 2026) there are 56 active
 // subscribers and no scheduled issue; one due issue costs 6, so 34. Planned like every Function, to
-// 45 of the 50: these pin 8 stories with two issues due at today's list (40) and with one issue due
-// at ten times today's list (44). INDEX_BUILDER_PER_TICK stays 8.
+// 45 of the 50: these pin 8 stories with two issues due at today's list (42) and with one issue due
+// at ten times today's list (45). SHARE-1: both count one more write an issue, for lists where nobody has a
+// code to leave by yet; once they have, it is one fewer. INDEX_BUILDER_PER_TICK stays 8.
 const subscribersOf = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`s${i}`, { email: `invented${i}@example.com`, status: 'active' }]));
-for (const [label, subscribers, issues, expected] of [['two issues due, today\'s list (56)', 56, 2, 40], ['one issue due, ten times today\'s list (560)', 560, 1, 44]]) {
+for (const [label, subscribers, issues, expected] of [['two issues due, today\'s list (56)', 56, 2, 42], ['one issue due, ten times today\'s list (560)', 560, 1, 45]]) {
   test(`LIMITS-1: a tick with 8 stories going live and ${label} stays within 45 subrequests`, async () => {
     const db = makeDb();
     db.subscribers = subscribersOf(subscribers);

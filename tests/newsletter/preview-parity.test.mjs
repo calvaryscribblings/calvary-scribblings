@@ -32,7 +32,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const src = await readFile(resolve(ROOT, 'workers-external/calvary-newsletter.worker.js'), 'utf8');
 
 const { buildEmail, buildEmailText } = new Function(
-  `${src.slice(src.indexOf('function escHtml(s) {'), src.indexOf('function unsubscribePage('))}\nreturn { buildEmail, buildEmailText };`
+  `${src.slice(src.indexOf('function escHtml(s) {'), src.indexOf('function goneLinkPage('))}\nreturn { buildEmail, buildEmailText };`
 )();
 
 // The shell buildEmail wraps each paragraph and each text block in. Restated
