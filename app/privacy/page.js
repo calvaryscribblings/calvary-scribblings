@@ -86,7 +86,10 @@ export default function PrivacyPage() {
         </ul>
         <p style={S.p}>We do <strong style={S.strong}>not</strong> sell your personal data, and we do not share it with advertisers.</p>
         <p style={S.p}>
-          <strong style={S.strong}>Analytics.</strong> The Story Island mobile app does <strong style={S.strong}>not</strong> include any analytics or tracking SDKs. Our website (calvaryscribblings.co.uk) uses Google Analytics (measurement ID G-W3B4WHBM8B) to understand website usage; this applies to the website only, not the mobile app.
+          <strong style={S.strong}>Analytics.</strong> The Story Island mobile app does <strong style={S.strong}>not</strong> include any analytics or tracking SDKs. We don’t use Google Analytics or any advertising tracker on our website. Some links to it carry a label, so we can count how many people arrive through them. The count holds nothing about you. If you create an account, we keep the label or the website you arrived from, so we know what brings readers to us. It’s kept on your device only if you accept cookies.
+        </p>
+        <p style={S.p}>
+          <strong style={S.strong}>Newsletter.</strong> If you ask for our Friday newsletter, we keep your email address, and when and where you asked. Every issue has a link to leave.
         </p>
 
         <h2 style={S.h2}>5. International transfers</h2>

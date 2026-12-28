@@ -14,6 +14,7 @@ import { completeProfile, needsCompletion, signupSettled, COMPLETION_COPY, IDENT
 import { AgeRefused, AGE_COPY } from '../lib/age';
 import { handleStatusLine, HANDLE_COPY, HandleRefused } from '../lib/handle';
 import { answerYes } from '../lib/newsletterAccount';
+import { recordSource } from '../lib/arrivalStore';
 import NewsletterTick from './NewsletterTick';
 import HandleField, { readHandleOwner, useHandleCheck } from './HandleField';
 
@@ -72,6 +73,7 @@ export default function ProfileCompletion() {
         await updateProfile(user, { displayName: name.trim() }).catch(() => {});
       }
       if (wantsNews) answerYes(user, 'completion');   // MKT-1: its own write, never waited for
+      recordSource(user);                             // and so is this
       setNeeded(false);
     } catch (err) {
       if (err instanceof AgeRefused) {

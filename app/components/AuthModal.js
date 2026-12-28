@@ -21,6 +21,7 @@ import { AGE_COPY } from '../lib/age';
 import HandleField, { readHandleOwner, useHandleCheck } from './HandleField';
 import { markSignupInFlight } from '../lib/profileCompletion';
 import { answerYes, joinIfDue } from '../lib/newsletterAccount';
+import { recordSource } from '../lib/arrivalStore';
 import NewsletterTick from './NewsletterTick';
 import { appleNameFrom, APPLE_PROVIDER_ID, APPLE_SCOPES, APPLE_COPY, APPLE_WEB_READY } from '../lib/appleSignIn';
 
@@ -155,6 +156,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
         settle();
         // MKT-1: the account is complete. A yes is its own write after it, never waited for.
         if (wantsNews) answerYes(joined, 'sign-up');
+        recordSource(joined);
         if (mailError) console.error('[AuthModal] verification mail failed:', mailError);
 
         if (skipVerify) { onClose(); return; }

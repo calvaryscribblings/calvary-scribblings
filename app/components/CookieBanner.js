@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { CONSENT_EVENT } from '../lib/cookieConsent';
 
 // The banner sits ABOVE the mobile tab bar rather than on top of it.
 //
@@ -68,6 +69,7 @@ export default function CookieBanner() {
   function accept() {
     localStorage.setItem('cs_cookie_consent', 'accepted');
     setVisible(false);
+    window.dispatchEvent(new Event(CONSENT_EVENT));   // MKT-1: lib/arrivalStore.js waits for it
   }
 
   function decline() {
