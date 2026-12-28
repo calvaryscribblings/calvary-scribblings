@@ -20,6 +20,7 @@
 
 import { joinedAt } from './squareSafety.js';
 import { normaliseTier } from './membership.js';
+import { BUILT_IN } from './sources.js';
 
 const DAY = 86400000;
 
@@ -368,4 +369,42 @@ export function monthlyAccounts(raw, activity, now, since = '') {
     if (w4.active) r.active++;
   }
   return Object.values(rows).sort((a, b) => a.month.localeCompare(b.month));
+}
+
+// ---------------------------------------------------------------------------
+// MKT-1 — the Sources card (app/lib/sources.js says what is kept).
+// ---------------------------------------------------------------------------
+
+/**
+ * One row per label (made or built in), one per site, then the two lines about accounts with no record.
+ * `raw` has already lost the founders and the live test reader (withoutReaders). There is no launch
+ * date to keep in step: counting began with the first label made or the first record written.
+ */
+export function sourceRows(raw, activity, now) {
+  const rows = new Map();
+  const row = (kind, key) => {
+    const id = `${kind}:${key}`;
+    if (!rows.has(id)) rows.set(id, { id, kind, key, arrivals: kind === 'label' ? 0 : null, accounts: 0, read: 0, due: 0, active: 0, people: {} });
+    return rows.get(id);
+  };
+  const records = raw.signupSources || {};
+  for (const l of [...BUILT_IN, ...Object.keys(raw.sourceLabels || {})]) row('label', l);
+  for (const [l, days] of Object.entries(raw.arrivals || {})) row('label', l).arrivals = Object.values(days || {}).reduce((n, v) => n + (Number(v) || 0), 0);
+  const starts = [...Object.values(raw.sourceLabels || {}), ...Object.values(records)].map((r) => r?.at).filter(Number.isFinite);
+  const began = starts.length ? Math.min(...starts) : Infinity;
+  row('before', ''); row('none', '');
+  for (const [uid, u] of Object.entries(raw.users || {})) {
+    const rec = records[uid], made = accountMadeAt(u);
+    const r = rec?.label ? row('label', rec.label) : rec?.site ? row('site', rec.site) : made !== null && made >= began ? row('none', '') : row('before', '');
+    r.accounts++; r.people[uid] = u;
+    if (hasRead(uid, u, activity.readerFirst)) r.read++;
+    if (made === null) continue;
+    const w4 = fourthWeek(made, activity.byIdentity[uid], now);
+    if (w4.due) r.due++;
+    if (w4.active) r.active++;
+  }
+  const order = { label: 0, site: 1, none: 2, before: 3 };
+  return [...rows.values()]
+    .map(({ people, ...r }) => ({ ...r, members: countMembers(people).total }))
+    .sort((a, b) => order[a.kind] - order[b.kind] || (b.arrivals ?? 0) - (a.arrivals ?? 0) || b.accounts - a.accounts || a.key.localeCompare(b.key));
 }

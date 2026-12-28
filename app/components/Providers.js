@@ -10,6 +10,8 @@ import CookieBanner from './CookieBanner';
 import VerifyEmailBanner from './VerifyEmailBanner';
 import ProfileCompletion from './ProfileCompletion';
 import DobCheck from './DobCheck';
+import NewsletterJoin from './NewsletterJoin';
+import ArrivalWatch from './ArrivalWatch';
 import SaveToast from './SaveToast';
 import GatePreviewBanner from './GatePreview';
 import { EditionPreviewPill } from './EditionPreview';
@@ -120,6 +122,10 @@ export default function Providers({ children }) {
         <ProfileCompletion />
         {/* W5 — a stored date of birth under 18 or unreadable is confirmed — app/lib/dobCheck.js. */}
         <DobCheck />
+        {/* MKT-1 — a confirmed reader who said yes to the newsletter joins it — app/lib/newsletterAccount.js. */}
+        <NewsletterJoin />
+        {/* MKT-1 — how this reader got here: ?via=… — app/lib/sources.js. */}
+        <ArrivalWatch />
         {/* W5 — "Saved to My Library" / "Removed from My Library" — app/lib/saveToast.js. */}
         <SaveToast />
         <CookieBanner />

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { CONSENT_EVENT } from '../lib/cookieConsent';
 
 // The banner sits ABOVE the mobile tab bar rather than on top of it.
 //
@@ -68,6 +69,7 @@ export default function CookieBanner() {
   function accept() {
     localStorage.setItem('cs_cookie_consent', 'accepted');
     setVisible(false);
+    window.dispatchEvent(new Event(CONSENT_EVENT));   // MKT-1: lib/arrivalStore.js waits for it
   }
 
   function decline() {
@@ -92,7 +94,7 @@ export default function CookieBanner() {
       }}>
         We use cookies to keep you signed in and understand how our platform is used.
         By continuing, you agree to our use of cookies.{' '}
-        <a href="/about" style={{ color: '#a78bfa', textDecoration: 'underline' }}>
+        <a href="/privacy" style={{ color: '#a78bfa', textDecoration: 'underline' }}>
           Learn more
         </a>
       </p>

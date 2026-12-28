@@ -2,6 +2,8 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../lib/AuthContext';
+import { SUBSCRIBE_URL } from '../lib/newsletter';
+import NewsletterCard from '../components/NewsletterCard';
 import AuthModal from '../components/AuthModal';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
@@ -1697,10 +1699,10 @@ export default function Home() {
   const handleSubscribe = async () => {
     if (!email || !email.includes('@')) { setSubscribeStatus('Please enter a valid email address.'); return; }
     try {
-      const res = await fetch('https://calvary-newsletter.calvarymediauk.workers.dev/subscribe', {
+      const res = await fetch(SUBSCRIBE_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, place: 'library' }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -1970,6 +1972,8 @@ export default function Home() {
           reader is signed in and has something started: no skeleton, no reserved space. It reads
           the reader's own records only, and takes story facts from the index this page holds. */}
       {user && <ContinueReadingRow key={user.uid} uid={user.uid} allStories={allStories} />}
+      {/* MKT-1 — a proposal, off until Ikenna rules on it (NEWSLETTER_CARD_ON). */}
+      <NewsletterCard />
 
       {/* Square Banner — desktop only */}
       <div className="sq-banner-desktop">

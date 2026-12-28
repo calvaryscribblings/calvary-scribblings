@@ -152,8 +152,8 @@ test('the story page: Save for offline and Gift this story in one ink-gold group
   await expect(gift).toHaveText('Gift this story');
   await everyWidth(page, async () => {}, async (width) => {
     const group = page.locator('[data-story-pills]');
-    const pills = group.locator('button');
-    await expect(pills).toHaveCount(2);
+    const pills = group.locator('button').filter({ visible: true });
+    await expect(pills).toHaveCount(3);   // MKT-1: Share is the third
     const [a, b] = [await pills.nth(0).boundingBox(), await pills.nth(1).boundingBox()];
     const overlap = !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
     expect(overlap, `pills overlap at ${width}`).toBe(false);

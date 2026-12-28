@@ -20,6 +20,9 @@ import { handleStatusLine, HANDLE_COPY } from '../lib/handle';
 import { AGE_COPY } from '../lib/age';
 import HandleField, { readHandleOwner, useHandleCheck } from './HandleField';
 import { markSignupInFlight } from '../lib/profileCompletion';
+import { answerYes, joinIfDue } from '../lib/newsletterAccount';
+import { recordSource } from '../lib/arrivalStore';
+import NewsletterTick from './NewsletterTick';
 import { appleNameFrom, APPLE_PROVIDER_ID, APPLE_SCOPES, APPLE_COPY, APPLE_WEB_READY } from '../lib/appleSignIn';
 
 // postAuthMail MOVED to app/lib/authMail.js in R9.5, unchanged apart from the status fields
@@ -51,6 +54,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [dob, setDob] = useState('');
   const [handle, setHandle] = useState('');
+  const [wantsNews, setWantsNews] = useState(false);   // MKT-1: never ticked for them
   const [handleCheck, setHandleCheck] = useHandleCheck(handle, { enabled: mode === 'register' });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -71,6 +75,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
         if (user.emailVerified && !welcomeSentRef.current) {
           welcomeSentRef.current = true;
           clearInterval(pollingRef.current);
+          joinIfDue(user);   // MKT-1: the address is confirmed, so a yes at sign-up can join now
           // The welcome note is a courtesy sent AFTER verification has already
           // succeeded, so a failure here must not hold the modal open in front
           // of a reader who is, by this point, fully signed in and verified.
@@ -107,12 +112,12 @@ export default function AuthModal({ onClose, skipVerify = false }) {
         // a failed verification mail keeps the (complete) account and points at Resend.
         const { getApp } = await import('firebase/app');
         const db = getDatabase(getApp());
-        let mailError = null;
+        let mailError = null, joined = null;
         // While this runs, the account exists before its profile does; the completion step
         // (ProfileCompletion) must not mistake it for a reader with no identity.
         const settle = markSignupInFlight();
         try {
-          ({ mailError } = await registerAccount({ email, password, name, dob, handle }, {
+          ({ mailError, user: joined } = await registerAccount({ email, password, name, dob, handle }, {
             readHandleOwner,
             createUser: (e, p) => createUserWithEmailAndPassword(auth, e, p),
             setDisplayName: (u, displayName) => updateProfile(u, { displayName }),
@@ -149,6 +154,9 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           return;
         }
         settle();
+        // MKT-1: the account is complete. A yes is its own write after it, never waited for.
+        if (wantsNews) answerYes(joined, 'sign-up');
+        recordSource(joined);
         if (mailError) console.error('[AuthModal] verification mail failed:', mailError);
 
         if (skipVerify) { onClose(); return; }
@@ -410,6 +418,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           display: grid;
           grid-template-columns: 1fr 1fr;
           gap: 0.75rem;
+          align-items: end;   /* "Confirm password" takes two lines on a phone: the boxes still line up */
         }
 
         .auth-label {
@@ -417,7 +426,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
           font-size: 0.68rem;
           letter-spacing: 0.18em;
           text-transform: uppercase;
-          color: rgba(255,255,255,0.32);
+          color: rgba(255,255,255,0.6);
           margin-bottom: 0.4rem;
           font-family: 'Cormorant Garamond', Georgia, serif;
           font-weight: 500;
@@ -464,7 +473,7 @@ export default function AuthModal({ onClose, skipVerify = false }) {
         .auth-hint {
           font-size: 0.7rem;
           font-weight: 500;
-          color: rgba(255,255,255,0.18);
+          color: rgba(255,255,255,0.6);
           margin-top: 0.3rem;
           font-style: italic;
           font-family: 'Cormorant Garamond', Georgia, serif;
@@ -732,6 +741,8 @@ export default function AuthModal({ onClose, skipVerify = false }) {
                     <div className="auth-hint">{AGE_COPY.hint}</div>
                   </div>
                 )}
+
+                {mode === 'register' && <NewsletterTick id="auth-news" checked={wantsNews} onChange={setWantsNews} />}
 
                 <button className="auth-btn" onClick={handleSubmit} disabled={loading}>
                   {loading ? 'Please wait...' : buttonLabels[mode]}

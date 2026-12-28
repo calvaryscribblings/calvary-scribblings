@@ -49,14 +49,14 @@ export default function HandleField({ id = 'handle', value, onChange, check, inp
           font-family: 'Cormorant Garamond', Georgia, serif;
         }
         input.hf-input { padding-left: 1.75rem; }
-        .hf-help { color: rgba(255,255,255,0.42) !important; }
+        .hf-help { color: rgba(255,255,255,0.6) !important; }
         .hf-status {
           font-size: 0.74rem; margin-top: 0.35rem; min-height: 1.1em;
           font-family: 'Cormorant Garamond', Georgia, serif;
         }
         .hf-status[data-tone='good'] { color: #86efac; }
         .hf-status[data-tone='bad'] { color: #fca5a5; }
-        .hf-status[data-tone='quiet'] { color: rgba(255,255,255,0.4); font-style: italic; }
+        .hf-status[data-tone='quiet'] { color: rgba(255,255,255,0.6); font-style: italic; }
       `}</style>
       <label className={labelClassName} htmlFor={id}>{label}</label>
       <div className="hf-wrap">

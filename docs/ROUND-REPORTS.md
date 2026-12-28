@@ -4,6 +4,73 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## MKT-1: see where readers come from, and keep them (28 Dec 2026)
+
+Part 1 went live first (`8edeb808`, served 05:57). Parts 5, 4, 3 and 2 went live together later the same
+day, with the four fixes Ikenna ruled on seeing the pictures: the merge of `claude/mkt-1`, after its rules and
+the newsletter Worker.
+
+### Live: active readers (part 1)
+
+`/admin/analytics` read the whole `storyReads` node, which the rules allowed only story by story, and one
+refused source failed every active-reader card. The two founders now have a read on the node. Accounts are
+dated by `joinDate`, then `createdAt`. The captions say what is true now, the platform card reads
+`story_clients`, and a card shows members by tier. The founders and the live test reader are left out.
+
+Counts on 28 December: 352 accounts, 111 of them undated. Active in the last 7 days: 95 (12 signed in,
+83 signed out). Last 30 days: 405 (30 and 375). Members: 7 (4 Gold, 3 Platinum). Newsletter: 51 addresses, 35
+belonging to an account.
+
+| Joined | Accounts | Read a story | Active in week four |
+|---|---|---|---|
+| July | 24 | 50% | 1 of 24 |
+| August | 23 | 74% | 0 of 23 |
+| September | 10 | 50% | 0 of 10 |
+| October | 8 | 75% | 0 of 8 |
+| November | 13 | 46% | 0 of 13 |
+| December | 14 | 29% | none due yet |
+
+`node scripts/compute-metrics.mjs` prints them again (read-only, counts only). Week four is days 28 to 34.
+
+### Live: parts 5, 4, 3 and 2
+
+| Part | Commit | Needed, before the push |
+|---|---|---|
+| 5. Newsletter on Fifty to One's full and closed cards | `c003fc5a` | nothing |
+| 4. The newsletter when someone joins | `b16bfed3` | part 5, the rules, the newsletter Worker |
+| 3. Sharing a story | `64c7d2a2` | nothing |
+| 2. Where readers come from | `7a1ef4b8` | part 4, the rules, the privacy page's date |
+
+- **Part 4.** `users_private/{uid}/newsletter` keeps the answer, its date, place and words. The Worker reuses a
+  reader's row when they rejoin, and unsubscribing stops every row with that address. Upload with
+  `scripts/workers/upload-newsletter.mjs` only. The library card asks an account from 30 days old
+  (`CARD_AFTER_MS`), once. A yes or a no there, or at sign-up, also keeps the story-end box from asking.
+- **Part 3.** `app/lib/storyMeta.js` holds the link, the canonical address and the words. Share in the row
+  is a 36px circle at every width, one control: with its word the group was 402px, which left the back link 222px
+  of 616 at 820 and 1280. A story with `readerMode` forwards to `/reader`, so its row is never seen for long.
+- **Part 2.** `app/lib/sources.js` says what is kept and where: `source_labels`, `arrivals`, `signup_sources`.
+  A site can be `unknown`: a reader who moved between pages without accepting cookies, where nothing still
+  knows. Counting has no start date to set: it begins at the first label made or the first record kept.
+- `/privacy` said the site used Google Analytics. Nothing loads it; the sentence is gone.
+
+- **Fixes after the pictures:** the icon-only Share; "Inspiring Story by" in search results; the library card on;
+  and the sign-up form's boxes and contrast, the story footer's side padding, the quiz card's heading on phones,
+  the cookie notice's link (now `/privacy`) and the label maker's two buttons.
+Pictures: branch `review/mkt-1`, folder `review/mkt-1/` (never merged).
+
+Proved: rules 877, ci 2195, newsletter 128, account 217 and 33 on the emulator, account pages 8, Apple 12,
+gifts screens 38, Fifty to One 46 (form) and 172 (emulator), analytics 3, this round's own 26, lint at its
+baseline. One build from the live catalogue: 278 story pages, 269 with a trailer quote and 9 without, all with the
+right canonical link and words. On the same build, the CI steps the Gateway doors failure had skipped: Fifty to
+One 34, print and copy 20, cookie notice 36, story responses 15, designed states 17.
+
+### Watch
+
+CI on `8edeb808`: "rules and hygiene" passed. "Reader tests" failed at the Gateway doors step, the
+slow-runner cap on live reads that COOKIE-1 recorded, so the steps after it in that job did not run.
+
+---
+
 ## FTO-4.1: round two (25 to ten), and the panel's ties recorded (10 Dec 2026)
 
 Live at 17:23 (`f9e23123`). The deploy emailed nobody: the first mail tick on the new build (17:28)

@@ -25,6 +25,7 @@ import { OPENS_MS } from '../lib/fiftyToOne.js';
 import { CONSENTS, LIMITS, RULES_VERSION, checkManuscript, countWords, validateEntryFields, MANUSCRIPT_REASONS, encodeEntryBody } from '../lib/fiftyToOneEntry.js';
 import { COUNTRY_NAMES } from '../lib/bookstore/countries.js';
 import { ENTRY_COPY as C, MANUSCRIPT_MESSAGES, SEND_MESSAGES, FIELD_MESSAGES, fieldMessage, londonReceived, fileSize, sendMessage } from '../lib/fiftyToOneCopy.js';
+import NewsletterAsk from './NewsletterAsk';
 import { usePublicState, useWindowOpened } from './usePublicState.js';
 
 const COUNTRIES = Object.entries(COUNTRY_NAMES).sort((a, b) => a[1].localeCompare(b[1], 'en-GB'));
@@ -65,8 +66,8 @@ export default function EntrySection({ initial, children }) {
   if (test || pub === 'open') {
     return <EntryFlow user={user} authLoading={loading} me={me} test={test} />;
   }
-  if (pub === 'full') return <Card state="full" title={C.fullTitle}><p className="fto-card-body">{C.fullBody}</p></Card>;
-  if (pub === 'closed' && opened) return <Card state="closed" title={C.closedTitle}><p className="fto-card-body">{C.closedBody}</p></Card>;
+  if (pub === 'full') return <Card state="full" title={C.fullTitle}><p className="fto-card-body">{C.fullBody}</p><NewsletterAsk /></Card>;
+  if (pub === 'closed' && opened) return <Card state="closed" title={C.closedTitle}><p className="fto-card-body">{C.closedBody}</p><NewsletterAsk /></Card>;
   return children;
 }
 

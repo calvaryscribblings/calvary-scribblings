@@ -7,10 +7,11 @@ import { reconnectDatabase } from '../../lib/useReliable';
 import Unavailable from '../../components/Unavailable';
 import { BADGES } from '../../lib/badges';
 import { FOUNDER_UIDS } from '../../lib/founders';
+import { LabelMaker, SourcesTable } from './Sources';
 import {
   extractActivity, computeActives, computeCohorts,
   computeActivation, computeHonestReads, accountMadeAt, countMembers, platformSplit,
-  testReaderUids, undatedAccounts, withoutReaders,
+  testReaderUids, sourceRows, undatedAccounts, withoutReaders,
 } from '../../lib/analyticsMetrics';
 
 const ADMIN_EMAIL = 'ikennaworksfromhome@gmail.com';
@@ -73,6 +74,7 @@ const s = {
 
 // coverage-caption text reused as the dashboard's honesty layer
 const COVERAGE = {
+  sources: 'Labels from ?via= links, and the website a new account came from. Arrivals are visits, not people. All time. Week four is days 28 to 34, counted once it is over.',
   active:      'Active = read a story, took a quiz, commented, posted, earned a badge or a reward. Rolling windows; the range selector doesn’t apply. Signed-out readers are counted by device, so one person on two devices is two. A story read again counts only for signed-in readers.',
   dau:         'Different readers active on each UTC day, last 30 days. A read is dated once per story per reader, so going back to a story adds only a signed-in reader’s latest day.',
   registered:  (n) => `Every account with a profile. New accounts are dated by joinDate, then createdAt. ${neither(n)}`,
@@ -283,7 +285,6 @@ export default function AnalyticsPage() {
   useEffect(() => {
     if (!isAdmin) return;
     fetchAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
   async function fetchAll() {
@@ -302,8 +303,8 @@ export default function AnalyticsPage() {
       }
     };
 
-    const keys = ['stories', 'submissions', 'streaks', 'badges', 'users', 'points', 'payouts', 'storyReads', 'comments', 'squarePosts', 'openPages', 'clients'];
-    const paths = ['cms_stories', 'quiz_submissions', 'userStreaks', 'userBadges', 'users', 'points', 'payout_requests', 'storyReads', 'comments', 'square_posts', 'open_pages', 'story_clients'];
+    const keys = ['stories', 'submissions', 'streaks', 'badges', 'users', 'points', 'payouts', 'storyReads', 'comments', 'squarePosts', 'openPages', 'clients', 'sourceLabels', 'arrivals', 'signupSources'];
+    const paths = ['cms_stories', 'quiz_submissions', 'userStreaks', 'userBadges', 'users', 'points', 'payout_requests', 'storyReads', 'comments', 'square_posts', 'open_pages', 'story_clients', 'source_labels', 'arrivals', 'signup_sources'];
     const results = await Promise.all(paths.map(fetchPath));
 
     const next = {}, errs = {};
@@ -325,6 +326,9 @@ export default function AnalyticsPage() {
   const activityErr = activityErrKey ? errors[activityErrKey] : undefined;
   const activityErrPath = activityErrKey ? ACTIVITY_PATHS[activityErrKey] : undefined;
 
+  const SOURCE_PATHS = { users: 'users', sourceLabels: 'source_labels', arrivals: 'arrivals', signupSources: 'signup_sources' };
+  const sourcesErrKey = Object.keys(SOURCE_PATHS).find((k) => errors[k]);
+
   const metrics = useMemo(() => {
     if (!fetched) return null;
     // The founders and the live test reader are in none of the cards that know who did what.
@@ -341,6 +345,7 @@ export default function AnalyticsPage() {
     const activation  = computeActivation(raw, activity);
     const honestReads = computeHonestReads(activity, titleFor);
     const undated     = undatedAccounts(raw.users);
+    const sources     = sourceRows(raw, activity, now);
     const members     = raw.users ? countMembers(raw.users) : null;
     const platforms   = platformSplit(raw.clients, cutoff ? new Date(cutoff).toISOString().slice(0, 10) : '');
 
@@ -496,7 +501,7 @@ export default function AnalyticsPage() {
       : [];
 
     return {
-      actives, cohorts, activation, honestReads, undated, members, platforms,
+      actives, cohorts, activation, honestReads, sources, undated, members, platforms,
       registeredTotal, newSignups, commentsInRange, squarePostsInRange,
       attemptsPerStory, tierDist, hardballPassRate, completion,
       streakDist, badgeDist, storiesPerUser, selfReads, totalScribbles, pendingPayouts,
@@ -615,7 +620,17 @@ export default function AnalyticsPage() {
 
             {/* ─── B. RETENTION & HABIT ─────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>B · Retention & Habit</div>
+              <div style={s.sectionTitle}>B · Where readers come from</div>
+              <div style={{ ...s.card, marginBottom: '1rem' }}>
+                <LabelMaker labels={fetched?.sourceLabels} onMade={(l) => setRaw((f) => ({ ...f, sourceLabels: { ...f.sourceLabels, [l]: { at: Date.now() } } }))} />
+              </div>
+              <Card title="Sources" err={sourcesErrKey ? errors[sourcesErrKey] : activityErr} errPath={sourcesErrKey ? SOURCE_PATHS[sourcesErrKey] : activityErrPath}>
+                <SourcesTable rows={m.sources} note={COVERAGE.sources} />
+              </Card>
+            </div>
+
+            <div style={s.section}>
+              <div style={s.sectionTitle}>C · Retention & Habit</div>
               <div style={s.grid2}>
                 <Card title="Registered cohort retention" coverage={COVERAGE.cohortReg(m.undated)} err={errors.users || activityErr} errPath={errors.users ? 'users' : activityErrPath}>
                   <CohortTable rows={m.cohorts.registered} emptyNote="No account has a joinDate or a createdAt." />
@@ -631,7 +646,7 @@ export default function AnalyticsPage() {
 
             {/* ─── C. CONTENT & READS ───────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>C · Content & Reads</div>
+              <div style={s.sectionTitle}>D · Content & Reads</div>
               <div style={s.grid2}>
                 <Card title="Verified unique reads · per story" coverage={COVERAGE.ledgerReads} err={errors.storyReads} errPath="storyReads">
                   {m.honestReads.rows.length
@@ -660,7 +675,7 @@ export default function AnalyticsPage() {
 
             {/* ─── D. ENGAGEMENT BREADTH ────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>D · Engagement Breadth</div>
+              <div style={s.sectionTitle}>E · Engagement Breadth</div>
               <div style={s.grid2}>
                 <Card title="Social activity · in range" coverage={COVERAGE.breadth} err={errors.comments || errors.squarePosts} errPath={errors.comments ? 'comments' : 'square_posts'}>
                   <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
@@ -683,7 +698,7 @@ export default function AnalyticsPage() {
 
             {/* ─── E. QUIZ PERFORMANCE ──────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>E · Quiz Performance</div>
+              <div style={s.sectionTitle}>F · Quiz Performance</div>
               <div style={s.grid2}>
                 <Card title="Attempts per story · top 10" coverage={COVERAGE.attempts} err={errors.stories} errPath="cms_stories">
                   {m.attemptsPerStory?.length
@@ -720,7 +735,7 @@ export default function AnalyticsPage() {
 
             {/* ─── F. REWARDS ECONOMY ───────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>F · Rewards Economy</div>
+              <div style={s.sectionTitle}>G · Rewards Economy</div>
               <div style={s.grid2}>
                 <Card title="Total Scribbles · balance sum" coverage={COVERAGE.scribbles} err={errors.points} errPath="points">
                   <div style={{ ...s.bigNum, color: '#fcd34d' }}>{(m.totalScribbles ?? 0).toLocaleString('en-GB')}</div>
@@ -735,7 +750,7 @@ export default function AnalyticsPage() {
 
             {/* ─── G. MEMBERSHIP ────────────────────────────────────────── */}
             <div style={s.section}>
-              <div style={s.sectionTitle}>G · Membership</div>
+              <div style={s.sectionTitle}>H · Membership</div>
               <div style={s.grid2}>
                 <Card title="Members now" coverage={COVERAGE.members} err={errors.users} errPath="users">
                   <div style={{ display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>

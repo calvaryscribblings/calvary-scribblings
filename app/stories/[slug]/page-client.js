@@ -35,6 +35,7 @@ import GiftPill from '../../components/gifts/GiftPill';
 import { STORY_PILLS_CSS } from '../../lib/storyPills';
 import { OpenBookIcon } from '../../components/gifts/GiftIcons';
 import SaveForOffline from '../../components/SaveForOffline';
+import ShareStory from '../../components/ShareStory';
 import { requestStory, bodyOf } from '../../lib/story';
 import { useGatePreview, readGatePreview } from '../../lib/gatePreview';
 import { lockedForFirstPaint, lockScript } from '../../lib/storyLock';
@@ -1343,10 +1344,14 @@ useEffect(() => {
            so the row stays put; only the footer rises with the story-closed beat. */
         .story-footer { opacity: 0; transform: translateY(12px); transition: opacity 700ms ease 1500ms, transform 700ms ease 1500ms; }
         main.story-closed .story-footer { opacity: 1; transform: translateY(0); }
+        /* MKT-1: it arrives with the footer's beat, and is there at once for a keyboard. */
+        .story-share-end { background: #f0ead8; max-width: 680px; margin: 0 auto; padding: 0 2rem 3rem; box-sizing: border-box; display: flex; justify-content: center; opacity: 0; transition: opacity 700ms ease 1500ms; }
+        main.story-closed .story-share-end { opacity: 1; }
+        .story-share-end:focus-within { opacity: 1; transition: none; }
         @media (prefers-reduced-motion: reduce) {
           .lp-rule { transform: scaleX(1); transition: none; }
           .lp-orn { opacity: 1; transition: none; }
-          .story-footer { opacity: 1; transform: none; transition: none; }
+          .story-footer, .story-share-end { opacity: 1; transform: none; transition: none; }
         }
         .story-badge-footer { display: inline-block; font-size: 0.62rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; padding: 0.25em 0.8em; border: 1px solid ${accentColor}; color: ${accentColor}; border-radius: 2px; }
         .back-to-top { position: fixed; bottom: 2rem; right: 2rem; width: 44px; height: 44px; border-radius: 50%; background: rgba(124,58,237,0.85); border: 1px solid rgba(168,85,247,0.4); color: #f5f0e8; font-size: 1.1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px); transition: opacity 0.3s ease, transform 0.3s ease; z-index: 998; box-shadow: 0 4px 20px rgba(124,58,237,0.4); }
@@ -1398,6 +1403,7 @@ useEffect(() => {
         @media (max-width: 640px) {
           .hero-cover-panel { width: 100px; height: 145px; bottom: 0; right: 4%; z-index: 3; }
           .story-body { padding: 2.5rem 1.2rem 4rem; }
+          .story-footer { padding-left: 1.2rem; padding-right: 1.2rem; }
           .hero-content { padding: 2rem 1.2rem 2.5rem 1.2rem; padding-right: calc(4% + 100px + 20px); }
           .story-hero::before { height: 96px; background: linear-gradient(to bottom, #0a0a0a 0, #0a0a0a 48px, rgba(10,10,10,0) 96px); }
           .prose { font-size: 1.05rem; }
@@ -1523,6 +1529,8 @@ useEffect(() => {
     onSignIn={() => setShowAuthModal(true)}
     sheetStory={{ slug, title: story.title, author: story.author, cover: story.coverSmall || story.cover || story.coverImage || null, kind: `${displayCategory}${displaySubcategory ? ` · ${displaySubcategory}` : ''}` }}
   />}
+  {/* MKT-1: Share ends the group; on a phone it sits on the back link's line (lib/storyPills.js) */}
+  {!proof && <ShareStory slug={slug} title={story.title} variant="icon" />}
   </span>
 </div>
               <div className={`prose${isPoetry ? '' : ' has-dropcap'}${isVerse ? ' is-verse' : ''}`} id="story-content" dangerouslySetInnerHTML={{ __html: tagParagraphs(tagSubheads(story.content || '<p>Content coming soon.</p>')) }} />
@@ -1559,6 +1567,11 @@ useEffect(() => {
                 {displaySubcategory || displayCategory}
               </span>
             </div>
+            {/* MKT-1: after the closing, which finishes untouched above it. Not while the story is
+                locked: only its opening is on the page. */}
+            {!proof && gateSettled && gate?.access !== 'preview' && !story.contentIsPreview && (
+              <div className="story-share-end"><ShareStory slug={slug} title={story.title} variant="end" /></div>
+            )}
           </main>
         </div>
         {!proof && <ExerciseSection slug={slug} />}

@@ -440,6 +440,11 @@ jobs:
         run: npx playwright test -c tests/gateway/playwright.config.mjs
         if: ${{ !cancelled() }}
 
+      # MKT-1 — every story page this job built names its canonical address and carries its trailer quote.
+      - name: Story links
+        run: npm run test:story-links
+        if: ${{ !cancelled() }}
+
       # FTO-1 — /fifty-to-one at 390 and 1440 px: sections in order, no sideways scroll, the five
       # judges, the hero button by the clock. Every request but the harness and Google Fonts is
       # refused in the browser, so nothing reaches production.

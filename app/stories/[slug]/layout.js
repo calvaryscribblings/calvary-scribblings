@@ -1,6 +1,7 @@
 import { stories } from '../../lib/stories';
 import { hasStaticPage } from '../../lib/storyAccess';
 import { buildRead } from '../../lib/build-read.mjs';
+import { storyUrl, storyWords } from '../../lib/storyMeta.js';
 // The generator's own canvas constant, imported rather than transcribed so the declared
 // og:image size cannot drift from the size the renderer actually produces. layout.mjs is pure
 // frozen constants with no imports of its own, so this pulls no build machinery into the app.
@@ -72,7 +73,8 @@ export async function generateMetadata({ params }) {
     if (rec) story = { id: slug, ...rec };
   }
   if (!story) return {};
-  const url = `https://calvaryscribblings.co.uk/stories/${slug}`;
+  const url = storyUrl(slug);
+  const words = storyWords(story);   // MKT-1: the trailer quote, where there is one
   const image = `https://og.calvaryscribblings.co.uk/?slug=${slug}`;
   // THE DECLARED SIZE MUST BE THE FILE'S REAL SIZE, and for four months it was not: this
   // said 1200 × 675 while every generated cover is CANVAS — 1600 × 2400. The 1200 × 675 was
@@ -101,10 +103,12 @@ export async function generateMetadata({ params }) {
     : { url: image, alt: story.title };
   return {
     title: `${story.title} — Calvary Scribblings`,
-    description: `By ${story.author} · ${story.categoryName} · Calvary Scribblings`,
+    description: words.description,
+    // MKT-1: one address per story, whatever label a link to it carries (?via=…)
+    alternates: { canonical: url },
     openGraph: {
       title: story.title,
-      description: `By ${story.author} · ${story.categoryName}`,
+      description: words.card,
       url,
       siteName: 'Calvary Scribblings',
       images: [imageEntry],
@@ -113,7 +117,7 @@ export async function generateMetadata({ params }) {
     twitter: {
       card: 'summary_large_image',
       title: story.title,
-      description: `By ${story.author} · ${story.categoryName}`,
+      description: words.card,
       images: [image],
     },
   };

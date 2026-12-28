@@ -239,12 +239,14 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
   const mcqCount = counts?.mcqs ?? (isReader ? 15 : 10);
   const essayCount = counts?.essays ?? (isReader ? 3 : 2);
   const headerLine = (
-    <div style={{
+    <div className="qz-head" style={{
       display: 'flex',
       alignItems: 'center',
       gap: '0.6rem',
       marginBottom: '0.6rem',
     }}>
+      {/* On a phone "Test your reading" has its own line; the title and its pill go under it. */}
+      <style>{`@media (max-width: 599px) { .qz-head { flex-wrap: wrap; row-gap: 2px !important; } .qz-head::before { content: ''; flex: 0 0 100%; order: 1; } .qz-head > .qz-title, .qz-head > .qz-pill { order: 2; } }`}</style>
       <span style={{ fontSize: '1.1rem' }}>📚</span>
       <span style={{
         fontFamily: 'Cormorant Garamond, Georgia, serif',
@@ -256,7 +258,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
       }}>
         Test your reading
       </span>
-      <span style={{
+      <span className="qz-title" style={{
         fontFamily: 'Cormorant Garamond, Georgia, serif',
         fontSize: '1.05rem',
         color: '#f5f0e8',
@@ -264,7 +266,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
       }}>
         Take the Quiz
       </span>
-      <span style={{
+      <span className="qz-pill" style={{
         fontFamily: 'Cormorant Garamond, Georgia, serif',
         fontSize: '0.65rem',
         fontWeight: 500,

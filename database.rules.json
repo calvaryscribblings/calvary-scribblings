@@ -34,6 +34,42 @@
         ".write": "auth != null && (auth.uid == $uid || auth.uid == 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid == 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')"
       }
     },
+    "source_labels": {
+      ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
+      "$label": {
+        ".write": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1') && !data.exists() && newData.exists()",
+        ".validate": "$label.length <= 32 && $label.matches(/^[a-z0-9]+(-[a-z0-9]+)*$/) && $label !== 'share' && $label !== 'gift' && newData.hasChildren(['at'])",
+        "at": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "arrivals": {
+      ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
+      ".write": false
+    },
+    "signup_sources": {
+      ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['at']) && (newData.child('label').exists() ? !newData.child('site').exists() : newData.child('site').exists())",
+        "label": {
+          ".validate": "newData.isString() && newData.val().length <= 32 && newData.val().matches(/^[a-z0-9]+(-[a-z0-9]+)*$/) && (newData.val() === 'share' || newData.val() === 'gift' || root.child('source_labels').child(newData.val()).exists())"
+        },
+        "site": {
+          ".validate": "newData.isString() && newData.val().length <= 100 && (newData.val() === 'direct' || newData.val() === 'unknown' || newData.val().matches(/^[a-z0-9-]+([.][a-z0-9-]+)+$/))"
+        },
+        "at": {
+          ".validate": "newData.isNumber() && newData.val() > now - 3600000 && newData.val() <= now + 60000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "story_clients": {
       ".read": "auth != null && (auth.uid === 'XaG6bTGqdDXh7VkBTw4y1H2d2s82' || auth.uid === 'GfXFIc0dThZ1cs2SBBQIFao4aSz1')",
       ".write": false
@@ -434,6 +470,28 @@
         "country": {
           ".write": "auth != null && auth.uid === $uid",
           ".validate": "newData.isString() && newData.val().length <= 64"
+        },
+        "newsletter": {
+          ".write": "auth != null && auth.uid === $uid && newData.exists()",
+          ".validate": "newData.hasChildren(['answer', 'at', 'place', 'words'])",
+          "answer": {
+            ".validate": "newData.isBoolean()"
+          },
+          "at": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+          },
+          "place": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z-]{3,20}$/)"
+          },
+          "words": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 300"
+          },
+          "joined": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000 && newData.parent().child('answer').val() === true"
+          },
+          "$other": {
+            ".validate": false
+          }
         },
         "$other": {
           ".validate": false
