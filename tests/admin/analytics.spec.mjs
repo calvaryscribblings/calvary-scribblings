@@ -45,7 +45,7 @@ async function open(page, uid) {
   await page.evaluate((t) => window.__FB_EMULATOR_SIGNIN__(t), await getAuth(app).createCustomToken(uid));
 }
 // a card is the box around its title
-const card = (page, title) => page.getByText(title, { exact: true }).locator('..');
+const card = (page, title) => page.locator(`div:text-is("${title}")`).locator('..');
 
 test('a founder sees every active-reader card, without themselves in it', async ({ page }) => {
   await seed();
