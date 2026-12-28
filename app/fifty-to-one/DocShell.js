@@ -74,7 +74,8 @@ const CSS = `
 .ftd-h2{margin:0;font-size:clamp(26px,2.3vw,32px);font-weight:700;line-height:1.15;color:#2A0B4F}
 .ftd-h2-n{color:#5B23A0}
 .ftd-body{margin:0;font-size:clamp(18px,1.32vw,19px);font-weight:500;line-height:1.55;color:#2D2140}
-.ftd-list{margin:8px 0 0;padding:0 0 0 22px;display:flex;flex-direction:column;gap:4px}
+.ftd-list{margin:8px 0 0;padding:0 0 0 22px;display:block;list-style:disc}
+.ftd-list li+li{margin-top:4px}
 .ftd-strong{font-weight:700;color:#2A0B4F}
 .ftd-end{margin:48px 0 0;display:flex;flex-wrap:wrap;gap:8px 22px;font-size:20px;font-weight:700;line-height:1.4}
 .ftd-arches{display:flex;justify-content:center;height:120px;overflow:hidden}
