@@ -223,7 +223,7 @@ function QuizReview({ submission, quizData }) {
 
 // ── Card surface for each quiz state ─────────────────────────────────────────
 
-function SocialProofLine({ text }) {
+function SocialProofLine({ text, margin = '0 0 1.25rem' }) {
   if (!text) return null;
   return (
     <p style={{
@@ -231,7 +231,7 @@ function SocialProofLine({ text }) {
       fontSize: '0.8rem',
       fontWeight: 500,
       color: LABEL_INK,
-      margin: '0 0 1.25rem',
+      margin,
       lineHeight: 1.5,
     }}>
       {text}
@@ -380,7 +380,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
           </p>
         </div>
         {quizState === 'B' && note({ margin: '0.75rem 0 0' })}
-        <SocialProofLine text={socialProof} />
+        <SocialProofLine text={socialProof} margin="0.75rem 0 0" />
       </div>
     );
   }

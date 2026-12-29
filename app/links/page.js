@@ -476,6 +476,7 @@ const CSS = `
   .cs-lk-orn {
     font-family:var(--lk-serif); font-variant-emoji:text;
     font-size:.9rem; line-height:1; color:var(--lk-gold); opacity:.85;
+    position:relative; top:1.5px;   /* level with the centred capitals */
   }
 
   @media (hover:hover) and (pointer:fine) {
