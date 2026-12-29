@@ -9,6 +9,7 @@ import { useAuth } from '../lib/AuthContext';
 import Navbar from '../components/Navbar';
 import AuthModal from '../components/AuthModal';
 import QuizPill from '../components/QuizPill';
+import CoverImage from '../components/CoverImage';
 import { advertisesQuiz } from '../lib/readerCollection';
 
 const CATEGORY_NAMES = {
@@ -29,16 +30,22 @@ export default function QuizzesPage() {
   // available", which is a claim about the catalogue, not about the read. It is a read now: the
   // skeleton while it loads, <Unavailable> with Retry when it fails (W2), the list when it lands.
   const storiesRead = useReliableLoad(async () => {
-    const snap = await get(ref(db, 'cms_stories'));
+    // QUIZ-3: the index, never cms_stories whole (every story's full text, to draw a list of titles).
+    // The index carries no attempt count, so each listed story's own is read, all together, and the rows
+    // draw once they're in: nothing moves afterwards. A count that can't be read is 0.
+    const snap = await get(ref(db, 'cms_stories_index'));
     if (!snap.exists()) return [];
-    const list = Object.entries(snap.val())
+    const listed = Object.entries(snap.val())
       // R7.3 §A: the collection's quizzes are not takeable anywhere, so listing them
       // here would send a reader to a story page whose quiz card no longer renders.
       // The records stay in the database; this index just stops pointing at them.
       .filter(([, s]) => advertisesQuiz(s))
-      .map(([slug, s]) => ({ ...s, slug }))
-      .sort((a, b) => (b.quizMeta?.attemptCount ?? 0) - (a.quizMeta?.attemptCount ?? 0));
-    const nameMap = await resolveAuthorNames(list);
+      .map(([slug, s]) => ({ ...s, slug }));
+    const [counts, nameMap] = await Promise.all([
+      Promise.all(listed.map(({ slug }) => get(ref(db, `cms_stories/${slug}/quizMeta/attemptCount`)).then((c) => Number(c.val()) || 0, () => 0))),
+      resolveAuthorNames(listed),
+    ]);
+    const list = listed.map((s, i) => ({ ...s, attempts: counts[i] })).sort((a, b) => b.attempts - a.attempts);
     return withCurrentAuthorNames(list, nameMap);
   }, []);
   const stories = storiesRead.phase === 'ready' || storiesRead.data ? storiesRead.data : null;
@@ -114,8 +121,8 @@ export default function QuizzesPage() {
                 const completed = sub?.hardballPassed === true;
                 const userTier = completed ? (sub?.tier ?? null) : null;
                 const scorePct = completed ? (sub?.totalPercent ?? null) : null;
-                const reward = s.quizMeta?.scribblesReward ?? 50;
-                const attempts = s.quizMeta?.attemptCount ?? 0;
+                const reward = s.quiz?.scribblesReward ?? 50;
+                const attempts = s.attempts;
                 const catName = s.categoryName ?? CATEGORY_NAMES[s.category] ?? '';
 
                 return (
@@ -132,8 +139,8 @@ export default function QuizzesPage() {
                     onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'; }}
                   >
                     <div style={{ position: 'relative', flexShrink: 0 }}>
-                      <img src={s.cover} alt={s.title}
-                        style={{ width: 56, height: 72, objectFit: 'cover', borderRadius: 6, display: 'block' }} />
+                      <CoverImage cover={s.cover} coverSizes={s.coverSizes} coverHash={s.coverHash} alt={s.title}
+                        width={56} height={72} sizes="56px" radius={6} style={{ display: 'block' }} />
                     </div>
                     <QuizPill hasQuiz={true} userTier={userTier} scorePct={scorePct}
                       scribblesReward={reward} locked={locked} />
