@@ -27,6 +27,28 @@ const FILTER_LABELS = { all: 'All', unattempted: 'Unattempted', completed: 'Comp
 
 // The banner needs the reader's clock, so the static page can't draw it; the title waits with it, and nothing
 // is pushed down when it comes.
+// WIN-4, ruling 94: the row. From 600 up it is the row it was. Under 600 the title takes the width up to the
+// pill (4.25rem inside the row's own padding clears the widest, Platinum), on up to two lines; under it the writer; under that one line with the
+// category, the attempts and the Scribbles, wrapping if it must. A row with a one-line title stays 98 high.
+const ROW_CSS = `
+  .qzr { display:flex; align-items:center; gap:1rem; position:relative; padding:0.75rem 5.5rem 0.75rem 0.75rem; }
+  .qzr-body { display:contents; }
+  .qzr-words { flex:1; min-width:0; }
+  .qzr-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:0.3rem; }
+  .qzr-by { display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; }
+  .qzr-side { flex-shrink:0; text-align:right; }
+  .qzr-tries { margin-bottom:0.25rem; }
+  @media (max-width:599px) {
+    .qzr { padding-right:0.75rem; }
+    .qzr-body { display:block; flex:1; min-width:0; line-height:0; }
+    .qzr-words, .qzr-by { display:contents; }
+    .qzr-title { white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere;
+      line-height:1.25; padding-right:4.25rem; margin-bottom:0.1rem; }
+    .qzr-writer { display:block; line-height:1.4; margin-bottom:0.15rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .qzr-side { display:inline; }
+    .qzr-cat, .qzr-tries, .qzr-earn { display:inline-block; white-space:nowrap; line-height:1.4; margin:0 0.5rem 0 0; }
+  }
+`;
 const noSubscribe = () => () => {};
 const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
 
@@ -114,10 +136,10 @@ export default function QuizzesPage() {
 
     return (
       <a key={s.slug} href={`/stories/${s.slug}`}
+        className="qzr"
         style={{
-          display: 'flex', alignItems: 'center', gap: '1rem', position: 'relative',
           // STORY-W1, ruling 324: the pill sits on the row, never on the cover.
-          textDecoration: 'none', padding: '0.75rem', paddingRight: '5.5rem',
+          textDecoration: 'none',
           borderRadius: 10, background: 'rgba(255,255,255,0.03)',
           border: '1px solid rgba(255,255,255,0.07)',
           transition: 'background 0.2s, border-color 0.2s',
@@ -132,16 +154,15 @@ export default function QuizzesPage() {
         <QuizPill hasQuiz={true} userTier={userTier} scorePct={scorePct}
           scribblesReward={reward} locked={locked} />
 
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            marginBottom: '0.3rem' }}>
+        <div className="qzr-body">
+        <div className="qzr-words">
+          <div className="qzr-title" style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>
             {s.title}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.45)' }}>{s.author}</span>
+          <div className="qzr-by">
+            <span className="qzr-writer" style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.6)' }}>{s.author}</span>
             {catName && (
-              <span style={{
+              <span className="qzr-cat" style={{
                 fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.07em',
                 textTransform: 'uppercase', padding: '0.1rem 0.4rem', borderRadius: 3,
                 background: 'rgba(124,58,237,0.2)', color: '#c4b5fd',
@@ -152,15 +173,16 @@ export default function QuizzesPage() {
           </div>
         </div>
 
-        <div style={{ flexShrink: 0, textAlign: 'right' }}>
-          <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.25)', marginBottom: '0.25rem' }}>
+        <div className="qzr-side">
+          <div className="qzr-tries" style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.6)' }}>
             {attempts.toLocaleString()} {attempts === 1 ? 'attempt' : 'attempts'}
           </div>
           {!completed && !locked && (
-            <div style={{ fontSize: '0.7rem', color: '#a78bfa', fontWeight: 600 }}>
+            <div className="qzr-earn" style={{ fontSize: '0.7rem', color: '#a78bfa', fontWeight: 600 }}>
               +{reward} Scribbles
             </div>
           )}
+        </div>
         </div>
       </a>
     );
@@ -173,7 +195,7 @@ export default function QuizzesPage() {
         <div style={{ maxWidth: 760, margin: '0 auto', padding: '2.5rem 4%' }}>
 
           <div className="qzs-banner"><ProgramBanner inset={false} /></div>
-          <style>{'.qzs-banner:not(:empty) { margin-bottom: 2rem; }'}</style>
+          <style>{'.qzs-banner:not(:empty) { margin-bottom: 2rem; }' + ROW_CSS}</style>
 
           <div style={{ marginBottom: '2rem', visibility: hydrated ? 'visible' : 'hidden' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#fff', margin: '0 0 0.4rem' }}>Quizzes</h1>
