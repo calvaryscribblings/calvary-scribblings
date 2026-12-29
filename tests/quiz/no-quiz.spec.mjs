@@ -92,6 +92,8 @@ async function wire(page, rule = () => ({})) {
   const asked = [];
   const sent = new Set();
   await page.routeWebSocket(/\/\.ws\?/, (ws) => {
+    // The emulator's socket, or none: a database anywhere else is never connected to.
+    if (!['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)) { ws.close(); throw new Error('a socket tried to leave this machine'); }
     const server = ws.connectToServer();
     const pathOf = new Map();
     ws.onMessage((m) => {
