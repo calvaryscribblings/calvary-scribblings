@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { alsoScoredLine } from '../lib/editionWords';
 
 const TIER_STYLES = {
   platinum: { color: '#c8daea', glow: 'rgba(200,218,234,0.3)', label: 'Platinum' },
@@ -383,6 +384,11 @@ export default function QuizResultAnimation({ result, onDone }) {
               }}>
                 {result.editionOnly ? 'Added to your edition score' : 'Added to your wallet'}
               </div>
+              {result.alsoEdition && (
+                <div data-also-edition style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1.05rem', color: 'rgba(240,234,216,0.75)', marginTop: '0.5rem' }}>
+                  {alsoScoredLine(result.alsoEdition.id, result.alsoEdition.points)}
+                </div>
+              )}
               <Particles visible={phase === 3} />
             </div>
           )}

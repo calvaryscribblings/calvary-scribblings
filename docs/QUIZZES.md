@@ -22,7 +22,8 @@ the app shows no quiz.
 | It is not in the Book Reader collection (`readerMode` or `bookReader`); a bound book has no quiz. | same; `app/lib/readerCollection.js` |
 | `cms_quizzes/{slug}` exists and has `approvedAt`. | same |
 
-No membership, free-week or freshness check applies.
+Whether the story is locked to the reader doesn't change this table. It decides whether their **read**
+counts (below).
 
 **The website's card follows the same table** (`app/components/QuizCard.js`). It draws nothing until an
 approved quiz has been read, and, for a signed-in reader, until the read ledger and their submission
@@ -34,16 +35,32 @@ have both answered. So a story with no quiz, or a draft, shows no card and nothi
 - A fault in the card stays in the card: its place says "This part didn’t load.", with Try again
   (`app/components/FaultBoundary.js`), and the story stays.
 - `/quizzes` lists from `cms_stories_index`, plus each listed story's `quizMeta/attemptCount`. It never
-  reads `cms_stories` whole.
+  reads `cms_stories` whole. Since WIN-3 it opens with Home's programme banner whenever Home shows it
+  (`app/components/ProgramBanner.js`), and a reader who isn't a member sees first the quizzes they can
+  take (open to everyone now, or already taken by them), newest first, then "From the archive" and the
+  rest. A member sees one list.
 
-**The gate: the read ledger.** A reader may take the quiz once `storyReads/{slug}/{uid}` exists
-(ruling, 28 Nov).
+**The gate: a read that counts.** `storyReads/{slug}/{uid}` must exist (ruling, 28 Nov), and the read must
+count (ruling 87, 29 Dec, WIN-3): **the story was open to everyone when the read was made, or this reader
+can open the whole story now.** One function decides it for the server and the card, `readCounts()` in
+`app/lib/quizAttempt.js`, on the site's own access rule (`grantFor`, `app/lib/storyAccess.js`).
+
+- **Counts:** a read from before 30 September 2026, or from the story's free week; any read of a poem or
+  a Spotlight; any read by a member, a day-pass holder or someone given the story, while they are one.
+- **Doesn't:** a read made on the preview of a locked story. The entry is still written, and reads, read
+  counts and analytics are unchanged.
+- **An attempt already under way can always be finished**, whatever has happened to the story since.
+- The entry's value is the time of the read (ms). The server settles the question from that and the
+  story when it can. Only when it can't does it read the membership and the gift, as `/api/story` does;
+  if those reads fail it answers `502 unavailable`, never `unread`.
 
 - `/api/hit` writes that entry, and nothing else may. It claims it once the reader has really
   started the story: 12 seconds in the foreground or 25% scrolled on the story page, the first
   page turn in the reader. The app already calls `/api/hit` for every story it opens.
-- `hardball` and `submit` refuse a reader without the entry: `403 unread`.
-- `status` answers `read: false`. A card shows its locked state and can listen to
+- `hardball` and `submit` refuse a reader without a read that counts: `403 unread`.
+- `status` answers `read: false`, and `locked: true` when the story itself is locked to this reader.
+  Locked: the card says "The quiz opens with the story.", with no button. Not locked, only unread: the
+  card shows "Read the story first to unlock the quiz." and can listen to
   `storyReads/{slug}/{uid}` to open in place once `/api/hit` has claimed it.
 
 ## 2. Where a quiz comes from
@@ -85,7 +102,8 @@ Request: `{ action: 'status', slug }`. No marker call, no limit charged.
 {
   "ok": true,
   "mode": "story",              // or "reader": picks the tier table (§5)
-  "read": true,                 // the gate (§1)
+  "read": true,                 // the gate (§1): a read that counts, or an attempt under way
+  "locked": false,              // the story is locked to this reader, and no read of theirs counts (WIN-3)
   "submitted": true,            // an all-time submission exists (quiz_submissions/{uid}/{slug})
   "attempt": null,              // or { "stage": "hardball" | "main", "triesUsed": 0 | 1 }: an attempt in progress
   "canBegin": false,            // an attempt is in progress, or one is available
@@ -162,7 +180,7 @@ edition.
 |---|---|---|---|
 | 400 | `bad_request` | a missing action, a bad slug, an empty answer, or answers that don't fit the quiz | fix the request; show `error` |
 | 401 | `unauthorised` | no token, or one that didn't verify | sign the reader in |
-| 403 | `unread` | no read-ledger entry (§1) | the locked state |
+| 403 | `unread` | no read that counts (§1) | the locked state; `status` says whether it is the story that is locked |
 | 404 | `not_found` | no quiz for this story (§1) | show no quiz |
 | 409 | `no_attempt` | no attempt available (§5) | the done state |
 | 409 | `wrong_stage` | `submit` before the hardball is passed, or `hardball` after it | reload `status` |
@@ -196,10 +214,11 @@ edition.
   |---|---|---|---|
   | credit | a 402, `billing_error`, `enforced_spend_limit_reached`, or a 400 about credit, billing or a spending or usage limit | one an hour | top up, or raise the limit, on the Billing page at platform.claude.com |
   | key | a 401 or a 403 | one an hour | replace the site's key |
-  | busy | a 408, a 409, any other 429, a 500 and above, a timeout, a dropped connection | one a day | usually nothing |
+  | busy | a 408, a 409, any other 429, a 500 and above, a timeout, a dropped connection | one an hour while an edition is open (ruling 90); one a day outside one | usually nothing |
   | other | anything else, an empty or malformed result, or no key set | one an hour | take the line in the email to the platform chat |
 
-  The claims are at `ops/editor_alerts/quiz_marker/{reason}-{London date}[-{hour}]`. The email, the
+  The claims are at `ops/editor_alerts/quiz_marker/{reason}-{London date}[-{hour}]` (no hour for busy
+  outside an edition). The email, the
   log and the record carry Claude's status, type and error code, never its message, a reader, a story,
   an answer or a key. A story whose text can't be read is our fault, not Claude's: it is logged and
   sends nothing.
@@ -207,11 +226,14 @@ edition.
   starts again at 00:00 London time in winter and 01:00 in summer; the email works the time out.
   A reader's own cap sends nothing.
 
+- **Calls to other services** (`SUBREQUEST_BUDGET`, 45): the busiest path is a member's hardball on a
+  locked story, asked twice of Claude, at 38 (WIN-3). It was 35.
+
 ## 4. The reader's path, screen by screen
 
 | screen | the app | the endpoint |
 |---|---|---|
-| card | A: signed out, so a sign-in call to action. B: `read` false, so locked. C: `canBegin`, so "Begin Quiz". D: done, so the result and the review. "N readers have taken this" from `cms_stories/{slug}/quizMeta/attemptCount` once it is 5 or more. | `status`; `quiz_submissions/{uid}/{slug}` read directly for the result |
+| card | A: signed out, so a sign-in call to action. B: `read` false, so "Read the story first to unlock the quiz.". L (WIN-3): the story is locked and no read counts, signed in or out, so B's look with "The quiz opens with the story." and no button; a quiz already taken shows D instead. C: `canBegin`, so "Begin Quiz". D: done, so the result and the review. "N readers have taken this" from `cms_stories/{slug}/quizMeta/attemptCount` once it is 5 or more. | `status`; `quiz_submissions/{uid}/{slug}` read directly for the result |
 | guidelines | the tier table for the quiz's `mode` (§5) | `status`, to pick up a try already used |
 | hardball | the question and `helperText`, two tries | `hardball` per try |
 | main | every question answered, every essay at least 30 characters | none |
@@ -219,6 +241,10 @@ edition.
 | error | `submit` failed with 5xx or a network error; Retry sends the same answers again (safe: nothing was written) | `submit` |
 | animation | dial, tier, points, from `result` | none |
 | card, D | the result and "Where you slipped" | `review` |
+
+**The website's card waits** for the page's gate to answer for this reader, as it waits for the read, so
+Begin Quiz never shows and then goes. While an edition is open it also asks `status` before it draws (and
+draws without the edition's lines if there is no answer in 6 seconds). The words it adds are in §7.
 
 ## 5. The attempt rules
 
@@ -235,6 +261,8 @@ edition.
   | Silver | 80% | 40 | 80 |
   | Bronze | 60% | 25 | 70 |
   | none | below 60% | 0 | 0 |
+
+**Which reads open it:** §1. A quiz begun before the story locked can be finished after.
 
 **While an edition is open** (an edition window, `app/lib/quizEditions.js`; rulings, 28 Nov):
 
@@ -341,6 +369,22 @@ only in the website's terms.
 
 The words here are the substance, not final copy. The house style (rule 13) and Ikenna's ruling set
 the copy.
+
+**The words for the app (WIN-3, rulings 87–92, 29 Dec).** They live in `app/lib/editionWords.js`, which
+names no price, no prize and no money, so the app can take them as they are. The season, the name and the
+last day come from the edition's config (`/editions.json`, §7a), never typed.
+
+| where | words | when |
+|---|---|---|
+| the card, locked | The quiz opens with the story. | `status.locked` is true and the reader hasn't taken it. No button, no edition line. |
+| the card, still to take | This quiz counts for the **Winter edition**, until 16 January. | an edition is open and `status.scores.edition` isn't null (or the reader is signed out and the story is open). "Winter edition" links to the board. The last day is `closesAt`'s last London day. |
+| the result, scored for both | and 40 points for the Winter edition | `scored.allTime` is true and `scored.edition` isn't null; the number is `scored.editionPoints`. It goes under "Added to your wallet". An edition-only attempt keeps "Added to your edition score". |
+| the card, edition attempt used | Your Winter 2026 score: 120 points. | `status.edition.attempted` is true; the number is `status.edition.points`. Links to the board. Not shown at 0, as on the board page. |
+| the quizzes list, for a reader who isn't a member | From the archive / Earlier stories are open to members. | over the quizzes they can't take yet |
+| the edition's page | Take a quiz | only while the edition is open; links to the quizzes list |
+
+The links page's first row, "Winter reading edition · 2–16 January", is the website's own. It is worked out
+when the site builds, so the first build after the close drops it.
 
 ### 7a. The edition's contract (QUIZ-2; dates and the approval gate, QUIZ-2.2)
 

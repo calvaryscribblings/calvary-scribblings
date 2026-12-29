@@ -3,7 +3,7 @@
 //   node tests/quiz/win-2-mutations.mjs
 //
 // marker-alerts.emulator.test.mjs is the suite that must turn red. It runs alone here, so that a mutant isn't
-// killed by a neighbour.
+// killed by a neighbour. When busy is claimed by the hour is WIN-3's (win-3-mutations.mjs, B1 and B2).
 import { runMutants } from './mutations-lib.mjs';
 
 const M = 'functions/api/_quizMarker.js';
@@ -29,8 +29,7 @@ runMutants('WIN-2', [
   { id: 'R6', name: 'a 529 not busy', file: M, from: "passing ? 'busy' : 'other'", to: "'other'" },
   { id: 'R7', name: 'a 404 called busy', file: M, from: "passing ? 'busy' : 'other'", to: "'busy'" },
   { id: 'P1', name: 'Claude’s type kept whatever it says', file: M, from: "(typeof v === 'string' && /^[a-z][a-z0-9_]{0,59}$/.test(v) ? v : null)", to: '(v || null)' },
-  { id: 'C1', name: 'credit, key and other claimed by the day', file: A, from: "reason === 'busy' ? '' : `-${at.hour}`", to: "''" },
-  { id: 'C2', name: 'busy claimed by the hour', file: A, from: "reason === 'busy' ? '' : `-${at.hour}`", to: '`-${at.hour}`' },
+  { id: 'C1', name: 'credit, key and other claimed by the day', file: A, from: "reason === 'busy' && !editionOpen ? '' : `-${at.hour}`", to: "''" },
   { id: 'C3', name: 'the reasons share a claim', file: A, from: '`${reason}-${at.date}', to: '`${at.date}' },
   { id: 'W1', name: 'the reader waits for the email', file: Q, from: '      if (e instanceof MarkerError) markerFailed(', to: '      if (e instanceof MarkerError) await markerFailed(',
     edits: [[Q, '    if (e instanceof MarkerError) markerFailed(context, {', '    if (e instanceof MarkerError) await markerFailed(context, {'], [A, '  try { context.waitUntil(raiseAlert(context.env, alert)); }', '  try { return raiseAlert(context.env, alert); }'], [A, '  raise(context, {\n    kind: \'quiz_marker\',\n', '  return raise(context, {\n    kind: \'quiz_marker\',\n']] },

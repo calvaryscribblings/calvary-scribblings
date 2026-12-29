@@ -14,7 +14,7 @@
 //      the inline lock script
 //   4. the built-HTML check (scripts/check-built-gate.mjs) and the launch check's Free week row
 //   5. the client: bodyOf / StoryGate's condition / NotFoundOrLiveStory / saving to My Library
-//   6. the quiz endpoints carry no gate at all, so they cannot lock one
+//   6. the quiz endpoints: /api/quiz asks the access policy (WIN-3) and the rest carry no gate, so none can lock one
 //   7. the taxonomy: the picker, /news's tab row, search, the push wording
 //   8. /membership's line
 import { test, describe } from 'node:test';
@@ -268,9 +268,17 @@ describe('SPOT-1 · the client', () => {
 });
 
 // ── 6 ───────────────────────────────────────────────────────────────────────────────────────
-describe('SPOT-1 · the quiz endpoints carry no gate', () => {
-  test('neither asks the access policy, so neither can lock a Spotlight', () => {
-    for (const f of ['functions/api/generate-quiz.js', 'functions/api/quiz.js', 'functions/api/_quizMarker.js', 'functions/api/_story-body.js']) {
+// WIN-3 (ruling 87): the quiz endpoint does ask, since 29 Dec 2026, and only through the policy itself, which
+// says a Spotlight is open to everyone. tests/quiz/locked.emulator.test.mjs takes a Spotlight's quiz for real.
+describe('SPOT-1 · the quiz endpoints', () => {
+  test('/api/quiz asks the one access policy and no rule of its own', () => {
+    const s = src('functions/api/quiz.js');
+    assert.match(s, /import \{ grantFor \} from '\.\.\/\.\.\/app\/lib\/storyAccess\.js';/);
+    assert.equal(/category ===|subcategory|Spotlight|policyGrantFor|isGateable|freeByPolicy|freeUntilFor|tierAtLeast/.test(s), false);
+    assert.notEqual(grantFor({ ...spotlight, publishedAtMs: Date.UTC(2026, 3, 1) }, { tier: 'free', now: Date.UTC(2027, 0, 5) }).access, 'preview');
+  });
+  test('the rest carry no gate, so none can lock a Spotlight', () => {
+    for (const f of ['functions/api/generate-quiz.js', 'functions/api/_quizMarker.js', 'functions/api/_story-body.js']) {
       const s = src(f);
       assert.equal(/grantFor|policyGrantFor|isGateable|freeByPolicy|freeUntilFor|tierAtLeast/.test(s), false, `${f} asks the access policy`);
       assert.equal(/category === 'poetry'/.test(s), false, `${f} keys on poetry`);

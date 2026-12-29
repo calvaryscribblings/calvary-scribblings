@@ -9,7 +9,8 @@ import QuizHardball from './QuizHardball';
 import QuizMain from './QuizMain';
 import QuizResultAnimation from './QuizResultAnimation';
 import { useOpenQuizEdition } from '../lib/useContestPhase';
-import { WINTER_2026, PROGRAM_EDITIONS } from '../lib/leaderboards';
+import { readCounts } from '../lib/quizAttempt';
+import { seasonOf, editionHref, countsLine, scoreLineFor, LOCKED_QUIZ_LINE } from '../lib/editionWords';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -228,11 +229,24 @@ function SocialProofLine({ text }) {
   );
 }
 
-// QUIZ-2: the season word an edition's lines use ("Your Winter edition attempt is open."), from the
-// config entry whose id the server named; Winter until another quiz edition exists.
-const seasonOf = (editionId) => (PROGRAM_EDITIONS.find((b) => b.boardId === editionId)?.season) || WINTER_2026.season;
+// WIN-3, ruling 88: while an edition is open, a quiz this reader can still take says it counts, and one whose
+// edition attempt is used says their score. Both link to the edition's board. Words: app/lib/editionWords.js.
+const NOTE = { fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', lineHeight: 1.55 };
+const NOTE_LINK = { color: '#c9a84c', textDecoration: 'underline', textDecorationThickness: 1, textUnderlineOffset: 3 };
+function EditionNote({ counts, score, style }) {
+  if (counts) {
+    const w = countsLine(counts);
+    return <p data-edition-counts style={{ ...NOTE, ...style }}>{w.before}<a href={editionHref(counts.id)} style={NOTE_LINK}>{w.link}</a>{w.after}</p>;
+  }
+  if (score) {
+    const w = scoreLineFor(score.id);
+    return <p data-edition-score style={{ ...NOTE, ...style }}><a href={editionHref(score.id)} style={{ ...NOTE_LINK, color: 'inherit', textDecorationColor: 'rgba(201,168,76,0.7)' }}>{w.before}{score.points}{w.after}</a></p>;
+  }
+  return null;
+}
 
-function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof, mode = 'story', readPercent = 0, counts = null, editionAttempt = null, onBeginEdition }) {
+function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof, mode = 'story', readPercent = 0, counts = null, editionAttempt = null, onBeginEdition, editionCounts = null, editionScore = null }) {
+  const note = (style) => <EditionNote counts={editionCounts} score={editionScore} style={style} />;
   const isReader = mode === 'reader';
   const topReward = isReader ? 100 : 50;
   // The app found it (QUIZ-2 item 9): the ready line said 10 questions + 2 essays for every quiz. It
@@ -303,6 +317,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         }}>
           Sign in to take the quiz and start earning Scribbles.
         </p>
+        {note({ margin: '0 0 1.25rem' })}
         <SocialProofLine text={socialProof} />
         <button
           onClick={onSignIn}
@@ -329,10 +344,11 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
     );
   }
 
-  // State B — signed in, hasn't read
-  if (quizState === 'B') {
+  // State B — signed in, hasn't read. State L (WIN-3, ruling 87) — the story is locked to this reader,
+  // signed in or out: the same look, no button. The gate above it says how to open the story.
+  if (quizState === 'B' || quizState === 'L') {
     return (
-      <div style={{
+      <div data-quiz-state={quizState} style={{
         border: '1px solid rgba(255,255,255,0.07)',
         borderRadius: 14,
         padding: '1.5rem',
@@ -349,11 +365,12 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             margin: 0,
             lineHeight: 1.65,
           }}>
-            {isReader
+            {quizState === 'L' ? LOCKED_QUIZ_LINE : isReader
               ? `Keep reading — ${Math.min(99, Math.floor(readPercent))}% complete. Reach the end to unlock the quiz.`
               : 'Read the story first to unlock the quiz.'}
           </p>
         </div>
+        {quizState === 'B' && note({ margin: '0.75rem 0 0' })}
         <SocialProofLine text={socialProof} />
       </div>
     );
@@ -378,6 +395,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         }}>
           {mcqCount} {mcqCount === 1 ? 'question' : 'questions'} + {essayCount} {essayCount === 1 ? 'essay' : 'essays'}. One attempt. Test your close reading.
         </p>
+        {note({ margin: '0 0 1.25rem' })}
         <SocialProofLine text={socialProof} />
         <button
           onClick={onBeginQuiz}
@@ -531,13 +549,15 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             Submitted {timeAgo(submission.submittedAt)}
           </div>
         )}
+        {!editionAttempt && editionScore && note({ margin: '1.1rem 0 0', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' })}
         {/* Ikenna's ruling 16 (pending, built as written): the old result stays; under it, the
             edition attempt and the way in. */}
         {editionAttempt && (
           <div data-edition-attempt style={{ marginTop: '1.1rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-            <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', margin: '0 0 0.85rem', lineHeight: 1.55 }}>
+            <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', margin: '0 0 0.35rem', lineHeight: 1.55 }}>
               Your {seasonOf(editionAttempt)} edition attempt is open.
             </p>
+            {note({ margin: '0 0 0.85rem' })}
             <button
               onClick={onBeginEdition}
               style={{
@@ -600,15 +620,22 @@ function BadgeToast({ badge, onDismiss }) {
   );
 }
 
+// How long the card waits for the reader's standing before it draws without it.
+const STANDING_WAIT_MS = 6000;
+
 // ── Main QuizCard component ───────────────────────────────────────────────────
 
 // (A signed-in reader never sees the signed-out card first: the database SDK reads nothing, the quiz
 // included, until the sign-in has settled. tests/quiz/no-quiz.spec.mjs, "slow to answer, the sign-in".)
-function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0 }) {
+// WIN-3: `story` is the story's record, and `access` what this reader may open of it now ('full', 'preview' or
+// 'reader'), or null while the page's gate has yet to answer FOR THIS READER: until it has, there is no card,
+// so Begin Quiz never shows and then goes.
+function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, readPercent = 0 }) {
   const [quizData, setQuizData] = useState(null);
   const [quizLoaded, setQuizLoaded] = useState(false);
   const [submission, setSubmission] = useState(null);
-  const [hasRead, setHasRead] = useState(false);
+  const [readAt, setReadAt] = useState(null);                 // the ledger's entry: when they read it, or null
+  const [readOnArrival, setReadOnArrival] = useState(false);   // was it there when the page opened?
   // QUIZ-3: WHOSE read and submission have answered (a uid), not just that some have: the signed-out
   // answer must not stand for a reader who has just signed in, even for one frame.
   const [readLoadedFor, setReadLoadedFor] = useState(null);
@@ -671,7 +698,8 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
   // (The reading room's old users/{uid}/readerProgress check is gone.)
   useEffect(() => {
     if (!user) {
-      setHasRead(false);
+      setReadAt(null);
+      setReadOnArrival(false);
       setSubmission(null);
       setReadLoadedFor(null);
       setSubmissionLoadedFor(null);
@@ -679,13 +707,14 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
     }
     setReadLoadedFor(null);
     setSubmissionLoadedFor(null);
-    let unsubRead, unsubSub;
+    let unsubRead, unsubSub, first = true;
     (async () => {
       try {
         const db = await getDB();
         const { ref, onValue } = await import('firebase/database');
         unsubRead = onValue(ref(db, `storyReads/${slug}/${user.uid}`), snap => {
-          setHasRead(snap.exists());
+          setReadAt(snap.exists() ? snap.val() : null);
+          if (first) { first = false; setReadOnArrival(snap.exists()); }
           setReadLoadedFor(user.uid);
         }, () => setReadLoadedFor(user.uid));
         unsubSub = onValue(ref(db, `quiz_submissions/${user.uid}/${slug}`), snap => {
@@ -729,21 +758,36 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
   // one will see it, and TAKE IT FOR THE EDITION sends nothing (no edition attempt is possible
   // before the real opening).
   const previewing = !!openEditionNow?.preview;
-  const [fetchedEditionAttempt, setEditionAttempt] = useState(null);
+
+  // WIN-3, ruling 87: locked to this reader, and no read of theirs that counts.
+  const counted = readCounts({ story, readAt, access });
+  const locked = access === 'preview' && !counted;
+  // WHERE THE READER STANDS, from the endpoint (`status`), asked only when the answer can change the card:
+  // while an edition is open; or on a locked quiz they had read before, which they may have begun (an attempt
+  // under way can always be finished). Between editions, on an open story, nothing is asked.
+  const askEdition = !!openId && !previewing && (!locked || !!submission || readOnArrival);
+  const asks = !!user && !!quizData && hasReadLoaded && submissionLoaded && !!access && (askEdition || (locked && readOnArrival && !submission));
+  const standingKey = asks ? [user.uid, slug, submittedAt, attemptsDone, openId, locked].join('|') : null;
+  const [standing, setStanding] = useState(null);   // { key, data }; data null: no answer, so no line
+  useEffect(() => {
+    if (!standingKey) return undefined;
+    let live = true;
+    const settle = (data) => { if (live) { live = false; setStanding({ key: standingKey, data }); } };
+    const t = setTimeout(() => settle(null), STANDING_WAIT_MS);
+    quizCall(user, { action: 'status', slug }).then(({ ok, data }) => settle(ok ? data : null), () => settle(null));
+    return () => { live = false; clearTimeout(t); };
+  }, [user, slug, standingKey]);
+  const stands = standing && standing.key === standingKey ? standing.data : null;
+  const canTake = !locked || stands?.read === true;
   // A quiz first taken after the preview's opening (today) would have scored for the edition already,
   // so, as for a reader, it holds no second attempt.
-  const editionAttempt = previewing
-    ? (user && submittedAt && submittedAt < openEditionNow.opensAt ? openId : null)
-    : fetchedEditionAttempt;
-  useEffect(() => {
-    let live = true;
-    if (user && submittedAt && openId && !previewing) {
-      quizCall(user, { action: 'status', slug }).then(({ ok, data }) => {
-        if (live) setEditionAttempt(ok && data?.submitted && data?.scores?.edition ? data.scores.edition : null);
-      }).catch(() => {});
-    }
-    return () => { live = false; };
-  }, [user, slug, submittedAt, openId, previewing, attemptsDone]);
+  const freshAttempt = previewing
+    ? (submittedAt && submittedAt >= openEditionNow.opensAt ? null : openId)
+    : (stands?.scores?.edition || null);
+  const editionAttempt = user && submittedAt && canTake ? freshAttempt : null;
+  const editionCounts = openId && (user ? canTake && freshAttempt : !locked) ? { id: openId, closesAt: openEditionNow.closesAt } : null;
+  // The board shows a score once there is one, and so does the card.
+  const editionScore = !editionCounts && stands?.edition?.attempted && stands.edition.points > 0 ? { id: stands.edition.id, points: stands.edition.points } : null;
   const reviewQuiz = review && quizData ? withReview(quizData, review) : null;
 
   // QUIZ-1: marking and saving are the server's (/api/quiz). The card sends the reader's answers and
@@ -755,11 +799,15 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
   // every story without a quiz offered one whose Begin took the page down.
   if (!quizLoaded || !quizData) return null;
   if (user && (!hasReadLoaded || !submissionLoaded)) return null;
+  // WIN-3: nor until the gate has answered, and, the first time, where the reader stands.
+  if (!access) return null;
+  if (standingKey && !standing && view === 'card') return null;
 
   // Derive quiz state
   let quizState;
-  if (!user) quizState = 'A';
-  else if (!hasRead) quizState = 'B';
+  if (!user) quizState = locked ? 'L' : 'A';
+  else if (!canTake) quizState = submission ? 'D' : 'L';     // a quiz already taken keeps its result
+  else if (readAt === null) quizState = 'B';
   else if (!submission) quizState = 'C';
   else quizState = 'D';
 
@@ -782,7 +830,9 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
     }
     // QUIZ-2: an edition-only attempt pays edition points, not Scribbles; the animation says which.
     const editionOnly = !!data.scored && !data.scored.allTime && !!data.scored.edition;
-    return { ...data.result, mcqAnswers, essayAnswers, editionOnly, edition: editionOnly ? data.scored.edition : null };
+    // WIN-3: one that scored for both says so, under the wallet.
+    const alsoEdition = data.scored?.allTime && data.scored.edition ? { id: data.scored.edition, points: data.scored.editionPoints } : null;
+    return { ...data.result, mcqAnswers, essayAnswers, alsoEdition, editionOnly, edition: editionOnly ? data.scored.edition : null };
   }
 
   // Flow handlers
@@ -790,9 +840,11 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
   function handleGuidelinesCancel() { setView('card'); }
   function handleGuidelinesBegin() {
     setView('hardball');
-    // Picks up a try already used (a reload mid-check): the server counts them.
+    // Picks up a try already used (a reload mid-check): the server counts them. WIN-3: and a check already
+    // passed, which goes straight to the questions (the check would refuse a second pass).
     quizCall(user, { action: 'status', slug }).then(({ ok, data }) => {
       if (ok && data.attempt?.stage === 'hardball') setHardballTries(data.attempt.triesUsed || 0);
+      if (ok && data.attempt?.stage === 'main') setView((v) => (v === 'hardball' ? 'main' : v));
     }).catch(() => {});
   }
   function handleHardballPass(attemptIndex) {
@@ -967,13 +1019,16 @@ function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0
               editionAttempt={quizState === 'D' && openId ? editionAttempt : null}
               // The edition attempt is the same quiz, through the same guidelines → check → questions:
               // the server decides it scores for the edition only (functions/api/quiz.js availability).
+              editionCounts={editionCounts}
+              editionScore={editionScore}
               onBeginEdition={previewing ? () => {} : handleBeginQuiz}
             />
           )}
         </div>
 
         {/* Failed-question review (state D only) */}
-        {quizState === 'D' && !inProgress && (reviewPending || (previewing && editionAttempt) ? (
+        {/* WIN-3: a locked story's card says nothing of the edition, so the withheld answers go unexplained there. */}
+        {quizState === 'D' && !inProgress && !(reviewPending && !canTake) && (reviewPending || (previewing && editionAttempt) ? (
           <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: 'rgba(240,234,216,0.55)', lineHeight: 1.6 }}>
             The answers show once you&rsquo;ve taken this quiz for the edition.
           </p>

@@ -23,6 +23,7 @@ import { useEditionPreviewBoard, useEditionPreviewState } from '../lib/editionPr
 import { editionLive, prizePool, ordinal, programStatusLabel, PROGRAM_DETAILS_HREF } from '../lib/leaderboards';
 import { BOARD_PATH } from '../lib/editionBoard';
 import { useContestPhase } from '../lib/useContestPhase';
+import { scoreLine, TAKE_A_QUIZ } from '../lib/editionWords';
 import { useReliableLoad } from '../lib/useReliable';
 import { clientEditionBoard } from '../lib/editionSeam';
 import { NOT_SPONSORS } from '../lib/editionTerms';
@@ -97,7 +98,7 @@ export default function EditionBoard({ board: configBoard }) {
             </span>
           </div>
 
-          <section data-edition-prizes style={{ border: '1px solid rgba(201,168,76,0.2)', background: 'rgba(201,164,76,0.04)', borderRadius: 14, padding: '1.25rem 1.35rem', marginBottom: '1.5rem' }}>
+          <section data-edition-prizes style={{ border: '1px solid rgba(201,168,76,0.2)', background: 'rgba(201,164,76,0.04)', borderRadius: 14, padding: '1.25rem 1.35rem', marginBottom: phase === 'open' ? '1rem' : '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: '1rem', flexWrap: 'wrap' }}>
               <span style={{ fontFamily: LABEL, fontSize: '0.62rem', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'rgba(201,168,76,0.75)' }}>
                 {board.prizes.length} prize places
@@ -113,6 +114,21 @@ export default function EditionBoard({ board: configBoard }) {
               ))}
             </div>
           </section>
+
+          {/* WIN-3, ruling 91: the way in, for everyone, signed in or not, and only while it is open. */}
+          {phase === 'open' && (
+            <div data-edition-take style={{ marginBottom: '1.75rem' }}>
+              <a href="/quizzes" className="eb-take">{TAKE_A_QUIZ}</a>
+              <style>{`
+                .eb-take { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 1.75rem; border-radius: 10px; background: #6b2fad; color: #fff; text-decoration: none; font-family: ${DISPLAY}; font-size: 1.1rem; font-weight: 600; transition: background 0.2s, transform 0.2s; }
+                .eb-take:active { transform: translateY(1px); }
+                .eb-take:focus-visible { outline: 2px solid ${GOLD}; outline-offset: 3px; }
+                @media (hover: hover) and (pointer: fine) { .eb-take:hover { background: #7c3aed; } }
+                @media (min-width: 600px) { .eb-take { display: inline-flex; } }
+                @media (prefers-reduced-motion: reduce) { .eb-take { transition: none; } }
+              `}</style>
+            </div>
+          )}
 
           <p style={{ fontFamily: DISPLAY, fontStyle: 'italic', fontSize: '0.92rem', color: 'rgba(245,240,232,0.42)', lineHeight: 1.6, margin: '0 0 2rem', paddingLeft: '0.85rem', borderLeft: '2px solid rgba(201,168,76,0.28)' }}>
             {data?.as === 'final'
@@ -157,7 +173,7 @@ export default function EditionBoard({ board: configBoard }) {
           {uid && mine && !myRow && (
             <div data-edition-mine style={{ marginTop: '1.5rem', padding: '0.9rem 1rem', borderRadius: 10, border: '1px solid rgba(167,139,250,0.35)', background: 'rgba(107,47,173,0.08)' }}>
               <p style={{ fontFamily: DISPLAY, fontSize: '1rem', color: '#f5f0e8', margin: 0 }}>
-                Your {board.edition} score: <strong style={{ color: GOLD, fontWeight: 600 }}>{mine.points}</strong> points.
+                {scoreLine(board.edition).before}<strong style={{ color: GOLD, fontWeight: 600 }}>{mine.points}</strong>{scoreLine(board.edition).after}
               </p>
               <p style={{ fontFamily: DISPLAY, fontSize: '0.9rem', color: SOFT, margin: '0.35rem 0 0', lineHeight: 1.55 }}>
                 The board above shows the members who can win.

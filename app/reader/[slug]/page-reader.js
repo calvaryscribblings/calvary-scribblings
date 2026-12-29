@@ -2,6 +2,8 @@
 import { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import React from 'react';
 import { quizAllowed } from '../../lib/readerCollection';
+import { grantFor } from '../../lib/storyAccess';
+import { useMembership } from '../../lib/MembershipContext';
 import { resolveAuthorNames, currentAuthorName } from '../../lib/resolveAuthorNames';
 import MentionTextarea from '../../components/MentionTextarea';
 import { notifyEvent } from '../../lib/notifyClient';
@@ -463,6 +465,7 @@ export default function StoryReaderClient({ params, initialStory = null }) {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [hitCount, setHitCount] = useState(null);
   const [readerUser, setReaderUser] = useState(null);
+  const membership = useMembership();
   const [progress, setProgress] = useState(0);
 
   const hitFired = useRef(false);
@@ -600,6 +603,8 @@ export default function StoryReaderClient({ params, initialStory = null }) {
   // the rendering and the gating, nothing else. The same predicate governs the story page
   // (app/stories/[slug]/page-client.js), so the two surfaces cannot drift apart.
   const showQuiz = quizAllowed(story);
+  // WIN-3: this page asks no gate, so the card's access is the site's rule at the reader's tier, once known.
+  const quizAccess = membership.loading || membership.signedIn !== !!readerUser ? null : grantFor(story, { tier: membership.tier }).access;
 
   const renderEnding = ({ close }) => (
     <>
@@ -618,7 +623,7 @@ export default function StoryReaderClient({ params, initialStory = null }) {
       </div>
       {showQuiz && (
         <div className="rr-quiz">
-          <QuizCard slug={slug} user={readerUser} mode="reader" readPercent={progress} onSignIn={() => setShowAuthModal(true)} />
+          <QuizCard slug={slug} user={readerUser} story={story} access={quizAccess} mode="reader" readPercent={progress} onSignIn={() => setShowAuthModal(true)} />
         </div>
       )}
       <CommentsSection slug={slug} onSignIn={() => setShowAuthModal(true)} />

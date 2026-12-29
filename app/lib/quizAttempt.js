@@ -1,4 +1,5 @@
-// QUIZ-1 — WHO MAY TAKE A QUIZ, AND WHAT AN ATTEMPT SCORES. Pure; imports only the tier table.
+// QUIZ-1 — WHO MAY TAKE A QUIZ, AND WHAT AN ATTEMPT SCORES. Pure; imports the tier table and the
+// site's own access rule (WIN-3).
 // The quiz endpoint (functions/api/quiz.js) runs these; tests/quiz/attempt.test.mjs holds them.
 //
 // THE RULES (docs/QUIZZES.md §5):
@@ -13,11 +14,25 @@
 //   · An attempt is a hardball (two tries), then the main questions. Two failed tries end it with
 //     no points.
 import { determineTier } from './quizScoring.js';
+import { grantFor } from './storyAccess.js';
 
 export const HARDBALL_TRIES = 2;
 export const ESSAY_MIN_CHARS = 30;      // QuizMain's own floor
 export const ANSWER_MAX_CHARS = 6000;   // generous: the longest essay on record is a fraction of this
 export const RESET_FAULTS = Object.freeze(['ours', 'other']);
+
+/**
+ * WIN-3, ruling 87 — DOES THIS READ OPEN THE QUIZ? Asked by the endpoint and by the card. A read counts if
+ * the story was open to everyone when it was made, or if this reader can open the whole story now.
+ *   story   its record or index entry
+ *   readAt  storyReads/{slug}/{uid}: when /api/hit claimed the read, in ms; null for no read
+ *   access  what this reader may open now: 'full' | 'preview' | 'reader', by grantFor, and 'full' for a gift
+ */
+export function readCounts({ story, readAt, access }) {
+  if (readAt === null || readAt === undefined) return false;
+  if (access !== 'preview') return true;
+  return Number.isFinite(readAt) && grantFor(story, { tier: 'free', now: readAt }).access !== 'preview';
+}
 
 /**
  * What a new attempt would score.

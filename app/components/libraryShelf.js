@@ -32,3 +32,11 @@ export function ShelfRowHeader({ kicker, title }) {
     </div>
   );
 }
+
+// The row's link, on Home and in the programme banner (WIN-3 moved both here from app/public-library/page.js).
+export const seeAllStyle = { fontFamily: LABEL, fontSize: '0.7rem', letterSpacing: '0.05em', textTransform: 'uppercase', color: '#c9a84c', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' };
+
+// Right-pointing chevron used on every "See all" / "View all" link.
+export const seeAllChevron = (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ display: 'inline-block', verticalAlign: 'middle', marginLeft: 4 }}><polyline points="9 18 15 12 9 6"/></svg>
+);

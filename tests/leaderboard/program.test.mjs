@@ -143,7 +143,7 @@ const PHASE_BANNERS = sweepPhaseBanners();
 const ENTRY_BANNERS = [
   { path: 'app/leaderboard/page.js',     fn: 'function ProgramBanner(' },
   { path: 'app/rewards/page.js',         fn: 'function ProgramCard(' },
-  { path: 'app/public-library/page.js',  fn: 'function SummerProgramBanner(' },
+  { path: 'app/components/ProgramBanner.js',  fn: 'function ProgramBanner(' }   /* WIN-3: Home's and /quizzes' */,
 ];
 
 // The component's own body, bounded by declarations() above.
@@ -266,7 +266,7 @@ describe('the census finds every banner', () => {
   const KNOWN = [
     'app/leaderboard/page.js',
     'app/rewards/page.js',
-    'app/public-library/page.js',   // the home feed — the one R34 missed
+    'app/components/ProgramBanner.js',   // the home feed's — the one R34 missed — and, since WIN-3, /quizzes'
   ];
 
   test('the sweep finds all three known banners', () => {

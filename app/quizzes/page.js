@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import { useReliableLoad } from '../lib/useReliable';
 import Unavailable from '../components/Unavailable';
 import { ref, get } from 'firebase/database';
@@ -11,6 +11,12 @@ import AuthModal from '../components/AuthModal';
 import QuizPill from '../components/QuizPill';
 import CoverImage from '../components/CoverImage';
 import { advertisesQuiz } from '../lib/readerCollection';
+import ProgramBanner from '../components/ProgramBanner';
+import { LABEL } from '../components/libraryShelf';
+import { useMembership } from '../lib/MembershipContext';
+import { tierAtLeast } from '../lib/membership';
+import { grantFor, ARCHIVE_MIN_TIER } from '../lib/storyAccess';
+import { ARCHIVE_QUIZZES } from '../lib/editionWords';
 
 const CATEGORY_NAMES = {
   flash: 'Flash Fiction', short: 'Short Story', serial: 'Serial',
@@ -19,10 +25,29 @@ const CATEGORY_NAMES = {
 
 const FILTER_LABELS = { all: 'All', unattempted: 'Unattempted', completed: 'Completed' };
 
-export default function QuizzesPage() {
-  const { user } = useAuth();
+// The banner needs the reader's clock, so the static page can't draw it; the title waits with it, and nothing
+// is pushed down when it comes.
+const noSubscribe = () => () => {};
+const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
 
-  const [userSubs, setUserSubs] = useState(null);
+/**
+ * WIN-3, ruling 89 — for a reader who isn't a member: `first`, the quizzes they can take (open to everyone
+ * now, or already taken by them), newest first; and `archive`, the rest, in the list's own order. A member
+ * sees one list, as it was.
+ */
+function inGroups(list, { member, subs, now }) {
+  if (member) return { first: list, archive: [] };
+  const mine = (s) => !!subs?.[s.slug] || grantFor(s, { tier: 'free', now }).access !== 'preview';
+  return { first: list.filter(mine).sort((a, b) => (b.publishedAtMs || 0) - (a.publishedAtMs || 0)), archive: list.filter((s) => !mine(s)) };
+}
+
+export default function QuizzesPage() {
+  const { user, loading: authLoading } = useAuth();
+  const membership = useMembership();
+  const hydrated = useHydrated();
+
+  const [subsRead, setSubsRead] = useState(null);   // { uid, subs }: whose submissions
+  const userSubs = user && subsRead?.uid === user.uid ? subsRead.subs : null;
   const [filter, setFilter] = useState('all');
   const [showAuth, setShowAuth] = useState(false);
 
@@ -34,7 +59,7 @@ export default function QuizzesPage() {
     // The index carries no attempt count, so each listed story's own is read, all together, and the rows
     // draw once they're in: nothing moves afterwards. A count that can't be read is 0.
     const snap = await get(ref(db, 'cms_stories_index'));
-    if (!snap.exists()) return [];
+    if (!snap.exists()) return { list: [], at: Date.now() };
     const listed = Object.entries(snap.val())
       // R7.3 §A: the collection's quizzes are not takeable anywhere, so listing them
       // here would send a reader to a story page whose quiz card no longer renders.
@@ -46,20 +71,25 @@ export default function QuizzesPage() {
       resolveAuthorNames(listed),
     ]);
     const list = listed.map((s, i) => ({ ...s, attempts: counts[i] })).sort((a, b) => b.attempts - a.attempts);
-    return withCurrentAuthorNames(list, nameMap);
+    return { list: withCurrentAuthorNames(list, nameMap), at: Date.now() };
   }, []);
-  const stories = storiesRead.phase === 'ready' || storiesRead.data ? storiesRead.data : null;
+  // The rows wait for the reader: who they are, their tier and what they have taken. Nothing moves afterwards.
+  const known = !authLoading && (!user || (!membership.loading && membership.signedIn && userSubs !== null));
+  const stories = known && storiesRead.data ? storiesRead.data.list : null;
 
   useEffect(() => {
-    if (!user) { setUserSubs(null); return; }
+    if (!user) return;
+    let live = true;
+    const settle = (subs) => { if (live) setSubsRead({ uid: user.uid, subs }); };
     (async () => {
       try {
         const snap = await get(ref(db, `quiz_submissions/${user.uid}`));
-        setUserSubs(snap.exists() ? snap.val() : {});
+        settle(snap.exists() ? snap.val() : {});
       } catch (e) {
-        setUserSubs({});
+        settle({});
       }
     })();
+    return () => { live = false; };
   }, [user?.uid]);
 
   const visible = (stories ?? []).filter(s => {
@@ -70,13 +100,82 @@ export default function QuizzesPage() {
     return true;
   });
 
+  const groups = inGroups(visible, { member: tierAtLeast(membership.tier, ARCHIVE_MIN_TIER), subs: userSubs, now: storiesRead.data?.at });
+
+  const renderRow = (s) => {
+    const sub = userSubs?.[s.slug];
+    const locked = sub?.hardballPassed === false;
+    const completed = sub?.hardballPassed === true;
+    const userTier = completed ? (sub?.tier ?? null) : null;
+    const scorePct = completed ? (sub?.totalPercent ?? null) : null;
+    const reward = s.quiz?.scribblesReward ?? 50;
+    const attempts = s.attempts;
+    const catName = s.categoryName ?? CATEGORY_NAMES[s.category] ?? '';
+
+    return (
+      <a key={s.slug} href={`/stories/${s.slug}`}
+        style={{
+          display: 'flex', alignItems: 'center', gap: '1rem', position: 'relative',
+          // STORY-W1, ruling 324: the pill sits on the row, never on the cover.
+          textDecoration: 'none', padding: '0.75rem', paddingRight: '5.5rem',
+          borderRadius: 10, background: 'rgba(255,255,255,0.03)',
+          border: '1px solid rgba(255,255,255,0.07)',
+          transition: 'background 0.2s, border-color 0.2s',
+        }}
+        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(139,92,246,0.08)'; e.currentTarget.style.borderColor = 'rgba(139,92,246,0.25)'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'; }}
+      >
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <CoverImage cover={s.cover} coverSizes={s.coverSizes} coverHash={s.coverHash} alt={s.title}
+            width={56} height={72} sizes="56px" radius={6} style={{ display: 'block' }} />
+        </div>
+        <QuizPill hasQuiz={true} userTier={userTier} scorePct={scorePct}
+          scribblesReward={reward} locked={locked} />
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            marginBottom: '0.3rem' }}>
+            {s.title}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.45)' }}>{s.author}</span>
+            {catName && (
+              <span style={{
+                fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.07em',
+                textTransform: 'uppercase', padding: '0.1rem 0.4rem', borderRadius: 3,
+                background: 'rgba(124,58,237,0.2)', color: '#c4b5fd',
+              }}>
+                {catName}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div style={{ flexShrink: 0, textAlign: 'right' }}>
+          <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.25)', marginBottom: '0.25rem' }}>
+            {attempts.toLocaleString()} {attempts === 1 ? 'attempt' : 'attempts'}
+          </div>
+          {!completed && !locked && (
+            <div style={{ fontSize: '0.7rem', color: '#a78bfa', fontWeight: 600 }}>
+              +{reward} Scribbles
+            </div>
+          )}
+        </div>
+      </a>
+    );
+  };
+
   return (
     <>
       <Navbar />
       <div style={{ minHeight: '100vh', background: '#0a0a0a', paddingTop: 68 }}>
         <div style={{ maxWidth: 760, margin: '0 auto', padding: '2.5rem 4%' }}>
 
-          <div style={{ marginBottom: '2rem' }}>
+          <div className="qzs-banner"><ProgramBanner inset={false} /></div>
+          <style>{'.qzs-banner:not(:empty) { margin-bottom: 2rem; }'}</style>
+
+          <div style={{ marginBottom: '2rem', visibility: hydrated ? 'visible' : 'hidden' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#fff', margin: '0 0 0.4rem' }}>Quizzes</h1>
             <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
               Test your comprehension. Earn Scribbles.
@@ -115,69 +214,14 @@ export default function QuizzesPage() {
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {visible.map(s => {
-                const sub = userSubs?.[s.slug];
-                const locked = sub?.hardballPassed === false;
-                const completed = sub?.hardballPassed === true;
-                const userTier = completed ? (sub?.tier ?? null) : null;
-                const scorePct = completed ? (sub?.totalPercent ?? null) : null;
-                const reward = s.quiz?.scribblesReward ?? 50;
-                const attempts = s.attempts;
-                const catName = s.categoryName ?? CATEGORY_NAMES[s.category] ?? '';
-
-                return (
-                  <a key={s.slug} href={`/stories/${s.slug}`}
-                    style={{
-                      display: 'flex', alignItems: 'center', gap: '1rem', position: 'relative',
-                      // STORY-W1, ruling 324: the pill sits on the row, never on the cover.
-                      textDecoration: 'none', padding: '0.75rem', paddingRight: '5.5rem',
-                      borderRadius: 10, background: 'rgba(255,255,255,0.03)',
-                      border: '1px solid rgba(255,255,255,0.07)',
-                      transition: 'background 0.2s, border-color 0.2s',
-                    }}
-                    onMouseEnter={e => { e.currentTarget.style.background = 'rgba(139,92,246,0.08)'; e.currentTarget.style.borderColor = 'rgba(139,92,246,0.25)'; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = 'rgba(255,255,255,0.03)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.07)'; }}
-                  >
-                    <div style={{ position: 'relative', flexShrink: 0 }}>
-                      <CoverImage cover={s.cover} coverSizes={s.coverSizes} coverHash={s.coverHash} alt={s.title}
-                        width={56} height={72} sizes="56px" radius={6} style={{ display: 'block' }} />
-                    </div>
-                    <QuizPill hasQuiz={true} userTier={userTier} scorePct={scorePct}
-                      scribblesReward={reward} locked={locked} />
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff',
-                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                        marginBottom: '0.3rem' }}>
-                        {s.title}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.45)' }}>{s.author}</span>
-                        {catName && (
-                          <span style={{
-                            fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.07em',
-                            textTransform: 'uppercase', padding: '0.1rem 0.4rem', borderRadius: 3,
-                            background: 'rgba(124,58,237,0.2)', color: '#c4b5fd',
-                          }}>
-                            {catName}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{ flexShrink: 0, textAlign: 'right' }}>
-                      <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.25)', marginBottom: '0.25rem' }}>
-                        {attempts.toLocaleString()} {attempts === 1 ? 'attempt' : 'attempts'}
-                      </div>
-                      {!completed && !locked && (
-                        <div style={{ fontSize: '0.7rem', color: '#a78bfa', fontWeight: 600 }}>
-                          +{reward} Scribbles
-                        </div>
-                      )}
-                    </div>
-                  </a>
-                );
-              })}
+              {groups.first.map(renderRow)}
+              {groups.archive.length > 0 && (
+                <div data-quizzes-archive style={{ margin: groups.first.length ? '1.75rem 0 0.4rem' : '0 0 0.4rem' }}>
+                  <h2 style={{ fontFamily: LABEL, fontSize: 11, lineHeight: '16px', letterSpacing: '0.24em', textTransform: 'uppercase', color: '#c9a84c', fontWeight: 400, margin: 0 }}>{ARCHIVE_QUIZZES.label}</h2>
+                  <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.45)', margin: '0.4rem 0 0' }}>{ARCHIVE_QUIZZES.line}</p>
+                </div>
+              )}
+              {groups.archive.map(renderRow)}
             </div>
           )}
 
