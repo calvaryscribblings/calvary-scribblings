@@ -34,14 +34,14 @@ test('…and directly under it: nothing is drawn between them', () => {
 });
 
 test('…and before the Summer banner, Top Readers and the Top 10', () => {
-  assert.ok(series() < at('<SummerProgramBanner />'), 'above the Summer banner');
+  assert.ok(series() < at('<ProgramBanner reveal />'), 'above the Summer banner');
   assert.ok(series() < at('<TopReadersStrip />'), 'above Top Readers');
   assert.ok(series() < at('<Top10Skeleton />'), 'above the Top 10');
   assert.ok(series() < at('<Top10Card '), 'above the Top 10');
 });
 
 test('the Summer banner still sits directly above Top Readers', () => {
-  const between = body.slice(at('<SummerProgramBanner />'), at('<TopReadersStrip />'))
-    .replace('<SummerProgramBanner />', '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  const between = body.slice(at('<ProgramBanner reveal />'), at('<TopReadersStrip />'))
+    .replace('<ProgramBanner reveal />', '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
   assert.equal(/<[A-Za-z]/.test(between), false);
 });

@@ -51,6 +51,8 @@ const OG_IMAGE = `${BASE_URL}/favicon.png`;
 // self) fails closed and renders as 'coming soon' rather than as a broken link.
 import { OPENS_SHORT, LAUNCH_DATE_LABEL, doorsOpen } from '../lib/launch';
 import { liveStores } from '../lib/appLinks';
+import { editionInView } from '../lib/leaderboards';
+import { linksLine, editionHref } from '../lib/editionWords';
 
 const LINKS = {
   // ⚠ THE APP URLS ARE NO LONGER DECLARED HERE. They live in app/lib/appLinks.js with the two
@@ -115,6 +117,16 @@ const LINKS = {
 // docs/LAUNCH-RUNBOOK.md for exactly that reason. The alternative — making the link-in-bio page
 // a client component so one suffix could update itself — is a worse trade than a deploy.
 const BOOKSTORE_LABEL = doorsOpen() ? 'Book Store' : `Book Store · ${OPENS_SHORT}`;
+
+// WIN-3, ruling 92: while an edition is in view and hasn't closed, it is the first row of the stack.
+// ⚠ WORKED OUT WHEN THE SITE BUILDS, like BOOKSTORE_LABEL above: nothing on this page runs in the browser.
+// The first build after the close drops the row; until that build it stays, and so does the row's arrival
+// with the first build inside the lead-in. The season and the dates come from the edition's config.
+const EDITION = (() => {
+  const now = Date.now();
+  const board = editionInView(now);
+  return board && now <= board.endsAt ? board : null;
+})();
 
 // The membership page is built and readable, so the link is live from today — only the wording
 // changes on launch day.
@@ -194,6 +206,8 @@ const AT = {
   // FOUR now, still 60 ms apart — the membership row joined the stack. Everything below it
   // shifts by one step so the divider does not land 20 ms after the last button and collapse
   // the beat between the stack and the app section.
+  // An edition's row (EDITION) comes with the wordmark's end, one step before the first.
+  edition: '240ms',
   buttons: ['300ms', '360ms', '420ms', '480ms'],
   divider: '560ms',
   appHead: '620ms',
@@ -446,6 +460,8 @@ const CSS = `
     transition:transform 200ms ease-out, border-color 200ms ease-out,
                box-shadow 200ms ease-out, background-color 200ms ease-out;
   }
+  /* One line at 390: thirty-seven letters, so tighter tracking; the size steps down below 390. */
+  .cs-lk-btn.is-line { white-space:nowrap; padding-inline:12px; letter-spacing:.08em; font-size:clamp(.6rem,3.2vw,.78rem); }
   /* ❦ is a printer's ornament, and it must not be resolved to a colour emoji by a platform
      whose fallback chain happens to reach one first — a coloured floret among gold Cinzel
      capitals. Verified here (Chromium, CDP platform-fonts) that both marks land on a
@@ -640,7 +656,7 @@ const CSS = `
  * a link to a screen reader. A span with aria-disabled says the true thing: this is a label,
  * and there is nowhere to go yet.
  */
-function StackRow({ ornament, label, href, at }) {
+function StackRow({ ornament, label, href, at, oneLine = false }) {
   const live = isLive(href);
   const inner = (
     <>
@@ -671,7 +687,7 @@ function StackRow({ ornament, label, href, at }) {
     );
   }
   return (
-    <a className="cs-lk-btn cs-lk-glass cs-lk-rise" href={href} style={{ '--lk-at': at }}>
+    <a className={`cs-lk-btn cs-lk-glass cs-lk-rise${oneLine ? ' is-line' : ''}`} href={href} style={{ '--lk-at': at }}>
       {inner}
     </a>
   );
@@ -765,6 +781,7 @@ export default function LinksPage() {
         </header>
 
         <nav className="cs-lk-stack" aria-label="Calvary Scribblings">
+          {EDITION && <StackRow oneLine label={linksLine(EDITION)} href={editionHref(EDITION.boardId)} at={AT.edition} />}
           <StackRow
             ornament="&#10022;"
             label="Read on Calvary Scribblings"

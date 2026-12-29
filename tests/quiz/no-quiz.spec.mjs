@@ -55,7 +55,7 @@ const STORY_BODY = `<p>${'Invented fixture text for the quiz card. '.repeat(20)}
 const record = (title, extra = {}) => {
   const now = Date.now();
   return { title, author: 'Ada Fixture', authorUid: 'quiz1author', category: 'short', subcategory: '', published: true,
-    publishAt: new Date(now - 3 * DAY).toISOString(), publishedAtMs: now - 3 * DAY, date: new Date(now - 3 * DAY).toDateString(), trailerQuote: 'A fixture line.', readTime: 3,
+    publishAt: new Date(now).toISOString(), publishedAtMs: now, date: new Date(now).toDateString(), trailerQuote: 'A fixture line.', readTime: 3,
     cover: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="30"><rect width="20" height="30" fill="#334"/></svg>')}`, ...extra };
 };
 const quizOf = (mode, extra = {}) => ({
@@ -263,7 +263,7 @@ for (const [name, host] of Object.entries(HOSTS)) {
 
 test('/quizzes reads the index and each listed count, never cms_stories whole; the rows draw once, in order', async ({ page, context }) => {
   await seed();
-  const quizzed = (title, n, reward) => ({ rec: record(title, { quizMeta: { hasQuiz: true, attemptCount: n, scribblesReward: reward } }), reward });
+  const quizzed = (title, n, reward) => ({ rec: record(title, { publishAt: '2026-08-05T09:00:00.000Z', publishedAtMs: Date.UTC(2026, 7, 5, 9), quizMeta: { hasQuiz: true, attemptCount: n, scribblesReward: reward } }), reward });
   const list = { 'q-alder': quizzed('Alder Fixture', 2, 50), 'q-birch': quizzed('Birch Fixture', 1204, 80), 'q-cedar': quizzed('Cedar Fixture', 9, 50), 'q-dogwood': quizzed('Dogwood Fixture', 2, 50) };
   for (const [slug, { rec, reward }] of Object.entries(list)) {
     const { quizMeta, ...rest } = rec;

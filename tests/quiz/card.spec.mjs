@@ -48,7 +48,7 @@ globalThis.fetch = async (input, init = {}) => {
 async function seed({ read = false } = {}) {
   const now = Date.now();
   const story = { title: 'Card Fixture', author: 'Ada Fixture', authorUid: 'quiz1author', category: 'short', subcategory: '', published: true,
-    publishAt: new Date(now - 3 * DAY).toISOString(), publishedAtMs: now - 3 * DAY, date: new Date(now - 3 * DAY).toDateString(), trailerQuote: 'A fixture line.', readTime: 3,
+    publishAt: new Date(now).toISOString(), publishedAtMs: now, date: new Date(now).toDateString(), trailerQuote: 'A fixture line.', readTime: 3,
     cover: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="30"><rect width="20" height="30" fill="#334"/></svg>')}`,
     quizMeta: { hasQuiz: true, attemptCount: 2 } };
   const body = `<p>${'Invented fixture text for the quiz card. '.repeat(20)}</p>`;

@@ -39,6 +39,7 @@ import ShareStory from '../../components/ShareStory';
 import { requestStory, bodyOf } from '../../lib/story';
 import { useGatePreview, readGatePreview } from '../../lib/gatePreview';
 import { lockedForFirstPaint, lockScript } from '../../lib/storyLock';
+import { grantFor } from '../../lib/storyAccess';
 import StoryGate from '../../components/StoryGate';
 import StoryBar from '../../components/StoryBar';
 import { Avatar, UserBadge, timeAgo, renderMentions, ReactionRow, COMMENT_REACTIONS } from '../../components/conversation/ConversationKit';
@@ -971,15 +972,19 @@ export default function StoryPageClient({ params, initialStory = null, proof = n
   // waits for (the full body can replace the preview, and the page grows).
   const [gateSettled, setGateSettled] = useState(false);
   const gatePreview = useGatePreview(storyUser);
+  // WIN-3: what the gate said, and to WHOM: the quiz card waits for the answer that is this reader's.
+  const [quizGate, setQuizGate] = useState(null);
   useEffect(() => {
     if (!slug || proof) return undefined;
     let cancelled = false;
+    let access = null;
     (async () => {
       try {
         const data = await requestStory(storyUser, slug, { previewGate: gatePreview });
         if (cancelled) return;
         if (data.access === 'reader') { window.location.replace(data.readerHref || `/reader/${slug}`); return; }
         setGate(data);
+        access = data.access;
         const body = bodyOf(data);
         if (body) {
           setStory(prev => (prev ? { ...prev, content: body, contentIsPreview: data.access === 'preview' } : prev));
@@ -991,7 +996,10 @@ export default function StoryPageClient({ params, initialStory = null, proof = n
         // opening of the story rather than an error page. Logged, not surfaced.
         if (!cancelled) console.error('[story] body fetch failed:', e.code || '', e.message);
       } finally {
-        if (!cancelled) setGateSettled(true);
+        if (!cancelled) {
+          setGateSettled(true);
+          setQuizGate({ uid: storyUser?.uid || null, preview: gatePreview, access });
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -1244,6 +1252,10 @@ useEffect(() => {
   // The reader's end card is gated by the same predicate (app/lib/readerCollection.js).
   // The DB records are untouched; only rendering and gating go.
   const showQuiz = quizAllowed(story);
+  // WIN-3: null until the gate has answered for THIS reader. A gate that couldn't be reached is judged as
+  // the page itself is then: what anyone may open.
+  const quizGateMine = quizGate && quizGate.uid === (storyUser?.uid || null) && quizGate.preview === gatePreview;
+  const quizAccess = quizGateMine ? (quizGate.access || grantFor(story, { tier: 'free' }).access) : null;
 
   return (
 
@@ -1577,7 +1589,7 @@ useEffect(() => {
         {!proof && <ExerciseSection slug={slug} />}
         {!proof && showQuiz && (
           <div id="quiz-card">
-            <QuizCard slug={slug} user={storyUser} onSignIn={() => setShowAuthModal(true)} />
+            <QuizCard slug={slug} user={storyUser} story={story} access={quizAccess} onSignIn={() => setShowAuthModal(true)} />
           </div>
         )}
         <AboutTheAuthor story={story} />
