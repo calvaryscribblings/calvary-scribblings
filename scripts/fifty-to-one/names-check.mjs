@@ -107,17 +107,32 @@ export function nameSearch(names) {
 }
 
 /**
- * A name in letters set apart. A run is four or more words of one or two letters, at least three quarters of
- * them single letters (marks standing alone, such as "·", neither count nor end it); its letters are read as
- * one, whole names first, then the parts in what's left. → [{ start, end, name }] in the folded text.
+ * The runs of letters set apart in a folded text: four or more words of one or two letters, at least three
+ * quarters of them single letters (marks standing alone, such as "·", neither count nor end a run).
+ * → [[{ t, at }]]
  */
-function findSpaced(s, spaced) {
-  const found = [];
+function spacedRuns(s) {
+  const runs = [];
   let run = [];
-  const read = () => {
+  const end = () => {
     const words = run.filter((w) => w.n);
     run = [];
-    if (words.length < 4 || words.filter((w) => w.n === 1).length < words.length * 0.75) return;
+    if (words.length >= 4 && words.filter((w) => w.n === 1).length >= words.length * 0.75) runs.push(words);
+  };
+  for (const m of s.matchAll(/\S+/g)) {
+    const n = (m[0].match(/[\p{L}\p{N}]/gu) || []).length;
+    if (n > 2) end(); else run.push({ t: m[0], at: m.index, n });
+  }
+  end();
+  return runs;
+}
+export const isSpacedOut = (text) => spacedRuns(foldText(text).s).length > 0;
+
+/** A name in letters set apart: each run's letters read as one, whole names first, then the parts in
+ *  what's left. → [{ start, end, name }] in the folded text. */
+function findSpaced(s, spaced) {
+  const found = [];
+  for (const words of spacedRuns(s)) {
     const at = [];
     let letters = '';
     for (const w of words) for (const m of w.t.matchAll(/[\p{L}\p{N}]/gu)) { for (let k = 0; k < m[0].length; k++) at.push(w.at + m.index + k); letters += m[0]; }
@@ -127,12 +142,7 @@ function findSpaced(s, spaced) {
         letters = letters.slice(0, i) + '\0'.repeat(v.letters.length) + letters.slice(i + v.letters.length);
       }
     }
-  };
-  for (const m of s.matchAll(/\S+/g)) {
-    const n = (m[0].match(/[\p{L}\p{N}]/gu) || []).length;
-    if (n > 2) read(); else run.push({ t: m[0], at: m.index, n });
   }
-  read();
   return found;
 }
 

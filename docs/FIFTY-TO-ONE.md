@@ -574,6 +574,17 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   re-label), and the record `fifty_to_one/copies/{no}` (`app/lib/fiftyToOneJudging.js` has the shapes).
 - **A copy that can't be made** is recorded by code (`no_text`, `docx_unreadable`, `pdf_unreadable`,
   `download_failed`, `convert_failed`), and the admin list says so, for the team to decide.
+- **Making a copy again (FTO-6)**, when one came out wrong: `scripts/fifty-to-one/remake-copy.mjs`. An entry
+  can't be sent twice, so this never touches the entry. `--check` (read-only) prints every copy in numbers and
+  marks any with headings over a tenth of the words, a paragraph over 1,500 words, fewer than one paragraph to
+  400 words, or letters set apart. `--entry <number>` is a dry run, with the counts before and after and whether
+  every paragraph's words are the same; `--apply` writes the new copy and hits under new names, then the records
+  in one guarded update (the names check's version raised by one), then deletes the old files. The scheduled job
+  writes the judges' copy on its next run; until it has, the entry has none. Run it between two of the job's runs.
+  **The names keeper's work stands** if every paragraph's words are unchanged: her choices on hits still there,
+  the passages she took out, and her clearing if nothing is left unsettled. Otherwise the copy goes back on her
+  list; if any words changed, all of it does. Refused: a withdrawn, ineligible or unknown entry, and a real entry
+  already in a round unless no words change and the clearing stands.
 - **Removed** with the entry: a withdrawal and an account deletion delete the copy, its hits and any
   judges' copy, and the copy and names-check records; "Clear test entries" takes `test/copies/` and the
   test records; the 8 May run's plan includes every copy object, and its database half deletes the
