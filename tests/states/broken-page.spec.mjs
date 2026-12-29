@@ -18,8 +18,8 @@ async function breakIt(page, phrase) {
   await page.route(/firebasedatabase\.app|firebaseio\.com/, (r) => r.abort());
   await page.routeWebSocket(/firebasedatabase\.app|firebaseio\.com/, () => {});
   await page.route(/\/_next\/static\/.*\.js/, async (route) => {
-    const res = await route.fetch();
-    const js = await res.text();
+    let res, js;
+    try { res = await route.fetch(); js = await res.text(); } catch { return route.abort().catch(() => {}); }   // the page moved on
     if (!state.on || !js.includes(phrase)) return route.fulfill({ response: res, body: js });
     state.hits++;
     return route.fulfill({ response: res, body: js.replaceAll(phrase, `children:(()=>{throw Error("${FAULT}")})()`) });
@@ -59,6 +59,8 @@ for (const [where, phrase] of Object.entries(FAULTS)) {
       await ours.getByRole('button', { name: copy.retry }).click();
       await expect(page.getByText('Test your comprehension. Earn Scribbles.')).toBeVisible();
       expect(await page.evaluate(() => window.__old)).toBeUndefined();
+      // A script still on its way when the test ends is not a failure.
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
   }
 }
