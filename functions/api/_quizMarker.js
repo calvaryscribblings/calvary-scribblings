@@ -56,8 +56,8 @@ export const MARKER_MODEL = 'claude-sonnet-4-6';
 // QUIZ-1: the site-wide cap is EDITION_MARKER_DAY_CAP (2,000) while an edition is open, and
 // MARKER_DAY_CAP (1,000) otherwise (ruling, 28 Nov). QUIZ_EVAL_GLOBAL_DAY_CAP still overrides both.
 export const EVAL_CAPS = (env, uid, { editionOpen = false } = {}) => ([
-  { scope: 'evalq', period: 'minute', id: uid, limit: capFromEnv(env, 'QUIZ_EVAL_MINUTE_CAP', 12) },
-  { scope: 'evalq', period: 'day', id: uid, limit: capFromEnv(env, 'QUIZ_EVAL_DAY_CAP', 200) },
+  { scope: 'evalq', period: 'minute', id: uid, logAs: 'uid', limit: capFromEnv(env, 'QUIZ_EVAL_MINUTE_CAP', 12) },
+  { scope: 'evalq', period: 'day', id: uid, logAs: 'uid', limit: capFromEnv(env, 'QUIZ_EVAL_DAY_CAP', 200) },
   { scope: 'evalq', period: 'day', limit: capFromEnv(env, 'QUIZ_EVAL_GLOBAL_DAY_CAP', editionOpen ? EDITION_MARKER_DAY_CAP : MARKER_DAY_CAP) },
 ]);
 
@@ -163,33 +163,100 @@ ${blocks}
 Evaluate each essay answer for genuine engagement with the story. Call the evaluate_answers tool with an essays array.`;
 }
 
+// ── ONE CALL, AND ONE MORE TRY (WIN-2) ─────────────────────────────────────────────────────
+//
+// While an edition is open only Claude marks, so a call that failed for a moment is asked once more.
+// Both tries share one 45 seconds; the second starts only with 15 of them left. Chosen, not measured.
+// The status codes: https://platform.claude.com/docs/en/api/errors
+const MARKER_MS = 45_000;
+const SECOND_TRY_MS = 15_000;
+const WAIT_MS = 1_000;
+const WAIT_MAX_MS = 5_000;
+
+/** A type or a code from Claude's reply, only if it is a plain identifier: never a sentence. */
+const word = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,59}$/.test(v) ? v : null);
+
 /**
- * One marker call. `kind` is 'hardball' or 'essays'; `soft` picks the second-try prompt. Returns the
- * tool's input ({ hardball } or { essays }), checked for shape. THROWS on any failure (no key, a
- * non-200, a timeout, no tool call, a malformed result): the caller decides between the keyword
- * fallback and refusing, and an edition never falls back.
+ * Why a call failed: `reason` is 'credit', 'key', 'busy' or 'other'; `detail` is the status, the type and
+ * the error code and nothing else, so it may be logged and mailed. Claude's own message is never kept.
  */
-export async function callMarker(env, { kind, prompt, soft = false, timeoutMs = 45_000 }) {
-  if (!env.ANTHROPIC_API_KEY) throw new Error('marker not configured');
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: MARKER_MODEL,
-      max_tokens: 1024,
-      system: soft ? SYSTEM_PROMPT_SOFT : SYSTEM_PROMPT_STRICT,
-      tools: [EVAL_TOOL],
-      tool_choice: { type: 'tool', name: 'evaluate_answers' },
-      messages: [{ role: 'user', content: prompt }],
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
+export class MarkerError extends Error {
+  constructor(reason, detail, { again = false, waitMs = WAIT_MS } = {}) {
+    super(`marker ${detail}`);
+    this.name = 'MarkerError';
+    Object.assign(this, { reason, detail, again, waitMs });
+  }
+}
+
+async function refusal(res) {
+  const error = (await res.json().catch(() => null))?.error;
+  const { status } = res;
+  const type = word(error?.type), code = word(error?.details?.error_code);
+  const message = typeof error?.message === 'string' ? error.message : '';
+  // A tier's spend cap is a 429 with this code. A limit set in the console is a 400 whose message says
+  // "API usage limits", and an empty balance is a 400 whose message says "credit".
+  const credit = status === 402 || type === 'billing_error' || code === 'enforced_spend_limit_reached'
+    || (status === 400 && /credit|billing|spend(ing)? limit|usage limit/i.test(message));
+  const passing = [408, 409, 429].includes(status) || status >= 500;
+  const reason = credit ? 'credit' : status === 401 || status === 403 ? 'key' : passing ? 'busy' : 'other';
+  const told = res.headers.get('x-should-retry');
+  const after = Number.parseFloat(res.headers.get('retry-after'));
+  return new MarkerError(reason, [status, type, code].filter(Boolean).join(' '), {
+    again: told === 'true' || (told !== 'false' && passing && !credit),
+    waitMs: after >= 0 ? Math.min(after * 1000, WAIT_MAX_MS) : WAIT_MS,
   });
-  if (!res.ok) throw new Error(`marker ${res.status}`);
-  const data = await res.json();
-  const block = data.content?.find((b) => b.type === 'tool_use' && b.name === 'evaluate_answers');
-  const out = block?.input;
-  if (!out) throw new Error('marker gave no result');
-  if (kind === 'hardball' && typeof out.hardball?.passed !== 'boolean') throw new Error('marker result malformed');
-  if (kind === 'essays' && (!Array.isArray(out.essays) || out.essays.some((e) => typeof e?.score !== 'number'))) throw new Error('marker result malformed');
+}
+
+/** No whole reply: too slow (never asked again), or the connection dropped (asked again). */
+const noReply = (e) => (e?.name === 'TimeoutError' || e?.name === 'AbortError'
+  ? new MarkerError('busy', 'timed out')
+  : new MarkerError('busy', 'connection dropped', { again: true }));
+
+async function askOnce(env, { kind, prompt, soft }, timeoutMs) {
+  let res, text;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: MARKER_MODEL,
+        max_tokens: 1024,
+        system: soft ? SYSTEM_PROMPT_SOFT : SYSTEM_PROMPT_STRICT,
+        tools: [EVAL_TOOL],
+        tool_choice: { type: 'tool', name: 'evaluate_answers' },
+        messages: [{ role: 'user', content: prompt }],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) text = await res.text();
+  } catch (e) { throw noReply(e); }
+  if (!res.ok) throw await refusal(res);
+
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* malformed, below */ }
+  const out = Array.isArray(data?.content) ? data.content.find((b) => b?.type === 'tool_use' && b.name === 'evaluate_answers')?.input : null;
+  if (data && !out) throw new MarkerError('other', `${res.status} no result`);
+  const malformed = !out
+    || (kind === 'hardball' && typeof out.hardball?.passed !== 'boolean')
+    || (kind === 'essays' && (!Array.isArray(out.essays) || out.essays.some((e) => typeof e?.score !== 'number')));
+  if (malformed) throw new MarkerError('other', `${res.status} malformed result`);
   return out;
+}
+
+/**
+ * One marking. `kind` is 'hardball' or 'essays'; `soft` picks the second-try prompt. Returns the tool's
+ * input ({ hardball } or { essays }), checked for shape. THROWS a MarkerError on any failure: the caller
+ * decides between the keyword fallback and refusing, and an edition never falls back.
+ * `now` and `wait` are the test seam.
+ */
+export async function callMarker(env, { kind, prompt, soft = false, now = () => Date.now(), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
+  if (!env.ANTHROPIC_API_KEY) throw new MarkerError('other', 'no key is set');
+  const until = now() + MARKER_MS;
+  try {
+    return await askOnce(env, { kind, prompt, soft }, MARKER_MS);
+  } catch (e) {
+    if (!e.again || until - now() - e.waitMs < SECOND_TRY_MS) throw e;
+    await wait(e.waitMs);
+    return askOnce(env, { kind, prompt, soft }, until - now());
+  }
 }

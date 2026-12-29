@@ -4,6 +4,24 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-2: know when quiz marking stops (29 Dec 2026)
+
+One commit; revert it to undo the round. No rules change, and nothing a reader sees changes.
+
+**1. One more try** (`functions/api/_quizMarker.js`). A call to Claude that failed for a moment is asked once more,
+inside the same 45 seconds and on the same charge. A timeout, a spending limit and a refusal are not.
+
+**2. One email** (`functions/api/_quizAlerts.js`). When a marking fails for good, Ikenna hears why: credit, key, busy or
+other. Busy at most once a day, the others once an hour each. The site-wide cap emails once a day. The reader never
+waits for it. A limit set in Claude's console says "usage limits", not "spending", so that wording counts as credit.
+
+**3. The limiter's log line** named the reader's uid when a reader reached their own quiz cap. It now says `<uid>`.
+
+**4. Tests.** `tests/quiz/marker-alerts.emulator.test.mjs` (42, in `npm run test:quiz:emulator`), 34 of them red on the
+old code. Mutations: `tests/quiz/win-2-mutations.mjs` (25). The busiest path makes 35 of the 45 calls a request allows.
+
+---
+
 ## QUIZ-3: no quiz, no card; our own page when a page breaks (29 Dec 2026)
 
 One commit a part; revert a part's commit to undo it.
