@@ -149,8 +149,8 @@ const EDITION = (() => {
 // CONFIGURATION and not a date. Flip it beside MEMBERSHIPS_ON_SALE.
 const MEMBERSHIP_LAUNCHED = true;
 const MEMBERSHIP_LABEL = MEMBERSHIP_LAUNCHED
-  ? <><strong>Membership</strong> — open the archive →</>
-  : <><strong>Membership</strong> — opens {LAUNCH_DATE_LABEL}. Read the tiers →</>;
+  ? <><strong>Membership</strong> — open the archive</>
+  : <><strong>Membership</strong> — opens {LAUNCH_DATE_LABEL}. Read the tiers</>;
 
 /**
  * A destination is live only if it is unambiguously a destination: an absolute https:// URL or
@@ -462,6 +462,11 @@ const CSS = `
   }
   /* One line at 390: thirty-seven letters, so tighter tracking; the size steps down below 390. */
   .cs-lk-btn.is-line { white-space:nowrap; padding-inline:12px; letter-spacing:.08em; font-size:clamp(.6rem,3.2vw,.78rem); }
+  /* The two long rows, on one line from 320 up: their size steps down as the Winter row's does. */
+  .cs-lk-btn.is-fit { white-space:nowrap; padding-inline:12px; font-size:clamp(.6rem,3.2vw,.78rem); }
+  /* The capitals' own height is what the row centres: Cinzel's line box puts them .17em high. */
+  .cs-lk-lab { text-box:trim-both cap alphabetic; }
+  @supports not (text-box:trim-both cap alphabetic) { .cs-lk-lab { position:relative; top:.17em; } }
   /* ❦ is a printer's ornament, and it must not be resolved to a colour emoji by a platform
      whose fallback chain happens to reach one first — a coloured floret among gold Cinzel
      capitals. Verified here (Chromium, CDP platform-fonts) that both marks land on a
@@ -656,12 +661,12 @@ const CSS = `
  * a link to a screen reader. A span with aria-disabled says the true thing: this is a label,
  * and there is nowhere to go yet.
  */
-function StackRow({ ornament, label, href, at, oneLine = false }) {
+function StackRow({ ornament, label, href, at, line = '' }) {   // line: 'is-line' or 'is-fit', the rows that step their size down
   const live = isLive(href);
   const inner = (
     <>
       {ornament ? <span className="cs-lk-orn" aria-hidden="true">{ornament}</span> : null}
-      <span>{label}</span>
+      <span className="cs-lk-lab">{label}</span>
       {live ? null : <span className="cs-lk-soon">coming soon</span>}
     </>
   );
@@ -687,7 +692,7 @@ function StackRow({ ornament, label, href, at, oneLine = false }) {
     );
   }
   return (
-    <a className={`cs-lk-btn cs-lk-glass cs-lk-rise${oneLine ? ' is-line' : ''}`} href={href} style={{ '--lk-at': at }}>
+    <a className={`cs-lk-btn cs-lk-glass cs-lk-rise ${line}`} href={href} style={{ '--lk-at': at }}>
       {inner}
     </a>
   );
@@ -781,9 +786,10 @@ export default function LinksPage() {
         </header>
 
         <nav className="cs-lk-stack" aria-label="Calvary Scribblings">
-          {EDITION && <StackRow oneLine label={linksLine(EDITION)} href={editionHref(EDITION.boardId)} at={AT.edition} />}
+          {EDITION && <StackRow line="is-line" label={linksLine(EDITION)} href={editionHref(EDITION.boardId)} at={AT.edition} />}
           <StackRow
             ornament="&#10022;"
+            line="is-fit"
             label="Read on Calvary Scribblings"
             href={LINKS.own.library}
             at={AT.buttons[0]}
@@ -800,6 +806,7 @@ export default function LinksPage() {
               and the external one closes the stack. */}
           <StackRow
             ornament="&#10022;"
+            line="is-fit"
             label={MEMBERSHIP_LABEL}
             href={LINKS.own.membership}
             at={AT.buttons[2]}
