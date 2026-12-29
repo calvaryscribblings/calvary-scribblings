@@ -28,6 +28,15 @@ export const UNAVAILABLE_COPY = {
   },
 };
 
+// QUIZ-3 — a whole page that broke (app/error.js, app/global-error.js): the same approved words, "page" for "part".
+export const BROKEN_PAGE_COPY = {
+  eyebrow: UNAVAILABLE_COPY.eyebrow,
+  title: 'This page didn’t load.',
+  body: UNAVAILABLE_COPY.kinds.ours.body,
+  retry: UNAVAILABLE_COPY.retry,
+  home: 'Go to the library',
+};
+
 /** The lead line for a surface: "We couldn't reach your books." */
 export const leadFor = (subject) => (subject ? `We couldn’t reach ${subject}.` : null);
 
