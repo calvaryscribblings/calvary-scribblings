@@ -513,7 +513,7 @@ jobs:
         run: npm run test:edition
       - name: QUIZ-2 — the edition's board job and close, through the guard
         run: npm run test:edition:emulator
-      - name: QUIZ-1 — the quiz card on the endpoint
+      - name: QUIZ-1, QUIZ-3 — the quiz card on the endpoint; no quiz, no card; the quizzes list
         run: npm run test:quiz:card
 
   # ───────────────────────────────────────────────────────────────────────────

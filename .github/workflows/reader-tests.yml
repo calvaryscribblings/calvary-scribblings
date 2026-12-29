@@ -91,6 +91,10 @@ on:
       - 'app/lib/reliableRead.js'
       - 'app/lib/useReliable.js'
       - 'app/lib/unavailableCopy.js'
+      # QUIZ-3 — our own page when a page breaks (tests/states/broken-page.spec.mjs).
+      - 'app/error.js'
+      - 'app/global-error.js'
+      - 'app/components/BrokenPage.js'
       - 'app/lib/categoryShelf.js'
       - 'app/lib/resolveAuthorNames.js'
       - 'app/lib/series/**'
@@ -488,7 +492,8 @@ jobs:
 
       # W2 — nothing that failed may look empty: every surface with the database unreachable,
       # Retry, rendered content staying, and the house 404.
-      - name: Designed states (unreachable database, retry, content stays, the 404)
+      # QUIZ-3 — and a page that breaks, or the root layout, shows our page and not Next's.
+      - name: Designed states (unreachable database, retry, content stays, the 404, a broken page)
         run: npx playwright test -c tests/states/playwright.config.mjs
         if: ${{ !cancelled() }}
 
