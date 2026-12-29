@@ -4,6 +4,34 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-3: Winter, where the quizzes are (29 Dec 2026)
+
+Rulings 87–92. One merge; revert it to undo the round. No rules change, and the marker, its prompts, the caps, the
+scoring and the terms are as they were.
+
+**1. A locked story's quiz (87).** A read opens the quiz if the story was open to everyone when it was made, or if the
+reader can open the story now: `readCounts()` in `app/lib/quizAttempt.js`, for the server and the card. An attempt under
+way can always be finished. If the membership can't be read the endpoint answers 502, never "unread".
+
+**2. The card says it counts (88)**, while an edition is open, and the result and the reader's score say so too. The card
+waits for the gate, so Begin Quiz never shows and then goes. A comprehension check already passed now reopens at the
+questions; before, reopening it asked for the check again, which the endpoint refuses.
+
+**3. `/quizzes` (89)** has Home's banner, now its own component, and two groups for a reader who isn't a member. Home's
+banner is the same to the pixel at 390, 820 and 1280.
+
+**4. The busy email (90)**: hourly in an edition, daily outside one.
+
+**5. The edition's page (91)** has "Take a quiz" under the prizes while it is open. **The links page (92)** has the
+edition as its first row until it closes. That row is worked out when the site builds: the first build after the close
+drops it.
+
+**6. Tests.** `tests/quiz/locked.emulator.test.mjs` (16) and `win3-card.spec.mjs`, `win3-quizzes.spec.mjs`,
+`win3-words.test.mjs`, `win3-links.test.mjs`; red on the old code first. Mutations: `tests/quiz/win-3-mutations.mjs`
+(`--browser` for the page's). The busiest path makes 38 of the 45 calls a request allows.
+
+---
+
 ## WIN-2: know when quiz marking stops (29 Dec 2026)
 
 One commit; revert it to undo the round. No rules change, and nothing a reader sees changes.

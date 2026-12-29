@@ -962,3 +962,14 @@ Approved with the drawing. Kept in `LEAVE_COPY` (`app/lib/newsletter.js`). The p
 - **A press that fails, under the button:** "That didn’t go through. Try again in a moment."
 - **Sources** (/admin/analytics): the newsletter's own label reads "Friday newsletter".
 - Someone already on the list is now answered exactly as someone joining, so they read "You’re on the list. See you on Friday." The Worker no longer sends the answer behind "You’re already on the list."
+
+## 29 Dec 2026 (Ikenna): WIN-3, Winter where the quizzes are (rulings 87–92)
+
+Kept in `app/lib/editionWords.js`, which holds no price, prize or money: the app takes the same words. The season, the edition's name and the dates come from its config.
+
+- **87, a locked story's quiz:** "The quiz opens with the story." No button.
+- **88, only while an edition is open.** A quiz still to take: "This quiz counts for the Winter edition, until 16 January." Under "Added to your wallet", when it scored for both: "and 40 points for the Winter edition". Once the edition attempt is used, the board page's own line: "Your Winter 2026 score: 120 points."
+- **89, /quizzes:** Home's programme banner at the top. For a reader who isn't a member, "From the archive" / "Earlier stories are open to members.", the story lock's own words, over the quizzes they can't take yet.
+- **90, the marking email:** busy goes out at most once an hour while an edition is open, once a day outside one.
+- **91, the edition's page,** under the prizes and only while it is open: "Take a quiz".
+- **92, the links page,** first row until the edition closes: "Winter reading edition · 2–16 January".
