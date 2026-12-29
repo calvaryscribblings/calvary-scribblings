@@ -10,6 +10,7 @@ import QuizMain from './QuizMain';
 import QuizResultAnimation from './QuizResultAnimation';
 import { useOpenQuizEdition } from '../lib/useContestPhase';
 import { readCounts } from '../lib/quizAttempt';
+import { LockIcon } from './seriesNotes/Parts';
 import { seasonOf, editionHref, countsLine, scoreLineFor, LOCKED_QUIZ_LINE } from '../lib/editionWords';
 
 const FB = {
@@ -51,6 +52,15 @@ function slugToTitle(slug) {
 function formatCount(n) {
   return n.toLocaleString('en-GB');
 }
+
+// WIN-4, ruling 93: every word on the card is at least 4.5:1 against it, in every state. LABEL_INK is for labels
+// and small print, SENTENCE_INK for sentences. The house star and the padlock stand where emoji stood (95).
+const LABEL_INK = 'rgba(255,255,255,0.6)';
+const SENTENCE_INK = 'rgba(240,234,216,0.8)';
+const GOLD = '#c9a84c';
+const Star = ({ size }) => <span aria-hidden="true" style={{ fontSize: size, lineHeight: 1, color: GOLD }}>✦</span>;
+/** "16 January" never splits across two lines: its space doesn't break. */
+const wholeDate = (words) => words.replace(/(\d) (?=\p{L})/gu, '$1\u00a0');
 
 const TIER_CONFIG = {
   platinum: { label: 'Platinum', color: '#c8daea', bg: 'rgba(200,218,234,0.1)', border: 'rgba(200,218,234,0.3)' },
@@ -95,7 +105,7 @@ function QuizReview({ submission, quizData }) {
           <div style={{
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '1.05rem',
-            color: 'rgba(240,234,216,0.35)',
+            color: SENTENCE_INK,
             marginBottom: '1.25rem',
             letterSpacing: '0.01em',
           }}>
@@ -105,7 +115,7 @@ function QuizReview({ submission, quizData }) {
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '0.95rem',
             fontStyle: 'italic',
-            color: 'rgba(240,234,216,0.5)',
+            color: SENTENCE_INK,
             lineHeight: 1.7,
             margin: '0 0 1rem',
           }}>
@@ -157,7 +167,7 @@ function QuizReview({ submission, quizData }) {
             <div style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1.05rem',
-              color: 'rgba(240,234,216,0.35)',
+              color: SENTENCE_INK,
               marginBottom: '1.5rem',
               letterSpacing: '0.01em',
             }}>
@@ -170,7 +180,7 @@ function QuizReview({ submission, quizData }) {
                     fontFamily: 'Cormorant Garamond, Georgia, serif',
                     fontSize: '0.95rem',
                     fontStyle: 'italic',
-                    color: 'rgba(240,234,216,0.55)',
+                    color: SENTENCE_INK,
                     lineHeight: 1.65,
                     margin: '0 0 0.5rem',
                   }}>
@@ -180,7 +190,7 @@ function QuizReview({ submission, quizData }) {
                     fontFamily: 'Cormorant Garamond, Georgia, serif',
                     fontSize: '0.75rem',
                     fontWeight: 500,
-                    color: 'rgba(240,234,216,0.28)',
+                    color: LABEL_INK,
                     lineHeight: 1.6,
                   }}>
                     You answered:{' '}
@@ -192,7 +202,7 @@ function QuizReview({ submission, quizData }) {
                     fontFamily: 'Cormorant Garamond, Georgia, serif',
                     fontSize: '0.75rem',
                     fontWeight: 500,
-                    color: 'rgba(155,109,255,0.65)',
+                    color: '#9b6dff',
                     lineHeight: 1.6,
                     marginTop: '0.2rem',
                   }}>
@@ -220,7 +230,7 @@ function SocialProofLine({ text }) {
       fontFamily: 'Cormorant Garamond, Georgia, serif',
       fontSize: '0.8rem',
       fontWeight: 500,
-      color: 'rgba(255,255,255,0.3)',
+      color: LABEL_INK,
       margin: '0 0 1.25rem',
       lineHeight: 1.5,
     }}>
@@ -231,12 +241,12 @@ function SocialProofLine({ text }) {
 
 // WIN-3, ruling 88: while an edition is open, a quiz this reader can still take says it counts, and one whose
 // edition attempt is used says their score. Both link to the edition's board. Words: app/lib/editionWords.js.
-const NOTE = { fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', lineHeight: 1.55 };
+const NOTE = { fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: SENTENCE_INK, lineHeight: 1.55 };
 const NOTE_LINK = { color: '#c9a84c', textDecoration: 'underline', textDecorationThickness: 1, textUnderlineOffset: 3 };
 function EditionNote({ counts, score, style }) {
   if (counts) {
     const w = countsLine(counts);
-    return <p data-edition-counts style={{ ...NOTE, ...style }}>{w.before}<a href={editionHref(counts.id)} style={NOTE_LINK}>{w.link}</a>{w.after}</p>;
+    return <p data-edition-counts style={{ ...NOTE, ...style }}>{w.before}<a href={editionHref(counts.id)} style={NOTE_LINK}>{w.link}</a>{wholeDate(w.after)}</p>;
   }
   if (score) {
     const w = scoreLineFor(score.id);
@@ -262,14 +272,14 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
     }}>
       {/* On a phone "Test your reading" has its own line; the title and its pill go under it. */}
       <style>{`@media (max-width: 599px) { .qz-head { flex-wrap: wrap; row-gap: 2px !important; } .qz-head::before { content: ''; flex: 0 0 100%; order: 1; } .qz-head > .qz-title, .qz-head > .qz-pill { order: 2; } }`}</style>
-      <span style={{ fontSize: '1.1rem' }}>📚</span>
+      <Star size="1.1rem" />
       <span style={{
         fontFamily: 'Cormorant Garamond, Georgia, serif',
         fontSize: '0.75rem',
         fontWeight: 600,
         letterSpacing: '0.14em',
         textTransform: 'uppercase',
-        color: 'rgba(255,255,255,0.35)',
+        color: LABEL_INK,
       }}>
         Test your reading
       </span>
@@ -311,7 +321,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         <p style={{
           fontFamily: 'Cormorant Garamond, Georgia, serif',
           fontSize: '1rem',
-          color: 'rgba(240,234,216,0.55)',
+          color: SENTENCE_INK,
           margin: '0 0 1.25rem',
           lineHeight: 1.65,
         }}>
@@ -353,15 +363,14 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         borderRadius: 14,
         padding: '1.5rem',
         background: 'rgba(255,255,255,0.02)',
-        opacity: 0.6,
       }}>
         {headerLine}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <span style={{ fontSize: '0.9rem' }}>🔒</span>
+          <span data-quiz-lock style={{ display: 'flex', flexShrink: 0 }}><LockIcon size={16} color={GOLD} /></span>
           <p style={{
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '1rem',
-            color: 'rgba(240,234,216,0.5)',
+            color: SENTENCE_INK,
             margin: 0,
             lineHeight: 1.65,
           }}>
@@ -389,7 +398,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
         <p style={{
           fontFamily: 'Cormorant Garamond, Georgia, serif',
           fontSize: '1rem',
-          color: 'rgba(240,234,216,0.65)',
+          color: SENTENCE_INK,
           margin: '0 0 1.25rem',
           lineHeight: 1.65,
         }}>
@@ -453,7 +462,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '0.65rem',
                 fontWeight: 500,
-                color: 'rgba(255,255,255,0.25)',
+                color: LABEL_INK,
                 border: `1px solid ${tierCfg.border}`,
                 borderRadius: 20,
                 padding: '0.15em 0.65em',
@@ -464,7 +473,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1rem',
-              color: 'rgba(240,234,216,0.75)',
+              color: SENTENCE_INK,
               margin: '0 0 0.4rem',
               lineHeight: 1.55,
             }}>
@@ -481,7 +490,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
                 fontSize: '1rem',
                 fontWeight: 400,
                 letterSpacing: '0.06em',
-                color: 'rgba(240,234,216,0.55)',
+                color: SENTENCE_INK,
               }}>
                 Quiz Closed
               </span>
@@ -489,7 +498,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1rem',
-              color: 'rgba(240,234,216,0.55)',
+              color: SENTENCE_INK,
               margin: '0 0 0.85rem',
               lineHeight: 1.65,
             }}>
@@ -498,7 +507,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1rem',
-              color: 'rgba(240,234,216,0.55)',
+              color: SENTENCE_INK,
               margin: '0 0 0.85rem',
               lineHeight: 1.65,
             }}>
@@ -507,7 +516,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1rem',
-              color: 'rgba(240,234,216,0.4)',
+              color: SENTENCE_INK,
               margin: 0,
               lineHeight: 1.65,
             }}>
@@ -519,7 +528,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1rem',
-              color: 'rgba(240,234,216,0.55)',
+              color: SENTENCE_INK,
               margin: '0 0 0.4rem',
               lineHeight: 1.65,
             }}>
@@ -530,7 +539,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '0.9rem',
               fontStyle: 'italic',
-              color: 'rgba(240,234,216,0.35)',
+              color: SENTENCE_INK,
               margin: 0,
               lineHeight: 1.55,
             }}>
@@ -543,7 +552,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '0.65rem',
             fontWeight: 500,
-            color: 'rgba(255,255,255,0.2)',
+            color: LABEL_INK,
             marginTop: '0.6rem',
           }}>
             Submitted {timeAgo(submission.submittedAt)}
@@ -554,7 +563,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
             edition attempt and the way in. */}
         {editionAttempt && (
           <div data-edition-attempt style={{ marginTop: '1.1rem', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-            <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: 'rgba(240,234,216,0.8)', margin: '0 0 0.35rem', lineHeight: 1.55 }}>
+            <p style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1rem', color: SENTENCE_INK, margin: '0 0 0.35rem', lineHeight: 1.55 }}>
               Your {seasonOf(editionAttempt)} edition attempt is open.
             </p>
             {note({ margin: '0 0 0.85rem' })}
@@ -609,13 +618,13 @@ function BadgeToast({ badge, onDismiss }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: '0.58rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 600,
           letterSpacing: '0.12em', textTransform: 'uppercase', color: '#a78bfa', marginBottom: '0.2rem' }}>
-          🎉 Badge Earned
+          Badge Earned
         </div>
         <div style={{ fontSize: '0.88rem', fontFamily: 'Cormorant Garamond, Georgia, serif', color: '#f5f0e8' }}>{badge.name}</div>
-        <div style={{ fontSize: '0.75rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 500, color: 'rgba(255,255,255,0.4)', marginTop: '0.15rem' }}>{badge.description}</div>
+        <div style={{ fontSize: '0.75rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 500, color: LABEL_INK, marginTop: '0.15rem' }}>{badge.description}</div>
       </div>
       <button onClick={onDismiss} style={{ background: 'none', border: 'none', cursor: 'pointer',
-        color: 'rgba(255,255,255,0.3)', fontSize: '1.1rem', padding: 0, lineHeight: 1, flexShrink: 0 }}>×</button>
+        color: LABEL_INK, fontSize: '1.1rem', padding: 0, lineHeight: 1, flexShrink: 0 }}>×</button>
     </div>
   );
 }
@@ -986,7 +995,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
               gap: '0.6rem',
               background: 'rgba(107,47,173,0.06)',
             }}>
-              <span style={{ fontSize: '0.9rem' }}>📚</span>
+              <Star size="0.9rem" />
               <span style={{
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '0.78rem',
@@ -1000,7 +1009,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
               <span style={{
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '0.88rem',
-                color: 'rgba(240,234,216,0.3)',
+                color: SENTENCE_INK,
                 marginLeft: 'auto',
               }}>
                 {view === 'hardball' ? 'Comprehension check' : view === 'scoring' ? 'Scoring…' : `${quizData.mcqs?.length ?? 0} questions + ${quizData.essays?.length ?? 0} essays`}
@@ -1029,7 +1038,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
         {/* Failed-question review (state D only) */}
         {/* WIN-3: a locked story's card says nothing of the edition, so the withheld answers go unexplained there. */}
         {quizState === 'D' && !inProgress && !(reviewPending && !canTake) && (reviewPending || (previewing && editionAttempt) ? (
-          <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: 'rgba(240,234,216,0.55)', lineHeight: 1.6 }}>
+          <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: SENTENCE_INK, lineHeight: 1.6 }}>
             The answers show once you&rsquo;ve taken this quiz for the edition.
           </p>
         ) : (
@@ -1051,7 +1060,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
             <div style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1.1rem',
-              color: 'rgba(240,234,216,0.5)',
+              color: SENTENCE_INK,
               fontStyle: 'italic',
             }}>
               Scoring your answers…
@@ -1065,7 +1074,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
             <div style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '1.1rem',
-              color: 'rgba(240,234,216,0.65)',
+              color: SENTENCE_INK,
               fontStyle: 'italic',
               marginBottom: '1.5rem',
               lineHeight: 1.65,
