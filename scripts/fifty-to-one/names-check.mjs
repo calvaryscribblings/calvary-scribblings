@@ -212,10 +212,10 @@ export function judgesCopy(copy, synopsis, hits, decisions = {}, passages = {}) 
   for (const h of out.filter((x) => x.where !== 'synopsis')) { if (!byPara.has(h.para)) byPara.set(h.para, []); byPara.get(h.para).push(h); }
   const paragraphs = copy.paragraphs.map((p, i) => {
     if (p.k === 'break') return { k: 'break' };
-    if (passages[i] === true || passages[String(i)] === true) return { k: p.k === 'h' ? 'h' : 'p', runs: [{ t: PASSAGE_REMOVED }] };
+    if (passages[i] === true || passages[String(i)] === true) return { k: p.k === 'h' ? 'h' : 'p', ...centred(p), runs: [{ t: PASSAGE_REMOVED }] };
     let runs = p.runs;
     for (const h of [...(byPara.get(i) || [])].sort((a, b) => b.start - a.start)) runs = replaceSpan(runs, h.start, h.end, removedWords(h));
-    return { k: p.k, runs };
+    return { k: p.k, ...centred(p), runs };
   });
   const synParas = String(synopsis || '').split(/\n+/);
   const synSpans = new Map();
@@ -223,6 +223,9 @@ export function judgesCopy(copy, synopsis, hits, decisions = {}, passages = {}) 
   const syn = synParas.map((t, i) => applyToText(t, synSpans.get(i) || [])).join('\n');
   return { v: 1, words: copy.words, synopsis: syn, paragraphs, cuts: cutsFor(paragraphs) };
 }
+
+/** Ruling 79: a centred line stays centred, taken out or not. */
+const centred = (p) => (p.c === true ? { c: true } : {});
 
 /** Where each cut falls: the paragraph end nearest the count (a tie goes to the later end). */
 export function cutsFor(paragraphs) {

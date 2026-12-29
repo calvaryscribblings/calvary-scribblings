@@ -529,6 +529,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
 |---|---|
 | 48 | Where the names keeper takes out an email, a link or an @handle, the judges' copy reads **"[email removed]"**, **"[link removed]"** or **"[handle removed]"**, as a name reads "[name removed]". |
 
+### Ruling for FTO-6 (Ikenna, 29 Dec 2026)
+
+| | ruling |
+|---|---|
+| 79 | A line the writer centred stays centred in the judges' copy. |
+
 ### Reading copies (FTO-3.1)
 
 - **Made by the scheduled job, under Node, never in a Function**: the job can take as long as a copy
@@ -544,7 +550,16 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   the check), field codes dropped; tracked insertions kept, deletions and moves-from dropped; hidden
   text dropped; comments, headers and footers are other parts and never read; text in text boxes
   kept once; footnotes and endnotes are left out and **counted** (the list says "N footnotes left out
-  of it"). Headings: a heading or title style, an outline level, or a short line that reads as one.
+  of it"). Headings: a heading or title style ("Heading" exactly, Pages' own name, included), an outline
+  level from 0 to 8 on the paragraph or its style (inherited), or a short line that reads as one. **Level 9
+  is body text** (ISO/IEC 29500-1, 17.3.1.20); Pages writes it on every body style.
+- **The safety net (FTO-6),** Word and PDF alike: a heading by style or size is at most 40 words; and in a
+  copy of 1,000 words or more, a style that holds more than a tenth of the words isn't a heading style, and a
+  PDF's large lines aren't headings if together they hold that much. A line that reads as a heading still is.
+- **Centred lines (ruling 79)** carry `c: true` and are drawn centred in the judging room and in "Read the
+  whole copy". 40 words or fewer; none at all where the centred paragraphs hold more than a tenth of a copy of
+  1,000 words or more. Word: `w:jc` "center", the paragraph's own or its style's. PDF: a line set in from both
+  margins by a tenth of the text's width or more, the two insets equal to within half the body size.
 - **From PDF** (pdf.js 5.5.207, the legacy Node build, pinned exact, a dev dependency; its optional
   canvas is held to the covers' 1.0.6 by an override, so no second native canvas is installed):
   lines rebuilt by position, paragraphs by indent, a wider gap or a short last line; running headers

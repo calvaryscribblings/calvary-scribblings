@@ -95,6 +95,7 @@ ${pressStates('.ftj-back', { wash: PLUM, ring: PLUM })}
 .ftj-ch{margin:24px 0 0;text-align:center;font-family:${CZ};font-size:15px;font-weight:700;letter-spacing:4px;color:#2A0B4F}
 .ftj-p{margin:0;text-indent:1.5em;font-size:21px;font-weight:500;line-height:1.6}
 .ftj-p.first{margin-top:18px;text-indent:0}
+.ftj-p.c{text-align:center;text-indent:0}
 .ftj-break{margin:22px 0 4px;text-align:center;color:#C9A84C;letter-spacing:8px}
 .ftj-end{margin:28px 0 0;padding-top:16px;border-top:1px solid #E4D8EF;text-align:center;font-size:17px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
 .ftj-aside{flex:1 1 320px;max-width:380px;position:sticky;top:24px;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:20px;padding:26px}
@@ -238,6 +239,10 @@ function Watermark({ name, no }) {
   return <div className="ftj-wm" aria-hidden="true" data-watermark><div>{Array.from({ length: 40 }, (_, i) => <p key={i}>{i % 2 ? b : a}</p>)}</div></div>;
 }
 
+// Does a paragraph start afresh, with no indent and a little air? After a heading or a break, and (ruling 79)
+// where centred lines begin or end; one centred line after another follows on.
+const starts = (prev, p) => prev?.k !== 'p' || !!prev.c !== !!p.c;
+
 function Reading({ user, no, test }) {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
@@ -304,7 +309,7 @@ function Reading({ user, no, test }) {
             <div data-text>
               {d.paragraphs.map((p, i) => (p.k === 'break' ? <p key={i} className="ftj-break" aria-label="Scene break">* * *</p>
                 : p.k === 'h' ? <p key={i} className="ftj-ch">{(p.runs || []).map((r) => r.t).join('').toUpperCase()}</p>
-                  : <p key={i} className={`ftj-p${i === firstPara || d.paragraphs[i - 1]?.k !== 'p' ? ' first' : ''}`}>{(p.runs || []).map((r, k) => (r.i || r.b ? <span key={k} style={{ fontStyle: r.i ? 'italic' : undefined, fontWeight: r.b ? 700 : undefined }}>{r.t}</span> : r.t))}</p>))}
+                  : <p key={i} className={`ftj-p${i === firstPara || starts(d.paragraphs[i - 1], p) ? ' first' : ''}${p.c ? ' c' : ''}`}>{(p.runs || []).map((r, k) => (r.i || r.b ? <span key={k} style={{ fontStyle: r.i ? 'italic' : undefined, fontWeight: r.b ? 700 : undefined }}>{r.t}</span> : r.t))}</p>))}
             </div>
             {d.endsAt && <p className="ftj-end" data-cut>The first {d.endsAt.toLocaleString('en-GB')} words end here.</p>}
           </div>

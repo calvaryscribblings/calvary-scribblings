@@ -19,6 +19,7 @@ import { groupHits, groupHead, nameWords, CONTACT_HEAD, CONTACT_REMOVED } from '
 import { countWords } from '../../app/lib/fiftyToOneEntry.js';
 import { HIT_KEY, copyStateOf, outOfRange, settledCount } from '../../app/lib/fiftyToOneJudging.js';
 import { zip, linesPdf } from '../fifty-to-one/fixtures.mjs';
+import { pagesDocx, pagesNovel, prose, OPENING, SIGN, PAGES_STYLES } from '../fifty-to-one/pages-files.mjs';
 
 const file = (n) => readFileSync(new URL(`../fifty-to-one/files/${n}`, import.meta.url));
 const texts = (c) => c.paragraphs.map((p) => (p.k === 'break' ? '* * *' : `${p.k}:${paragraphText(p)}`));
@@ -109,6 +110,96 @@ test('Word: an unreadable file, and one with no text, are codes, never a parser�
   await assert.rejects(readingCopy(wordFile(p('<w:r><w:drawing/></w:r>')), 'docx'), (e) => e.code === 'no_text');
   await assert.rejects(readingCopy(new Uint8Array(Buffer.from('%PDF-1.4 nonsense')), 'pdf'), (e) => e.code === 'pdf_unreadable');
   await assert.rejects(readingCopy(new Uint8Array([1]), 'rtf'), (e) => e.code === 'unknown_kind');
+});
+
+// ── FTO-6: outline levels, the safety net, centred lines (ruling 79) ─────────────────────────
+const kinds = (c) => c.paragraphs.map((x) => `${x.k}${x.c ? 'c' : ''}:${paragraphText(x)}`);
+const heads = (c) => c.paragraphs.filter((x) => x.k === 'h').map(paragraphText);
+const centredLines = (c) => c.paragraphs.filter((x) => x.c).map(paragraphText);
+
+test('FTO-6: a Pages novel, Word and PDF: chapters are headings, prose is prose, centred lines stay centred', async () => {
+  const word = await readingCopy(pagesDocx(pagesNovel()), 'docx');
+  assert.ok(word.words > 1_500);
+  assert.deepEqual(heads(word), ['The Second Ferry', 'The Clerk', 'The Lamp', 'The Tin'], '“Heading” by its name, whatever its level; nothing in “Body”');
+  assert.deepEqual(centredLines(word), [...OPENING, SIGN]);
+  assert.equal(word.paragraphs.filter((x) => x.k === 'p' && !x.c).length, 21);
+  assert.deepEqual(kinds(await readingCopy(file('pages-novel.libreoffice.pdf'), 'pdf')), kinds(word), 'the same novel as a PDF');
+  // short, the same: the net's tenth is for copies of 1,000 words or more
+  const short = await readingCopy(pagesDocx([['Heading', 'The Clerk'], ['Body', 'by the harbour', { jc: 'center' }], ['Body', prose(1, 2)]]), 'docx');
+  assert.deepEqual(kinds(short).map((x) => x.split(':')[0]), ['h', 'pc', 'p']);
+});
+
+test('FTO-6: a level is a heading’s only from 0 to 8, inherited, the paragraph’s own first', async () => {
+  const styles = {
+    ...PAGES_STYLES,
+    Heading1: { name: 'heading 1', level: 0 }, Opening: { basedOn: 'Heading1' }, Deeper: { basedOn: 'Opening' }, Letter: { basedOn: 'Heading1', level: 9 },
+    Eight: { level: 8 }, Loop: { basedOn: 'Loop2' }, Loop2: { basedOn: 'Loop' },
+  };
+  const c = await readingCopy(pagesDocx([
+    ['Opening', 'Down by the water'], ['Deeper', 'And further down'], ['Letter', 'Dear Sir, the boat is late'], ['Eight', 'A low heading'], ['Loop', 'Round and round'],
+    ['Body', 'Raised on its own', { level: 2 }], ['Body', 'Left where it was', { level: 9 }], ['Opening', 'Lowered on its own', { level: 9 }], ['Heading', 'Named, so it stands', { level: 9 }],
+    ['Body', 'It used to be a heading', { was: '<w:pStyle w:val="Heading1"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/>' }], ['Body', prose(2)],
+  ], styles), 'docx');
+  assert.deepEqual(kinds(c).slice(0, 10).map((x) => x.split(':')[0]), ['h', 'h', 'p', 'h', 'p', 'h', 'p', 'p', 'h', 'p']);
+});
+
+test('FTO-6: a centred line: from the paragraph or its style, the paragraph’s own first, 40 words or fewer', async () => {
+  const styles = { ...PAGES_STYLES, Sign: { jc: 'center', level: 9 }, Board: { basedOn: 'Sign' } };
+  const c = await readingCopy(pagesDocx([
+    ['Board', 'Mind the step'], ['Board', 'Not this one', { jc: 'left' }], ['Body', 'This one', { jc: 'center' }],
+    ['Body', 'w '.repeat(40).trim(), { jc: 'center' }], ['Body', 'w '.repeat(41).trim(), { jc: 'center' }], ['Body', '* * *', { jc: 'center' }], ['Body', 'Chapter 3', { jc: 'center' }],
+  ], styles), 'docx');
+  assert.deepEqual(kinds(c).map((x) => x.split(':')[0]), ['pc', 'p', 'pc', 'pc', 'p', 'break', 'h'], 'a heading is a heading, a scene break a break');
+  assert.ok(c.paragraphs.every((x) => !x.c || x.c === true));
+});
+
+test('FTO-6: the safety net: a style holding over a tenth of a long copy isn’t a heading style; a heading is 40 words at most', async () => {
+  // the whole book set in “Title”: only the lines that read as headings are
+  const body = Array.from({ length: 24 }, (_, i) => ['Title', prose(i, i % 3 ? 7 : 1)]);
+  const book = await readingCopy(pagesDocx([['Title', 'Chapter 1'], ...body, ['Title', 'ONE'], ['Title', 'He left.']]), 'docx');
+  assert.ok(book.words >= 1_000);
+  assert.deepEqual(heads(book), ['Chapter 1', 'ONE']);
+  assert.deepEqual(centredLines(book), [], 'and it is centred throughout, so nothing is kept centred');
+  // the same for paragraphs raised one by one
+  const raised = await readingCopy(pagesDocx([['Heading', 'The Clerk'], ...Array.from({ length: 30 }, (_, i) => ['Body', prose(i, i % 2 ? 7 : 1), { level: 1 }])]), 'docx');
+  assert.deepEqual(heads(raised), ['The Clerk']);
+  // a real heading style beside a long “heading” in it: the long one is prose
+  const long = await readingCopy(pagesDocx([['Heading', 'w '.repeat(40).trim()], ['Heading', 'w '.repeat(41).trim()], ['Body', prose(1)]]), 'docx');
+  assert.deepEqual(kinds(long).map((x) => x.split(':')[0]), ['h', 'p', 'p']);
+  // just under a tenth stays: 100 of 1,000 words
+  const edge = await readingCopy(pagesDocx([...Array.from({ length: 5 }, () => ['Heading', 'w '.repeat(20).trim()]), ...Array.from({ length: 9 }, () => ['Body', 'w '.repeat(100).trim()])]), 'docx');
+  assert.equal(edge.words, 1_000);
+  assert.equal(heads(edge).length, 5);
+});
+
+test('FTO-6: a book centred throughout keeps its paragraphs and centres nothing', async () => {
+  const c = await readingCopy(pagesDocx(pagesNovel((s) => (s === 'Body' ? { jc: 'center' } : {}))), 'docx');
+  assert.deepEqual(centredLines(c), []);
+  assert.deepEqual(heads(c), ['The Second Ferry', 'The Clerk', 'The Lamp', 'The Tin']);
+  assert.equal(c.paragraphs.filter((x) => x.k === 'p').length, 25);
+});
+
+test('FTO-6: a PDF’s large lines, and its centred ones', async () => {
+  const wide = 'The dust came in the night, as it always did, and by morning the road was gone, and';   // about the text's width
+  const lines = (y, n, size = 12, x = 72) => Array.from({ length: n }, (_, i) => L(y - i * 14, wide, x, 'R', size));
+  // most of the book in one size, a long passage in a larger one: over a tenth, so none of it is a heading
+  const much = await readingCopy(linesPdf([[...lines(740, 45)], [...lines(740, 30), L(300, 'Large, and short', 72, 'R', 16)], Array.from({ length: 12 }, (_, i) => L(740 - i * 20, 'and the ferry came in with nobody aboard it that night', 72, 'R', 16))]), 'pdf');
+  assert.ok(much.words >= 1_000);
+  assert.deepEqual(heads(much), []);
+  // a block of large lines over 40 words isn't one either, and reads as a paragraph; a short one is
+  const block = await readingCopy(linesPdf([[L(740, 'The Second Ferry', 72, 'R', 18), ...lines(700, 20), ...Array.from({ length: 5 }, (_, i) => L(380 - i * 19, 'and the ferry came in with nobody aboard it that night', 72, 'R', 16)), ...lines(260, 5)]]), 'pdf');
+  assert.deepEqual(heads(block), ['The Second Ferry']);
+  assert.equal(block.paragraphs.filter((x) => countWords(paragraphText(x)) === 55).length, 1);
+  // centred: in from both margins, evenly; not a line only set in on the left
+  const c = await readingCopy(linesPdf([[...lines(740, 6), L(640, 'before the boats came back', 208), L(626, 'NO FERRY AFTER DARK', 205), L(600, 'and set in on the left alone', 140), ...lines(570, 6)]]), 'pdf');
+  assert.deepEqual(centredLines(c), ['before the boats came back', 'NO FERRY AFTER DARK'], 'each its own paragraph');
+});
+
+test('FTO-6: the judges’ copy keeps a centred line centred, a passage taken out included', () => {
+  const c = copyOf({ k: 'h', runs: [{ t: 'ONE' }] }, { k: 'p', c: true, runs: [{ t: 'for Ada Nwosu' }] }, { k: 'p', c: true, runs: [{ t: 'with love' }] }, 'Prose.');
+  const hits = findNames(c, '', { fullName: 'Ada Nwosu' });
+  const j = judgesCopy(c, '', hits, { [hits[0].key]: 'out' }, { 2: true });
+  assert.deepEqual(j.paragraphs.map((x) => [x.k, x.c ?? null, paragraphText(x)]), [['h', null, 'ONE'], ['p', true, `for ${NAME_REMOVED}`], ['p', true, PASSAGE_REMOVED], ['p', null, 'Prose.']]);
 });
 
 // ── PDF edge cases ──────────────────────────────────────────────────────────────────────────

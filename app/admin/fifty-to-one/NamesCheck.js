@@ -155,7 +155,7 @@ function Entry({ user, row, onChanged }) {
             ? <p key={i} style={{ ...S.para, textAlign: 'center' }} aria-label="Scene break">* * *</p>
             : (
               <div key={i} data-para={i}>
-                <p style={{ ...S.para, ...(p.k === 'h' ? { fontWeight: 700 } : {}), ...(passages[i] ? { textDecoration: 'line-through', color: '#5E5470' } : {}) }}>{runText(p)}</p>
+                <p style={{ ...S.para, ...(p.k === 'h' ? { fontWeight: 700 } : {}), ...(p.c ? { textAlign: 'center' } : {}), ...(passages[i] ? { textDecoration: 'line-through', color: '#5E5470' } : {}) }}>{runText(p)}</p>
                 {!cleared && (
                   <Button kind="fa-text" disabled={!!busy} busy={busy === `para:${i}`} busyWord={passages[i] ? 'Putting back…' : 'Taking out…'} onClick={() => act(`para:${i}`, { action: 'passage', para: i, on: !passages[i] })}>
                     {passages[i] ? 'Put this paragraph back' : 'Take this paragraph out'}
