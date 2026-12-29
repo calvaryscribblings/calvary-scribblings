@@ -685,7 +685,9 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
 - **Reading** (part 2): the judges' copy only, and only while it is cleared and current
   (`copies.judges.version` = `names_check.version`); round one sends the synopsis and the paragraphs up
   to the 5,000-word cut, never more, ending "The first 5,000 words end here.". The judge's name and
-  the entry number run faint across the page. **Blocked:** copying and cutting, the right-click menu,
+  the entry number run faint down the whole page, at any length: one turned line every 70px, counted from the
+  page's measured height and again whenever that changes (FTO-6; `npm run test:fto:watermark` judges it from
+  screenshots, in Chromium and WebKit). **Blocked:** copying and cutting, the right-click menu,
   selecting, dragging, and printing (a blank page).
 - **Scoring:** a whole number 1–10, saved as it's picked; the private note saved as it's typed
   ("Saved at 21:14"), for the judge alone until the final; "Submit your score" locks both.

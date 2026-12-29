@@ -493,6 +493,11 @@ jobs:
       # page passes through (first load, the door's lift, the rows mounting, the drawer, the sign-in
       # box with the keyboard replayed, back from a story, client-side navigation, rotation, zoom), and
       # the founder readout's sticky flag and freeze. Same emulators; nothing reaches production.
+      # FTO-6 — the judge's name down the whole reading page, from screenshots, in both engines, against
+      # the emulators (project demo-calvary-fto). Nothing reaches production.
+      - name: Fifty to One — the judge's name down the page
+        run: npm run test:fto:watermark
+        if: ${{ !cancelled() }}
       - name: BAR-1 — the site bar holds the top of the screen
         run: npm run test:bar-1
       # QUIZ-1 — MARKING MOVES TO THE SERVER. /api/quiz run for real against the database emulator with
