@@ -4,6 +4,23 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WORDS-1: eleven stories' stored words, and a check of every stored quote (29 Dec 2026)
+
+**1. Eleven stories**, written through the guard at 02:20 London, each with its whole index record: one title
+("Dining"; the slug keeps its old spelling), seven writers' names, two new quotes taken from their stories, and
+room-14's first and last marks. The 02:30 covers run drew eight covers and ten pictures and deployed once. No page,
+Function or Worker changed. The script is retired (`scripts/RETIRED-SCRIPTS.md`).
+- **A stored quote is printed as it is** on the home page and in the library's Story Trailer. Only the
+  shared-link picture and the story page's search and link words add a pair of marks, when the quote has none.
+- **To undo:** `node scripts/safety/restore.mjs` with the guard's `eleven-stories` backup, kept for 30 days.
+
+**2. Every stored quote:** `node scripts/stories/check-quotes.mjs`, read-only, any time. It lists quotes that aren't
+in their story word for word, quotes whose marks don't pair up, and accounts whose stories carry more than one
+writer's name. On 29 Dec, over 278 live stories and 269 quotes: 3, 0 and 1. Nothing was changed from the lists;
+they go to Ikenna. Tested on invented stories (`tests/ci/check-quotes.test.mjs`).
+
+---
+
 ## SHARE-1: the finalists' privacy note, a picture for shared links, and leaving the newsletter (28 Dec 2026)
 
 **All of it is live.** Part 1 in `a35f1c6b` (28 Dec); parts 2 and 3, with SHARE-1.1, in the merge `1b46d530`
