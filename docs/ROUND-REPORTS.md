@@ -27,7 +27,8 @@ height with `text-box`; a browser without it gets a fixed nudge.
 
 **5. Tests.** `tests/quiz/win4.spec.mjs` (6, in `test:quiz:card`), measured on drawn pixels in the real faces
 (`tests/fixtures/fonts`), and `tests/ci/no-emoji.test.mjs`, which parses every readers' page; red on the old code first.
-Mutations: `tests/quiz/win-4-mutations.mjs`. Pictures, before and after: `review/win-4`, never merged.
+Mutations: `tests/quiz/win-4-mutations.mjs`, 14 of 14 caught. The export and states suites ran on a build made from
+invented stories in the emulator, so nothing read production. Pictures, before and after: `review/win-4`, never merged.
 
 ---
 
