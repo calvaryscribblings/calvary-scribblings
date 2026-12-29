@@ -1027,7 +1027,8 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
         </div>
 
         {/* Failed-question review (state D only) */}
-        {quizState === 'D' && !inProgress && (reviewPending || (previewing && editionAttempt) ? (
+        {/* WIN-3: a locked story's card says nothing of the edition, so the withheld answers go unexplained there. */}
+        {quizState === 'D' && !inProgress && !(reviewPending && !canTake) && (reviewPending || (previewing && editionAttempt) ? (
           <p data-review-pending style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem 1.5rem', fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.98rem', fontStyle: 'italic', color: 'rgba(240,234,216,0.55)', lineHeight: 1.6 }}>
             The answers show once you&rsquo;ve taken this quiz for the edition.
           </p>

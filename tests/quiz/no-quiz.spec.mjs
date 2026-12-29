@@ -91,6 +91,8 @@ async function seed({ quiz = null, read = false, submission = null } = {}) {
 async function wire(page, rule = () => ({})) {
   const asked = [];
   const sent = new Set();
+  // After one failed socket (a cold `next dev`) the SDK remembers, and reads by long polling, which this can't see.
+  await page.addInitScript(() => { try { localStorage.removeItem('firebase:previous_websocket_failure'); } catch {} });
   await page.routeWebSocket(/\/\.ws\?/, (ws) => {
     // The emulator's socket, or none: a database anywhere else is never connected to.
     if (!['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)) { ws.close(); throw new Error('a socket tried to leave this machine'); }
@@ -288,4 +290,28 @@ test('/quizzes reads the index and each listed count, never cms_stories whole; t
   expect(net.asked).toContain('cms_stories_index');
   expect(net.asked.filter((p) => /^cms_stories(\/[^/]+)?$/.test(p)), 'no story, and never the library, is read whole').toEqual([]);
   await expect(rows.first().locator('img')).toHaveAttribute('loading', 'lazy');
+});
+
+// WIN-3, ruling 89 — a member's list is one list from the first row drawn, however late the membership answers.
+test('/quizzes waits for a slow membership: the split list is never drawn to a member', async ({ page, context }) => {
+  await seed();
+  const at = Date.UTC(2026, 7, 5, 9);
+  for (const slug of ['q-old', 'q-poem']) {
+    const rec = record(slug, { publishAt: new Date(at).toISOString(), publishedAtMs: at, category: slug === 'q-poem' ? 'poetry' : 'short' });
+    await db.ref().update({ [`cms_stories/${slug}`]: { ...rec, quizMeta: { attemptCount: slug === 'q-old' ? 9 : 1 } }, [`cms_stories_index/${slug}`]: { ...rec, quiz: { hasQuiz: true, scribblesReward: 50 } } });
+  }
+  await db.ref(`memberships/${R}`).set({ tier: 'gold' });
+  await open(page, context, { path: '/about' });
+  await signIn(page);
+  await page.waitForTimeout(500);
+  await page.addInitScript(() => {
+    window.__split = false;
+    new MutationObserver(() => { if (document.querySelector('[data-quizzes-archive]')) window.__split = true; }).observe(document, { childList: true, subtree: true });
+  });
+  const net = await wire(page, (p) => (p.startsWith('memberships/') || /^users\/[^/]+\/membership$/.test(p) ? { delay: 3500 } : {}));
+  await page.goto('/quizzes');
+  await expect(page.locator('a[href^="/stories/q-"]')).toHaveCount(2, { timeout: 180000 });
+  await page.waitForTimeout(500);
+  expect(net.answered(`memberships/${R}`), 'the rows waited').toBe(true);
+  expect(await page.evaluate(() => window.__split)).toBe(false);
 });

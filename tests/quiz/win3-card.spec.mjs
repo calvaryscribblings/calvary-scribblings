@@ -107,6 +107,19 @@ test.describe('ruling 87: a locked story', () => {
     expect(await seen(page)).toEqual(['locked']);
   });
 
+  test('a member who signs in on the page: the signed-out answer never stands for them; no card until theirs comes', async ({ page, context }) => {
+    // Not read yet: with a read, the endpoint's own answer would put the card right by itself.
+    await seed({ at: LONG_AGO, more: { [`users/${R}/membership`]: 'gold', [`memberships/${R}`]: { tier: 'gold' } } });
+    await open(page, context);
+    await expect(card(page).getByText(LOCKED)).toBeVisible({ timeout: 180000 });
+    state.storyDelay = 6000;
+    await signIn(page);
+    await page.waitForTimeout(2500);   // their read and submission have answered by now, and the gate hasn't
+    expect(await card(page).getByText('Take the Quiz').count(), 'no card yet').toBe(0);
+    await expect(card(page).getByText('Read the story first to unlock the quiz.')).toBeVisible();
+    expect(await seen(page)).toEqual(['locked', 'unread']);
+  });
+
   test('a quiz already taken keeps its result; the edition isn’t offered on it', async ({ page, context }) => {
     await seed({ at: LONG_AGO, more: { ...read(Date.now()), [`quiz_submissions/${R}/${SLUG}`]: taken(Date.now() - 5 * DAY) } });
     state.editions = editionWindow(-1, 10);
@@ -115,7 +128,7 @@ test.describe('ruling 87: a locked story', () => {
     await expect(D.getByText('Bronze', { exact: true })).toBeVisible({ timeout: 180000 });
     await page.waitForTimeout(1500);
     await expect(card(page).locator('button, a')).toHaveCount(0);
-    await expect(D.getByText(/Winter/)).toHaveCount(0);
+    await expect(card(page).getByText(/Winter|edition/i)).toHaveCount(0);
   });
 
   test('a quiz begun before the story locked: the card opens it at the questions, and it is marked', async ({ page, context }) => {
@@ -194,6 +207,9 @@ test.describe('ruling 88: the card says it counts', () => {
     await page.getByRole('button', { name: /take it for the edition/i }).click({ timeout: 180000 });
     await answerIt(page);
     await expect(page.getByText('Added to your edition score')).toBeVisible();
-    await expect(page.locator('[data-also-edition]')).toHaveCount(0);
+    // Looked at once, while it is up: a check that retried would pass when the result closes itself.
+    const words = await page.locator('[data-quiz-overlay="result"]').innerText();
+    expect(words).toMatch(/edition score/i);
+    expect(words).not.toMatch(/Winter|wallet/i);
   });
 });
