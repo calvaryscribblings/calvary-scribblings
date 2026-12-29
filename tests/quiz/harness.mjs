@@ -29,12 +29,18 @@ export const ENV = {
   FIREBASE_CLIENT_EMAIL: 'svc@example.iam.gserviceaccount.com',
   FIREBASE_PRIVATE_KEY: privateKey,
   FIREBASE_DATABASE_URL: FAKE,
+  RESEND_API_KEY: 'test-resend-key',
+  FROM_EMAIL: 'alerts@example.test',
 };
 export const tokenFor = (uid) => `tok-${uid}`;
 
 const realFetch = globalThis.fetch;
 /** `writes`: every non-GET the endpoints send the database ({ method, path, keys of a PATCH }). */
-export const counters = { identity: 0, writes: [] };
+export const counters = { identity: 0, writes: [], outbound: 0 };
+/** WIN-2 — Resend, stood in for: every email "sent" is kept here. `down` makes it refuse; `hang` holds it. */
+export const mail = { sent: [], down: false, hang: null };
+/** WIN-2 — set to refuse the alert's claim (the database's ops/editor_alerts). */
+export const claims = { refuse: false };
 
 /**
  * The marker. `mode`: 'ok' (answer with `hardball` / `essays` below), 'down' (a 529), or a function
@@ -42,7 +48,7 @@ export const counters = { identity: 0, writes: [] };
  * while the marker is "thinking", so a test can look at the database mid-mark (QUIZ-1.1).
  */
 export const marker = { mode: 'ok', hardball: true, essays: [1, 1], calls: [], before: null };
-export function resetMarker() { marker.mode = 'ok'; marker.hardball = true; marker.essays = [1, 1]; marker.calls = []; marker.before = null; counters.writes = []; }
+export function resetMarker() { marker.mode = 'ok'; marker.hardball = true; marker.essays = [1, 1]; marker.calls = []; marker.before = null; counters.writes = []; counters.outbound = 0; mail.sent = []; mail.down = false; mail.hang = null; claims.refuse = false; }
 async function markerResponse(init) {
   const req = JSON.parse(init.body || '{}');
   const prompt = req.messages?.[0]?.content || '';
@@ -63,6 +69,14 @@ export const emu = (path, q = '') => `${EMU}/${path}.json?ns=${NS}${q ? `&${q}` 
 export function install() {
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input);
+    counters.outbound++;
+    if (url === 'https://api.resend.com/emails') {
+      if (mail.hang) await mail.hang;
+      if (mail.down) return new Response('{}', { status: 500 });
+      mail.sent.push(JSON.parse(init.body));
+      return new Response('{"id":"fixture-email"}', { status: 200 });
+    }
+    if (claims.refuse && url.includes('/ops/editor_alerts/')) return new Response('{"error":"refused"}', { status: 401 });
     if (url.startsWith('https://oauth2.googleapis.com/token')) {
       return new Response(JSON.stringify({ access_token: 'owner', expires_in: 3600 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     }

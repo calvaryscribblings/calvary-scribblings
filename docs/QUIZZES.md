@@ -183,6 +183,29 @@ edition.
 - Each marker call is one Claude call (`claude-sonnet-4-6`, `max_tokens` 1,024) carrying the whole
   story. That is roughly $0.015–0.02 a call. A quiz makes up to three: two hardball tries and the
   essays.
+- **One more try (WIN-2).** A dropped connection, a 408, a 409, a 429 or a 500 and above is asked once
+  more, after what `retry-after` says (up to 5 seconds) or else 1 second. `x-should-retry` is followed
+  when Claude sends it. A timeout, a spending limit and any other 4xx are not asked again. Both tries
+  share one 45 seconds, and the second starts only with 15 of them left (chosen, not measured). The
+  caps are charged once.
+- **When marking stops, Ikenna gets an email (WIN-2)**, in an edition or out of one
+  (`functions/api/_quizAlerts.js`, through the editors' alerts). It is sent in `waitUntil`, so the
+  reader never waits for it and it can't change their answer.
+
+  | reason | when | at most | what to do |
+  |---|---|---|---|
+  | credit | a 402, `billing_error`, `enforced_spend_limit_reached`, or a 400 about credit, billing or a spending or usage limit | one an hour | top up, or raise the limit, on the Billing page at platform.claude.com |
+  | key | a 401 or a 403 | one an hour | replace the site's key |
+  | busy | a 408, a 409, any other 429, a 500 and above, a timeout, a dropped connection | one a day | usually nothing |
+  | other | anything else, an empty or malformed result, or no key set | one an hour | take the line in the email to the platform chat |
+
+  The claims are at `ops/editor_alerts/quiz_marker/{reason}-{London date}[-{hour}]`. The email, the
+  log and the record carry Claude's status, type and error code, never its message, a reader, a story,
+  an answer or a key. A story whose text can't be read is our fault, not Claude's: it is logged and
+  sends nothing.
+- **The site-wide cap** emails once a day too (`quiz_marker_cap`). The cap's day is UTC, so marking
+  starts again at 00:00 London time in winter and 01:00 in summer; the email works the time out.
+  A reader's own cap sends nothing.
 
 ## 4. The reader's path, screen by screen
 
@@ -219,8 +242,9 @@ edition.
 - A reader's first-ever attempt at a quiz scores both all-time and the edition.
 - An attempt at a quiz the reader had already taken scores **for the edition only**, so all-time
   points are never paid twice.
-- The marker never falls back to keyword matching. If it fails, `503 marker_unavailable`: nothing
-  is written, and the try (or the submission) isn't used.
+- The marker never falls back to keyword matching. If it fails, even on its second try,
+  `503 marker_unavailable`: nothing is written, the try (or the submission) isn't used, and Ikenna is
+  emailed (§3, Limits and cost).
 - The review of a quiz waits until the reader has used their edition attempt at it.
 
 **Founder resets** (`/admin/quiz-resets`, `POST /api/admin/reset-attempt`). Every reset names a

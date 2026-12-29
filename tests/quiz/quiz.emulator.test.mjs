@@ -429,8 +429,9 @@ describe('WIN-1 · the shipped config: Winter is dated and approved, so it score
 });
 
 describe('QUIZ-1.1 · a marker failure while an edition is open writes NOTHING', () => {
-  // The whole database, less the limiter's own counters (charged before the marker, as always).
-  const snapshot = async () => { const d = (await get('')) || {}; delete d.rate_limits; delete d.quiz_locks; return d; };
+  // The whole database, less the limiter's own counters (charged before the marker, as always) and the
+  // record of the email that tells Ikenna (WIN-2, marker-alerts.emulator.test.mjs).
+  const snapshot = async () => { const d = (await get('')) || {}; delete d.rate_limits; delete d.quiz_locks; delete d.ops; return d; };
   test('a failed hardball mark: the database is byte-for-byte what it was', async () => {
     const editions = openNow();
     marker.hardball = false;

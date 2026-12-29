@@ -29,7 +29,8 @@
 import { verifyIdToken, mintAccessToken, SCOPES, dbBase, FIREBASE_TIMEOUT_MS } from './bookstore/_lib.js';
 import { bearerOf } from './_ledger.js';
 import { consume, limitResponse } from './_ratelimit.js';
-import { EVAL_CAPS, MARKER_MODEL, buildHardballPrompt, buildEssaysPrompt, callMarker, stripHtml } from './_quizMarker.js';
+import { EVAL_CAPS, MARKER_MODEL, buildHardballPrompt, buildEssaysPrompt, callMarker, MarkerError, stripHtml } from './_quizMarker.js';
+import { markerFailed, siteCapReached } from './_quizAlerts.js';
 import { readStoryBody } from './_story-body.js';
 import { isId } from '../../app/lib/ids.js';
 import { isReaderCollection } from '../../app/lib/readerCollection.js';
@@ -63,6 +64,7 @@ function database(env, token) {
   const auth = { Authorization: `Bearer ${token}` };
   const url = (path, q = '') => `${base}/${path}.json${q}`;
   return {
+    token,
     async get(path, { shallow = false, etag = false } = {}) {
       const res = await fetch(url(path, shallow ? '?shallow=true' : ''), {
         headers: etag ? { ...auth, 'X-Firebase-ETag': 'true' } : auth, signal: AbortSignal.timeout(FIREBASE_TIMEOUT_MS),
@@ -240,8 +242,14 @@ function review(c, quiz, key, edition) {
   return json({ ok: true, hardballPassed: true, mcqs: quiz.mcqs.map((_, i) => ({ chosen: Number.isInteger(chosen[i]) ? chosen[i] : null, correct: k[i]?.correctAnswer ?? null })) });
 }
 
+/** The limiter said no. Its site-wide cap also tells Ikenna; a reader's own cap is theirs alone. */
+function refuse(context, db, verdict) {
+  if (verdict.reason === 'limit' && verdict.bucket === 'global') siteCapReached(context, { verdict, token: db.token });
+  return limitResponse(verdict);
+}
+
 /** Mark with the model; `fallback()` when it fails outside an edition. Null = refuse, nothing written. */
-async function mark(env, slug, c, kind, prompt, soft, edition, fallback) {
+async function mark({ context, env, db, slug, c, edition, clock }, kind, prompt, soft, fallback) {
   try {
     const storyBody = await readStoryBody(env, slug);
     const text = stripHtml(storyBody.content || '');
@@ -250,6 +258,8 @@ async function mark(env, slug, c, kind, prompt, soft, edition, fallback) {
     return { out, evaluator: MARKER_MODEL, fallback: false, fallbackReason: null };
   } catch (e) {
     console.warn('[quiz] marker unavailable:', kind, e.message);
+    // WIN-2: a call that failed for good tells Ikenna. (A story we couldn't read is ours, not Claude's.)
+    if (e instanceof MarkerError) markerFailed(context, { error: e, editionOpen: !!edition, now: clock(), token: db.token });
     if (edition) return null;
     return { out: fallback(), evaluator: 'keyword-fallback', fallback: true, fallbackReason: 'api-error' };
   }
@@ -267,11 +277,11 @@ async function hardball({ context, env, db, uid, slug, c, quiz, key, edition, bo
   const tries = fresh ? 0 : Number(a.tries) || 0;
 
   const verdict = await consume(context, EVAL_CAPS(env, uid, { editionOpen: !!edition }));
-  if (!verdict.ok) return limitResponse(verdict);
+  if (!verdict.ok) return refuse(context, db, verdict);
 
-  const marked = await mark(env, slug, c, 'hardball',
+  const marked = await mark({ context, env, db, slug, c, edition, clock }, 'hardball',
     (t, au, text) => buildHardballPrompt(t, au, text, { question: quiz.hardball.question || '', keywords: asList(key.hardball?.keywords) }, answer),
-    tries >= 1, edition,
+    tries >= 1,
     () => ({ hardball: { passed: scoreHardball(answer, { keywords: asList(key.hardball?.keywords), minMatches: key.hardball?.minMatches }), confidence: null, reasoning: null } }));
   if (!marked) return fail(503, 'marker_unavailable', 'We couldn’t check that just now. Your try wasn’t used. Please try again.');
   const passed = marked.out.hardball.passed === true;
@@ -366,12 +376,12 @@ async function submit({ context, env, db, uid, slug, c, quiz, key, edition, body
   if (bad) return fail(400, 'bad_request', bad);
 
   const verdict = await consume(context, EVAL_CAPS(env, uid, { editionOpen: !!edition }));
-  if (!verdict.ok) return limitResponse(verdict);
+  if (!verdict.ok) return refuse(context, db, verdict);
 
   const pools = asList(key.essays);
   const essaysForMarker = quiz.essays.map((e, i) => ({ question: e.question || '', keywordPool: asList(pools[i]?.keywordPool) }));
-  const marked = await mark(env, slug, c, 'essays',
-    (t, au, text) => buildEssaysPrompt(t, au, text, essaysForMarker, essayAnswers), false, edition,
+  const marked = await mark({ context, env, db, slug, c, edition, clock }, 'essays',
+    (t, au, text) => buildEssaysPrompt(t, au, text, essaysForMarker, essayAnswers), false,
     () => ({ essays: quiz.essays.map((_, i) => ({ score: scoreEssay(essayAnswers[i] || '', { keywordPool: asList(pools[i]?.keywordPool), requiredMatches: pools[i]?.requiredMatches }) ? 1 : 0, reasoning: null, strengths: null, gaps: null })) }));
   if (!marked) return fail(503, 'marker_unavailable', 'We couldn’t mark your answers just now. Nothing was used up. Please submit again.');
   const essayEvals = quiz.essays.map((_, i) => {
