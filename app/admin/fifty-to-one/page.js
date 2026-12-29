@@ -23,6 +23,7 @@ import JudgingAdmin from './JudgingAdmin';
 import HouseCards from './HouseCards';
 import { Button, Failure, useAct } from './buttons';
 import { FTO_ADMIN_CSS } from './buttonsLook';
+import { useQuestion } from '../../components/useQuestion';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -63,7 +64,7 @@ const LOG_WORDS = {
   'eligibility:pending': 'marked pending', 'download:manuscript': 'downloaded the manuscript of', 'download:synopsis': 'downloaded the synopsis of',
   // FTO-2.5
   winner: 'recorded the winner:', 'winner:changed': 'changed the winner to', 'winner:cleared': 'cleared the winner, because the entry was withdrawn:',
-  hold: 'held the 8 May deletion', 'hold:released': 'released the hold on the 8 May deletion', clear_tests: 'cleared the test entries',
+  hold: 'held the 8 May deletion', 'hold:released': 'released the hold on the 8 May deletion', clear_tests: 'deleted the test entries',
   withdrawn: 'withdrew, on an account deletion,',
 };
 const BY_WORDS = (l) => (l.by === 'founder' ? 'A founder' : l.by === 'system' ? 'The site' : l.by === 'judge' ? `A judge (…${l.byTail})` : `The names keeper (…${l.byTail})`);
@@ -129,8 +130,12 @@ function KeeperView({ user }) {
 // ── a founder ───────────────────────────────────────────────────────────────────────────────
 function FounderView({ user }) {
   const { busy, err, run } = useAct();
+  const [ask, question] = useQuestion({ yes: 'fa-p', no: 'fa-pg' });
   const [email, setEmail] = useState('');
   const [log, setLog] = useState(null);
+  // FTO-6: a ruling, a withdrawal or a deletion in the lists below: the Judging panel reads its state again
+  const [changed, setChanged] = useState(0);
+  const entriesChanged = () => setChanged((n) => n + 1);
   const load = useReliableLoad(async () => post(user, 'admin', { action: 'read' }), [user.uid]);
   const list = useReliableLoad(async () => post(user, 'list', {}), [user.uid]);
 
@@ -146,6 +151,7 @@ function FounderView({ user }) {
   return (
     <main style={S.page}>
       <style>{FTO_ADMIN_CSS}</style>
+      {question}
       <div style={S.wrap} data-role="founder">
         <h1 style={S.h1}>Fifty to One</h1>
         <p style={S.sub}>The switch, the entries and who can see writers’ names.</p>
@@ -179,7 +185,7 @@ function FounderView({ user }) {
                 <section style={S.card} data-test-mode={d.testMode ? 'on' : d.house && d.house.now >= d.house.dates.testModeEnds ? 'closed' : 'off'}>
                   <div style={S.kind}>Test mode, for your account</div>
                   {d.house && d.house.now >= d.house.dates.testModeEnds ? (
-                    <p style={S.quiet}>Closed at 00:00 on Tuesday 5 January, when entries opened. Any test entries left were cleared.</p>
+                    <p style={S.quiet}>Closed at 00:00 on Tuesday 5 January, when entries opened. Any test entries left were deleted.</p>
                   ) : (<>
                   <p style={S.quiet}>{d.testMode
                     ? 'On. The form shows for you on the live page, whatever the clock says. Your entries are numbered T-001 upward, kept apart from the real ones, and never count towards the 50.'
@@ -189,7 +195,7 @@ function FounderView({ user }) {
                     {d.testMode && <Button disabled={!!busy} busy={busy === 'test:again'} busyWord="Clearing…" onClick={() => act('test:again', { action: 'clearMyTest' })}>Let me enter again</Button>}
                   </div>
                   <Failure err={err} of="test:" />
-                  {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until you clear them (below the list), or until 00:00 on 5 January, when test mode closes and they are cleared.</p>}
+                  {d.testMode && <p style={S.quiet}>“Let me enter again” forgets your last test entry for the one-entry rule, so you can send another file. The test entries themselves stay until you delete them (below the list), or until 00:00 on 5 January, when test mode closes and they are deleted.</p>}
                   </>)}
                 </section>
                 {d.latched && (
@@ -212,7 +218,7 @@ function FounderView({ user }) {
                     <>
                       <p style={{ ...S.quiet, color: '#f0ece4' }}>Access granted on {when(d.keeper.grantedAt)}, to the account ending {d.keeper.uidTail}. She opens this same page, signed in to that account.</p>
                       <div style={S.row}>
-                        <Button disabled={!!busy} busy={busy === 'keeper:remove'} busyWord="Removing…" onClick={() => { if (window.confirm('Remove names access? She will no longer see the list.')) act('keeper:remove', { action: 'removeKeeper' }); }}>Remove access</Button>
+                        <Button disabled={!!busy} busy={busy === 'keeper:remove'} busyWord="Removing…" onClick={async (e) => { if (await ask(e.currentTarget, 'Remove names access? She will no longer see the list.')) act('keeper:remove', { action: 'removeKeeper' }); }}>Remove access</Button>
                       </div>
                     </>
                   ) : (
@@ -231,7 +237,7 @@ function FounderView({ user }) {
                     : <p style={S.quiet}>Nothing logged yet.</p>)}
                 </section>
                 <HouseCards d={d} busy={busy} err={err} act={act} S={S} />
-                <JudgingAdmin user={user} />
+                <JudgingAdmin user={user} changed={changed} />
               </>
             );
           }}
@@ -241,13 +247,13 @@ function FounderView({ user }) {
             <>
               <h2 style={S.h2}>Entries</h2>
               <p style={S.quiet}>Without names: those are for the names keeper only. So are real entries’ manuscripts and synopses (rule 8.2: the names come out before a judge reads them). You can download your test entries.</p>
-              <EntriesList user={user} role="founder" rows={l.entries} onChanged={() => { list.retry(); load.retry(); }} emptyLine="No entries yet." withdrawOpen={l.withdrawOpen} />
+              <EntriesList user={user} role="founder" rows={l.entries} onChanged={() => { list.retry(); load.retry(); entriesChanged(); }} emptyLine="No entries yet." withdrawOpen={l.withdrawOpen} />
               <h2 style={S.h2}>Test entries</h2>
               <p style={S.quiet}>Your trial entries, marked as tests. They never count towards the 50.</p>
-              <EntriesList user={user} role="founder" rows={l.tests} onChanged={list.retry} emptyLine="No test entries yet." withdrawOpen={l.withdrawOpen} />
+              <EntriesList user={user} role="founder" rows={l.tests} onChanged={() => { list.retry(); entriesChanged(); }} emptyLine="No test entries yet." withdrawOpen={l.withdrawOpen} />
               {l.tests.length > 0 && (
                 <div style={S.row}>
-                  <Button disabled={!!busy} busy={busy === 'clearTests'} busyWord="Clearing…" onClick={() => { if (window.confirm('Clear every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act('clearTests', { action: 'clearTests' }); }}>Clear test entries</Button>
+                  <Button disabled={!!busy} busy={busy === 'clearTests'} busyWord="Deleting…" onClick={async (e) => { if (await ask(e.currentTarget, 'Delete every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act('clearTests', { action: 'clearTests' }, entriesChanged); }}>Delete test entries</Button>
                 </div>
               )}
               <Failure err={err} of="clearTests" />

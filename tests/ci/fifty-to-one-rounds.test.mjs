@@ -236,3 +236,16 @@ test('FTO-4.1 the panel’s ties: final only once recorded; the choice must fill
   assert.equal(resultFinal({ state: 'settling', result: null }), false);
   assert.equal(resultFinal(null), false);
 });
+
+test('FTO-6: what holds a round up, by number: the rulings, the keeper’s clearing, and the judges’ copy still to be written', async () => {
+  const { heldUpBy } = await import('../../functions/api/fifty-to-one/rounds.js');
+  const E = { state: 'standing', eligibility: { status: 'eligible' } }, ready = { state: 'made', judges: { version: 2, object: 'x' } }, cleared = { version: 2, cleared: { at: 1 } };
+  const ctx = {
+    entries: { 'F2O-001': E, 'F2O-002': { state: 'standing' }, 'F2O-003': E, 'F2O-004': E, 'F2O-005': E },
+    copies: { 'F2O-001': ready, 'F2O-002': ready, 'F2O-003': ready, 'F2O-004': { state: 'made', judges: { version: 1, object: 'x' } } },
+    checks: { 'F2O-001': cleared, 'F2O-003': { version: 2 }, 'F2O-004': cleared },
+  };
+  assert.deepEqual(heldUpBy(ctx, Object.keys(ctx.entries).reverse()), { eligible: ['F2O-002'], keeper: ['F2O-002', 'F2O-003', 'F2O-005'], ready: ['F2O-004'] });
+  assert.deepEqual(heldUpBy(ctx, ['F2O-001']), { eligible: [], keeper: [], ready: [] });
+  assert.deepEqual(heldUpBy(ctx, []), { eligible: [], keeper: [], ready: [] });
+});

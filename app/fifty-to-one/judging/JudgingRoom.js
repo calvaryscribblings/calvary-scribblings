@@ -21,6 +21,7 @@ export const STEP_ASIDE = Object.freeze({
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from '../../lib/AuthContext';
 import GrowTextarea from '../../components/GrowTextarea';
+import { useQuestion } from '../../components/useQuestion';
 import { pressStates, PRESS_KEYFRAMES } from '../../lib/pressStates';
 
 const FF = "'Cormorant Garamond', Georgia, serif";
@@ -82,8 +83,7 @@ ${pressStates('.ftj-back', { wash: PLUM, ring: PLUM })}
 .ftj-read{max-width:1180px;margin:0 auto;padding:32px 24px 80px;display:flex;flex-wrap:wrap;align-items:flex-start;gap:40px 48px}
 .ftj-article{flex:999 1 560px;max-width:720px;min-width:0;position:relative;overflow:hidden;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:8px;padding:clamp(24px,4vw,56px);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .ftj-wm{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.ftj-wm div{position:absolute;top:-20%;left:-30%;width:160%;transform:rotate(-24deg);font-family:${CZ};font-size:15px;font-weight:700;letter-spacing:3px;line-height:64px;color:#2A0B4F;opacity:.06;white-space:nowrap}
-.ftj-wm p{margin:0}
+.ftj-wm p{position:absolute;left:-80px;margin:0;transform-origin:0 0;transform:rotate(-24deg);font-family:${CZ};font-size:15px;font-weight:700;letter-spacing:3px;line-height:64px;color:#2A0B4F;opacity:.06;white-space:nowrap}
 .ftj-body{position:relative}
 .ftj-eyebrow{margin:0;font-family:${CZ};font-size:13px;font-weight:700;letter-spacing:2px;color:#4A1A85}
 .ftj-rtitle{margin:10px 0 0;font-size:clamp(32px,3.2vw,40px);font-weight:700;font-style:italic;line-height:1.15;color:#2A0B4F}
@@ -95,6 +95,7 @@ ${pressStates('.ftj-back', { wash: PLUM, ring: PLUM })}
 .ftj-ch{margin:24px 0 0;text-align:center;font-family:${CZ};font-size:15px;font-weight:700;letter-spacing:4px;color:#2A0B4F}
 .ftj-p{margin:0;text-indent:1.5em;font-size:21px;font-weight:500;line-height:1.6}
 .ftj-p.first{margin-top:18px;text-indent:0}
+.ftj-p.c{text-align:center;text-indent:0}
 .ftj-break{margin:22px 0 4px;text-align:center;color:#C9A84C;letter-spacing:8px}
 .ftj-end{margin:28px 0 0;padding-top:16px;border-top:1px solid #E4D8EF;text-align:center;font-size:17px;font-weight:600;font-style:italic;line-height:1.4;color:#5E5470}
 .ftj-aside{flex:1 1 320px;max-width:380px;position:sticky;top:24px;background:#FFFFFF;border:1px solid #E4D8EF;border-radius:20px;padding:26px}
@@ -232,11 +233,33 @@ function Pile({ user, test }) {
   );
 }
 
+// The judge's name down the whole page, however long it is (FTO-6): one turned line every 70px, which is 64px
+// between lines at 24 degrees, from above the top to past the end. Counted from the article's measured size,
+// and again whenever that changes. Ordinary text, not an SVG pattern: WebKit drew the pattern without its
+// letter-spacing, and blurred.
+const WM_STEP = 70, WM_RISE = Math.tan((24 * Math.PI) / 180);
 function Watermark({ name, no }) {
-  const a = Array(4).fill(`${name.toUpperCase()} · ${no}`).join(' · ');
-  const b = Array(4).fill(`${no} · ${name.toUpperCase()}`).join(' · ');
-  return <div className="ftj-wm" aria-hidden="true" data-watermark><div>{Array.from({ length: 40 }, (_, i) => <p key={i}>{i % 2 ? b : a}</p>)}</div></div>;
+  const box = useRef(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const seen = new ResizeObserver(([e]) => { const w = Math.ceil(e.contentRect.width), h = Math.ceil(e.contentRect.height); setSize((s) => (s.w === w && s.h === h ? s : { w, h })); });
+    seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
+  // a line starts 80px off the left edge and rises to the right, so the last ones start below the end
+  const lines = size.h ? Math.ceil((size.h + size.w * WM_RISE) / WM_STEP) + 1 : 0;
+  const pair = [`${name.toUpperCase()} · ${no}`, `${no} · ${name.toUpperCase()}`];
+  const times = Math.ceil(((size.w + 80) * 1.2) / (pair[0].length * 8)) + 1;   // 8px is less than any letter with its spacing
+  return (
+    <div ref={box} className="ftj-wm" aria-hidden="true" data-watermark>
+      {Array.from({ length: lines }, (_, i) => <p key={i} style={{ top: i * WM_STEP }}>{Array(times).fill(pair[i % 2]).join(' · ')}</p>)}
+    </div>
+  );
 }
+
+// Does a paragraph start afresh, with no indent and a little air? After a heading or a break, and (ruling 79)
+// where centred lines begin or end; one centred line after another follows on.
+const starts = (prev, p) => prev?.k !== 'p' || !!prev.c !== !!p.c;
 
 function Reading({ user, no, test }) {
   const [d, setD] = useState(null);
@@ -247,6 +270,7 @@ function Reading({ user, no, test }) {
   const [submittedAt, setSubmittedAt] = useState(null);
   const [busy, setBusy] = useState('');
   const [saving, setSaving] = useState(0);
+  const [ask, question] = useQuestion({ yes: 'ftj-go', no: 'ftj-again' });
   const lock = useRef(false);   // one submit or step-aside at a time, two presses in one frame included
   const [actErr, setActErr] = useState('');
   const timer = useRef(null);
@@ -266,17 +290,17 @@ function Reading({ user, no, test }) {
   }, [user, no, test]);
   const onNote = (v) => { setNote(v); clearTimeout(timer.current); timer.current = setTimeout(() => save({ note: v }), 700); };
   const pick = (n) => { if (submittedAt || (n === score && !actErr)) return; setScore(n); save({ score: n }); };
-  const submit = async () => {
+  const submit = async (e) => {
     if (!score || submittedAt || lock.current) return;
-    if (!window.confirm(`Submit ${score}? Once you submit, your score is locked.`)) return;
+    if (!(await ask(e.currentTarget, `Submit ${score}? Once you submit, your score is locked.`, `Submit ${score}`, 'Not yet'))) return;
     lock.current = true; setBusy('submit');
     try { clearTimeout(timer.current); if (note) await call(user, { action: 'save', entryNo: no, test, note }); const r = await call(user, { action: 'submit', entryNo: no, test, score }); setSubmittedAt(r.submittedAt); setActErr(''); }
     catch (x) { setActErr(x.message); }
     lock.current = false; setBusy('');
   };
-  const stepAside = async () => {
+  const stepAside = async (e) => {
     if (lock.current) return;
-    if (!window.confirm((STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm)) return;
+    if (!(await ask(e.currentTarget, (STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm, 'Step aside', 'Keep reading'))) return;
     lock.current = true; setBusy('aside');
     try { await call(user, { action: 'stepAside', entryNo: no, test }); go(null, test); }
     catch (x) { setActErr(x.message); lock.current = false; setBusy(''); }
@@ -288,6 +312,7 @@ function Reading({ user, no, test }) {
   return (
     <>
       <style>{PRINT_BLANK}</style>
+      {question}
       <div className="ftj-topbar"><div className="ftj-topbar-in">
         <button type="button" className="ftj-back" onClick={() => go(null, test)}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A1A85" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>Back to your pile</button>
         <p className="ftj-due">{d.round.name.toUpperCase()} · DUE {(d.due || d.round.due).toUpperCase()}</p>
@@ -304,7 +329,7 @@ function Reading({ user, no, test }) {
             <div data-text>
               {d.paragraphs.map((p, i) => (p.k === 'break' ? <p key={i} className="ftj-break" aria-label="Scene break">* * *</p>
                 : p.k === 'h' ? <p key={i} className="ftj-ch">{(p.runs || []).map((r) => r.t).join('').toUpperCase()}</p>
-                  : <p key={i} className={`ftj-p${i === firstPara || d.paragraphs[i - 1]?.k !== 'p' ? ' first' : ''}`}>{(p.runs || []).map((r, k) => (r.i || r.b ? <span key={k} style={{ fontStyle: r.i ? 'italic' : undefined, fontWeight: r.b ? 700 : undefined }}>{r.t}</span> : r.t))}</p>))}
+                  : <p key={i} className={`ftj-p${i === firstPara || starts(d.paragraphs[i - 1], p) ? ' first' : ''}${p.c ? ' c' : ''}`}>{(p.runs || []).map((r, k) => (r.i || r.b ? <span key={k} style={{ fontStyle: r.i ? 'italic' : undefined, fontWeight: r.b ? 700 : undefined }}>{r.t}</span> : r.t))}</p>))}
             </div>
             {d.endsAt && <p className="ftj-end" data-cut>The first {d.endsAt.toLocaleString('en-GB')} words end here.</p>}
           </div>

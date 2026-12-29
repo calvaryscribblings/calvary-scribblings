@@ -1,6 +1,6 @@
 // FTO-2.5 — what the Functions do for the Fifty to One's housekeeping (docs/FIFTY-TO-ONE.md):
 //
-//   · clearTestEntries   'Clear test entries' (founders), and the tick from 00:00 London on 5 Jan 2027
+//   · clearTestEntries   'Delete test entries' (founders), and the tick from 00:00 London on 5 Jan 2027
 //   · withdrawForDeletion  an account deletion withdraws the writer's entry and deletes it AT ONCE (F5)
 //   · withdrawEntry      one entry, by number: the account deletion's step, and the team's Withdraw (FTO-2.6)
 //   · checkBucket        testIamPermissions on the entries bucket, as the Functions' own account
@@ -28,7 +28,7 @@ import { logAccess } from './_team.js';
 /** How many objects one call deletes before it answers more: true (a Function has ~50 subrequests). */
 export const CLEAR_BATCH = 30;
 
-// ── 'Clear test entries' (F10) ──────────────────────────────────────────────────────────────
+// ── 'Delete test entries' (F10) ──────────────────────────────────────────────────────────────
 /**
  * Every test entry goes: its files under test/, its record, its identity, its claim and its mail
  * ledger. The T- tally stays, so a number is never given twice (Resend remembers a confirmation's

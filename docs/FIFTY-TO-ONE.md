@@ -289,7 +289,7 @@ admin Function writes it, for the founder who asks. While it is on, that founder
 - gets entries numbered **T-001** upward, with their own tally, claims, records and objects
   (`test/T-nnn/…`), which never touch the real tally or the cap.
 
-**Let me enter again** clears their test claim. **Clear test entries** (below the test list)
+**Let me enter again** clears their test claim. **Delete test entries** (below the test list)
 removes every test entry. From **00:00 London on Tuesday 5 January 2027** test mode is off for
 everyone, whatever a flag says, and the tick clears any test entry still there (FTO-2.5).
 
@@ -492,7 +492,7 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
   - **The winner:** before 8 April, withdrawing the winner clears `winner` (logged). From 8 April the winner's two files stay, and the marker says `kept: 'winner'`.
   - **Staged uploads:** not looked for here. One exists only if a Function died mid-entry, and the sweep takes it within 24 hours.
   - **Cost:** 2 subrequests for an account that never entered. Today's heaviest reader now takes two calls, not one (44 of 45 were already in use), and the page makes the second call itself.
-- **Clear test entries** (founders, logged) deletes, under `test/`:
+- **Delete test entries** (founders, logged) deletes, under `test/`:
   - the files;
   - `test/entries`, `test/identities`, `test/claims` and `test/mail`.
 
@@ -529,6 +529,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
 |---|---|
 | 48 | Where the names keeper takes out an email, a link or an @handle, the judges' copy reads **"[email removed]"**, **"[link removed]"** or **"[handle removed]"**, as a name reads "[name removed]". |
 
+### Ruling for FTO-6 (Ikenna, 29 Dec 2026)
+
+| | ruling |
+|---|---|
+| 79 | A line the writer centred stays centred in the judges' copy. |
+
 ### Reading copies (FTO-3.1)
 
 - **Made by the scheduled job, under Node, never in a Function**: the job can take as long as a copy
@@ -544,7 +550,16 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   the check), field codes dropped; tracked insertions kept, deletions and moves-from dropped; hidden
   text dropped; comments, headers and footers are other parts and never read; text in text boxes
   kept once; footnotes and endnotes are left out and **counted** (the list says "N footnotes left out
-  of it"). Headings: a heading or title style, an outline level, or a short line that reads as one.
+  of it"). Headings: a heading or title style ("Heading" exactly, Pages' own name, included), an outline
+  level from 0 to 8 on the paragraph or its style (inherited), or a short line that reads as one. **Level 9
+  is body text** (ISO/IEC 29500-1, 17.3.1.20); Pages writes it on every body style.
+- **The safety net (FTO-6),** Word and PDF alike: a heading by style or size is at most 40 words; and in a
+  copy of 1,000 words or more, a style that holds more than a tenth of the words isn't a heading style, and a
+  PDF's large lines aren't headings if together they hold that much. A line that reads as a heading still is.
+- **Centred lines (ruling 79)** carry `c: true` and are drawn centred in the judging room and in "Read the
+  whole copy". 40 words or fewer; none at all where the centred paragraphs hold more than a tenth of a copy of
+  1,000 words or more. Word: `w:jc` "center", the paragraph's own or its style's. PDF: a line set in from both
+  margins by a tenth of the text's width or more, the two insets equal to within half the body size.
 - **From PDF** (pdf.js 5.5.207, the legacy Node build, pinned exact, a dev dependency; its optional
   canvas is held to the covers' 1.0.6 by an override, so no second native canvas is installed):
   lines rebuilt by position, paragraphs by indent, a wider gap or a short last line; running headers
@@ -559,8 +574,19 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   re-label), and the record `fifty_to_one/copies/{no}` (`app/lib/fiftyToOneJudging.js` has the shapes).
 - **A copy that can't be made** is recorded by code (`no_text`, `docx_unreadable`, `pdf_unreadable`,
   `download_failed`, `convert_failed`), and the admin list says so, for the team to decide.
+- **Making a copy again (FTO-6)**, when one came out wrong: `scripts/fifty-to-one/remake-copy.mjs`. An entry
+  can't be sent twice, so this never touches the entry. `--check` (read-only) prints every copy in numbers and
+  marks any with headings over a tenth of the words, a paragraph over 1,500 words, fewer than one paragraph to
+  400 words, or letters set apart. `--entry <number>` is a dry run, with the counts before and after and whether
+  every paragraph's words are the same; `--apply` writes the new copy and hits under new names, then the records
+  in one guarded update (the names check's version raised by one), then deletes the old files. The scheduled job
+  writes the judges' copy on its next run; until it has, the entry has none. Run it between two of the job's runs.
+  **The names keeper's work stands** if every paragraph's words are unchanged: her choices on hits still there,
+  the passages she took out, and her clearing if nothing is left unsettled. Otherwise the copy goes back on her
+  list; if any words changed, all of it does. Refused: a withdrawn, ineligible or unknown entry, and a real entry
+  already in a round unless no words change and the clearing stands.
 - **Removed** with the entry: a withdrawal and an account deletion delete the copy, its hits and any
-  judges' copy, and the copy and names-check records; "Clear test entries" takes `test/copies/` and the
+  judges' copy, and the copy and names-check records; "Delete test entries" takes `test/copies/` and the
   test records; the 8 May run's plan includes every copy object, and its database half deletes the
   copy and names-check records but the winner's.
 - **The job's logs are public:** it prints counts and its own codes only (`[fifty-to-one-copies] APPLY
@@ -574,7 +600,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   full name, pen name, a first-and-last form of a longer name ("Ada Nwosu" for "Ada Q. Nwosu"), and
   each part of two letters or more (an initial alone is never searched); ignoring case; whole words;
   possessives included (Nwosu's, Nwosu’s, Jones', Nwosus'). A character who shares the name is a hit
-  too. Each hit shows six words either side and where it is: the **title page** (before the first
+  too. **However it's written (FTO-6):** both sides are compared in lower case with accents and marks off,
+  every apostrophe alike (and one in a name may be missing on the page), hooked and barred letters as their
+  plain ones (ɓ ɗ ƙ ƴ ŋ ɛ ɔ ø ł đ ı), soft hyphens and zero-width characters left out; a hit's place and words
+  are still the copy's own. A name in **letters set apart** ("A D A N W O S U") is found too: in a run of four
+  or more words of one or two letters, three quarters of them single letters at least, the whole name is
+  looked for first, then its parts in what's left. Each hit shows six words either side and where it is: the **title page** (before the first
   chapter heading) or **PAGE n**, counted at 300 words a page, or the **synopsis**.
 - **Emails, links and @handles** (FTO-3.6), found by the same search in each copy and its synopsis:
   email addresses; links (http and https addresses, www. addresses, and bare domains such as
@@ -586,9 +617,9 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   before a capital ("came.Be") stays prose; every other ending matches in any case. A full stop,
   comma, colon or closing quote after a link or handle isn't part of it. The writer's name inside an
   email, link or handle is found **once**, as the contact. A contact hit carries `kind` (`email`,
-  `link`, `handle`) in the hits file; a name hit has none.
+  `link`, `handle`) in the hits file; a name hit has none, and carries `name` instead.
 - **Grouped by word** (FTO-3.6, `app/lib/fiftyToOneNames.js`): the hits sit under the word they
-  matched, headed with the word and its count ("Nwosu · 12"), in this order: the full name, the pen
+  matched (the hit records it as `name`, FTO-6), headed with the word and its count ("Nwosu · 12"), in this order: the full name, the pen
   name, the first-and-last form, then each part (the full name's, then the pen name's); then
   **"Emails, links and handles · n"**. A possessive goes under its word. Inside a group the hits are in
   reading order: the title page, then PAGE n, then the synopsis, each with its six words either side
@@ -651,10 +682,23 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
 - **The pile** (part 1): third reads first (gold), then still to score ("Scored 7, not submitted yet",
   "Opened, not scored yet", "Not opened yet"), then scored ("Your score: 8", "Look again"). Each judge
   sees only their own pile, by entry number and title; anything else is refused (403 `not_yours`).
+- **What's holding a round up (FTO-6).** Under a grey Open button, in both rounds, the Judging panel names the
+  entries by number, never a title or a name: "Still to be ruled eligible: T-001, T-002 and T-005.", "Still to be
+  cleared by the names keeper: T-004.", "Cleared, and ready for the judges within 15 minutes: T-006." Ten numbers
+  at most, then "and 14 more" (`heldUpBy`, rounds.js). The panel reads its state again, for the round on screen,
+  after a ruling, a withdrawal or a deletion in the lists below it, and when the tab comes back into view.
+- **Questions (FTO-6).** The judging room and `/admin/fifty-to-one` ask on the page, never in a browser pop-up:
+  iOS Safari shows no `confirm()` after a swipe back on a page that uses `history.pushState`, and answers no.
+  One shared question, `app/components/useQuestion.js`, a native `<dialog>`: "Submit 7" and "Not yet"; "Step aside"
+  and "Keep reading"; on the admin page, the pressed button's own words and "Not now". A no, Escape, a press outside
+  or going back sends nothing. `tests/fifty-to-one/ask.spec.mjs` runs it in Chromium and WebKit with `confirm()`
+  answering no; `tests/ci/fifty-to-one-questions.test.mjs` keeps pop-ups out.
 - **Reading** (part 2): the judges' copy only, and only while it is cleared and current
   (`copies.judges.version` = `names_check.version`); round one sends the synopsis and the paragraphs up
   to the 5,000-word cut, never more, ending "The first 5,000 words end here.". The judge's name and
-  the entry number run faint across the page. **Blocked:** copying and cutting, the right-click menu,
+  the entry number run faint down the whole page, at any length: one turned line every 70px, counted from the
+  page's measured height and again whenever that changes (FTO-6; `npm run test:fto:watermark` judges it from
+  screenshots, in Chromium and WebKit). **Blocked:** copying and cutting, the right-click menu,
   selecting, dragging, and printing (a blank page).
 - **Scoring:** a whole number 1–10, saved as it's picked; the private note saved as it's typed
   ("Saved at 21:14"), for the judge alone until the final; "Submit your score" locks both.
@@ -685,7 +729,7 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
   longlisted entries get `entries/{no}/result = { stage: 'longlist', published: false }` for round two
   and the announcements. Founders see it all, with every judge's own scores; judges see none of it.
 - **The test round:** the same, under `fifty_to_one/test/` with test entries and test judges, no dates,
-  kept wholly apart. "Clear test entries" removes the test round (the test panel stays).
+  kept wholly apart. "Delete test entries" removes the test round (the test panel stays).
 - **Not built:** round three, the announcements, the final. The note stays sealed: no one but its judge
   sees it yet. ("Remind those still reading" was built in FTO-3.5, below; round two in FTO-4.1.)
 
@@ -845,7 +889,7 @@ emails arrive where you can read them, and have three test judges in all (the te
    to see it. Its email reads like step 6, due Wednesday 27 January.
 10. **Round one is closed.** Once every score is in, press **Close round one**. Every test judge gets
     **[Test] Fifty to One: round one is closed — thank you**.
-11. Press **Clear test entries** when you're done. The test panel stays; its welcomes are not sent
+11. Press **Delete test entries** when you're done. The test panel stays; its welcomes are not sent
     again.
 
 #### Rehearsing round two in the test round (FTO-4.1)
@@ -871,7 +915,7 @@ The same test panel and test entries, after round one's steps above (skip step 1
    two is closed — thank you**. The result shows places 8 to 12 (**Show all** for every entry), with
    every judge's own scores. A tie at 10th needs more than ten test entries: if one shows, record the
    panel's choice as in step 1.
-7. Press **Clear test entries** when you're done: it removes both test rounds.
+7. Press **Delete test entries** when you're done: it removes both test rounds.
 
 ## For the judging build (contract)
 
@@ -967,7 +1011,7 @@ for step 7, a **scanned** PDF (a printed page photographed or scanned and saved 
 16. Press **Show the access log**. It lists the grant, her view, her names check (each view, each decision, the clearing), the eligibility change, the
     email, your download, the address that didn't match and the withdrawal, with times, and no
     email address.
-17. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+17. **Delete the tests**: press **Delete test entries** under the test list and confirm. The list
     says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
     by itself at 00:00 on 5 January.)
 

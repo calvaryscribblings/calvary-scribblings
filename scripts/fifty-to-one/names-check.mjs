@@ -3,11 +3,18 @@
 // names keeper has cleared it. Pure: no I/O, no printing. Contract: docs/FIFTY-TO-ONE.md, "Judging".
 //
 // THE SEARCH. The writer's full name, pen name, and each part of them (two letters or more: an initial
-// alone would find every "A"), ignoring case, as WHOLE words (letters and digits either side end a
-// match), possessives included ("Nwosu's", "Nwosu’s", "Nwosus'"), and a first-and-last form of a
-// longer name ("Ada Nwosu" for "Ada Q. Nwosu"). Where one match sits inside a
-// longer one ("Adaeze" inside "Adaeze Nwosu"), only the longer is a hit. A character who shares the
-// writer's name is a hit too: the keeper decides ("Not the writer’s name").
+// alone would find every "A"), and a first-and-last form of a longer name ("Ada Nwosu" for "Ada Q. Nwosu"),
+// as WHOLE words (letters and digits either side end a match), possessives included ("Nwosu's", "Nwosu’s",
+// "Nwosus'"). Where one match sits inside a longer one ("Adaeze" inside "Adaeze Nwosu"), only the longer is
+// a hit. A character who shares the writer's name is a hit too: the keeper decides ("Not the writer’s name").
+//
+// HOWEVER IT'S WRITTEN (FTO-6). Both sides are compared FOLDED (foldText): lower case, accents and marks off,
+// every apostrophe alike, hooked and barred letters as their plain ones, soft hyphens and zero-width
+// characters left out. An apostrophe in a name may be missing on the page. The fold keeps a map back, so a
+// hit's start, end and words are always the copy's own, and its end takes in any marks after the last letter.
+// Letters set apart ("A D A N W O S U") are found too: findSpaced.
+//
+// Each name hit carries `name`, the name or part it matched, as the form gives it.
 //
 // WHERE. The title page is everything before the first chapter heading; after it, a page counted at
 // about 300 words a page ("PAGE 212"), from the copy's start. The synopsis is its own place.
@@ -37,42 +44,123 @@ export const NAME_REMOVED = '[name removed]';
 export const PASSAGE_REMOVED = '[passage removed]';
 export const CUTS = Object.freeze([5_000, 15_000]);
 
-/** The words to look for: each name whole, and each part of two letters or more, longest first. */
+// ── the fold ─────────────────────────────────────────────────────────────────────────────────
+const PLAIN = { ɓ: 'b', ɗ: 'd', ƙ: 'k', ƴ: 'y', ŋ: 'n', ɛ: 'e', ɔ: 'o', ø: 'o', ł: 'l', đ: 'd', ı: 'i', ﬀ: 'ff', ﬁ: 'fi', ﬂ: 'fl', ﬃ: 'ffi', ﬄ: 'ffl', ﬅ: 'st', ﬆ: 'st' };
+const LEFT_OUT = /[\u00ad\u180e\u200b-\u200f\u2060\ufeff]/;
+const APOSTROPHE = /['‘’‚‛`´ʹʻʼʽˈ′＇]/;
+/** → { s, from, to }: the folded text, and where each of its characters starts and ends in the text given. */
+export function foldText(text) {
+  let s = '';
+  const from = [], to = [];
+  for (let i = 0; i < text.length;) {
+    const c = String.fromCodePoint(text.codePointAt(i)), end = i + c.length;
+    if (!LEFT_OUT.test(c)) {
+      const f = APOSTROPHE.test(c) ? "'" : /[‐‑]/.test(c) ? '-' : [...c.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')].map((x) => PLAIN[x] ?? x).join('');
+      if (f) for (let k = 0; k < f.length; k++) { from.push(i); to.push(end); }
+      else if (/\p{M}/u.test(c) && to.length) {      // a mark of its own belongs to the letter before it
+        const last = to[to.length - 1];
+        for (let k = to.length - 1; k >= 0 && to[k] === last; k--) to[k] = end;
+      }
+      s += f;
+    }
+    i = end;
+  }
+  return { s, from, to };
+}
+const fold = (t) => foldText(t).s;
+
+/** The words to look for: each name whole, its first-and-last form, and each part of two letters or more, longest first. */
 export function nameVariants({ fullName, penName } = {}) {
   const out = new Map();
+  const add = (w) => { if (fold(w).trim() && !out.has(fold(w))) out.set(fold(w), w); };
   for (const name of [fullName, penName]) {
     if (typeof name !== 'string' || !name.trim()) continue;
     const whole = name.trim().replace(/\s+/g, ' ');
-    out.set(whole.toLowerCase(), whole);
+    add(whole);
     const parts = whole.split(/\s+/);
     // "Ada Q. Nwosu" is also written "Ada Nwosu": the first and last parts, the middle left out
-    if (parts.length >= 3) { const fl = `${parts[0]} ${parts[parts.length - 1]}`; out.set(fl.toLowerCase(), fl); }
-    for (const part of whole.split(/[\s\-‐]+/)) {
-      const p = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-      if ((p.match(/[\p{L}\p{N}]/gu) || []).length >= 2) out.set(p.toLowerCase(), p);
+    if (parts.length >= 3) add(`${parts[0]} ${parts[parts.length - 1]}`);
+    for (const part of whole.split(/[\s\-‐‑]+/)) {
+      const p = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, '');
+      if ((p.match(/[\p{L}\p{N}]/gu) || []).length >= 2) add(p);
     }
   }
   return [...out.values()].sort((a, b) => b.length - a.length);
 }
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s\-‐]+/g, '[\\s\\-‐]+');
-/** One regex for every variant: whole words, ignoring case, possessives included. */
-export function nameRegex(variants) {
+// A folded name as a pattern: any space or hyphen for another, an apostrophe there or not.
+const pattern = (v) => fold(v).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\s-]+/g, '[\\s-]+').replace(/'/g, "'?");
+const squeeze = (t) => fold(t).replace(/[^\p{L}\p{N}]/gu, '');
+/** Everything the search needs from a writer's names, or null when there are none. */
+export function nameSearch(names) {
+  const variants = nameVariants(names);
   if (!variants.length) return null;
-  // possessives: Nwosu's, Nwosu’s, Jones', and the family's: Nwosus'
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${variants.map(esc).join('|')})(?<pos>['’]s|s['’]|['’])?(?![\\p{L}\\p{N}])`, 'giu');
+  const wholes = new Set([names.fullName, names.penName].filter((n) => typeof n === 'string').map(squeeze));
+  return {
+    // possessives: Nwosu's, Jones', and the family's: Nwosus'
+    re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${variants.map((v, i) => `(?<v${i}>${pattern(v)})`).join('|')})(?<pos>'s|s'|')?(?![\\p{L}\\p{N}])`, 'gu'),
+    variants,
+    // in letters set apart: the whole names first, then the rest, longest first
+    spaced: variants.map((name) => ({ name, letters: squeeze(name) })).filter((v) => v.letters.length >= 2)
+      .sort((a, b) => Number(wholes.has(b.letters)) - Number(wholes.has(a.letters)) || b.letters.length - a.letters.length),
+  };
 }
 
-/** Every match in a text: [{ start, end, match }], the longer kept where two overlap. */
-export function findIn(text, re) {
-  if (!re) return [];
+/**
+ * The runs of letters set apart in a folded text: four or more words of one or two letters, at least three
+ * quarters of them single letters (marks standing alone, such as "·", neither count nor end a run).
+ * → [[{ t, at }]]
+ */
+function spacedRuns(s) {
+  const runs = [];
+  let run = [];
+  const end = () => {
+    const words = run.filter((w) => w.n);
+    run = [];
+    if (words.length >= 4 && words.filter((w) => w.n === 1).length >= words.length * 0.75) runs.push(words);
+  };
+  for (const m of s.matchAll(/\S+/g)) {
+    const n = (m[0].match(/[\p{L}\p{N}]/gu) || []).length;
+    if (n > 2) end(); else run.push({ t: m[0], at: m.index, n });
+  }
+  end();
+  return runs;
+}
+export const isSpacedOut = (text) => spacedRuns(foldText(text).s).length > 0;
+
+/** A name in letters set apart: each run's letters read as one, whole names first, then the parts in
+ *  what's left. → [{ start, end, name }] in the folded text. */
+function findSpaced(s, spaced) {
   const found = [];
-  re.lastIndex = 0;
-  for (const m of text.matchAll(re)) found.push({ start: m.index, end: m.index + m[0].length, match: m[0], suffix: m.groups?.pos || '' });
-  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const words of spacedRuns(s)) {
+    const at = [];
+    let letters = '';
+    for (const w of words) for (const m of w.t.matchAll(/[\p{L}\p{N}]/gu)) { for (let k = 0; k < m[0].length; k++) at.push(w.at + m.index + k); letters += m[0]; }
+    for (const v of spaced) {
+      for (let i = letters.indexOf(v.letters); i >= 0; i = letters.indexOf(v.letters, i + 1)) {
+        found.push({ start: at[i], end: at[i + v.letters.length - 1] + 1, name: v.name });
+        letters = letters.slice(0, i) + '\0'.repeat(v.letters.length) + letters.slice(i + v.letters.length);
+      }
+    }
+  }
+  return found;
+}
+
+/** Every name in a text, in order: [{ start, end, match, suffix, name }], the longer kept where two overlap. */
+export function findIn(text, search) {
+  if (!search) return [];
+  const { s, from, to } = foldText(text);
+  const found = [];
+  const add = (a, b, name, pos = '') => {
+    const start = from[a], end = to[b - 1];
+    found.push({ start, end, match: text.slice(start, end), suffix: pos ? text.slice(from[b - pos.length], end) : '', name });
+  };
+  for (const m of s.matchAll(search.re)) add(m.index, m.index + m[0].length, search.variants.find((_, i) => m.groups[`v${i}`] !== undefined), m.groups.pos);
+  for (const f of findSpaced(s, search.spaced)) add(f.start, f.end, f.name);
+  found.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.start - b.start);
   const out = [];
-  for (const f of found) if (!out.length || f.start >= out[out.length - 1].end) out.push(f);
-  return out;
+  for (const f of found) if (out.every((o) => f.end <= o.start || f.start >= o.end)) out.push(f);
+  return out.sort((a, b) => a.start - b.start);
 }
 
 // ── contacts (FTO-3.6) ──────────────────────────────────────────────────────────────────────
@@ -135,18 +223,18 @@ const after = (t, i) => t.slice(i).split(/\s+/).filter(Boolean).slice(0, CONTEXT
  * end, before, match, after }] — in reading order, the synopsis first.
  */
 export function findNames(copy, synopsis, names) {
-  const re = nameRegex(nameVariants(names));
+  const search = nameSearch(names || {});
   const hits = [];
   const synParas = String(synopsis || '').split(/\n+/);
   synParas.forEach((t, i) => {
-    for (const f of findAll(t, re)) hits.push({ key: `s${i}_${f.start}`, where: 'synopsis', para: i, start: f.start, end: f.end, ...shape(f), before: before(t, f.start), match: f.match, after: after(t, f.end) });
+    for (const f of findAll(t, search)) hits.push({ key: `s${i}_${f.start}`, where: 'synopsis', para: i, start: f.start, end: f.end, ...shape(f), before: before(t, f.start), match: f.match, after: after(t, f.end) });
   });
   const firstHeading = copy.paragraphs.findIndex((p) => p.k === 'h' && !isTitleLike(p, copy));
   let wordsBefore = 0;
   copy.paragraphs.forEach((p, i) => {
     if (p.k === 'break') return;
     const t = paragraphText(p);
-    for (const f of findAll(t, re)) {
+    for (const f of findAll(t, search)) {
       const titlePage = firstHeading < 0 ? false : i < firstHeading;
       const at = wordsBefore + countWords(t.slice(0, f.start));
       hits.push({
@@ -160,12 +248,12 @@ export function findNames(copy, synopsis, names) {
 }
 
 // Names and contacts in one text, in order; a name inside a contact is the contact's, found once.
-function findAll(t, re) {
+function findAll(t, search) {
   const contacts = findContacts(t);
-  const names = findIn(t, re).filter((n) => contacts.every((c) => n.end <= c.start || n.start >= c.end));
+  const names = findIn(t, search).filter((n) => contacts.every((c) => n.end <= c.start || n.start >= c.end));
   return [...names, ...contacts].sort((a, b) => a.start - b.start);
 }
-const shape = (f) => (f.kind ? { kind: f.kind } : { suffix: f.suffix });
+const shape = (f) => (f.kind ? { kind: f.kind } : { suffix: f.suffix, name: f.name });
 
 /** What a hit taken out reads in the judges' copy. */
 export const removedWords = (h) => CONTACT_REMOVED[h.kind] || `${NAME_REMOVED}${h.suffix || ''}`;
@@ -212,10 +300,10 @@ export function judgesCopy(copy, synopsis, hits, decisions = {}, passages = {}) 
   for (const h of out.filter((x) => x.where !== 'synopsis')) { if (!byPara.has(h.para)) byPara.set(h.para, []); byPara.get(h.para).push(h); }
   const paragraphs = copy.paragraphs.map((p, i) => {
     if (p.k === 'break') return { k: 'break' };
-    if (passages[i] === true || passages[String(i)] === true) return { k: p.k === 'h' ? 'h' : 'p', runs: [{ t: PASSAGE_REMOVED }] };
+    if (passages[i] === true || passages[String(i)] === true) return { k: p.k === 'h' ? 'h' : 'p', ...centred(p), runs: [{ t: PASSAGE_REMOVED }] };
     let runs = p.runs;
     for (const h of [...(byPara.get(i) || [])].sort((a, b) => b.start - a.start)) runs = replaceSpan(runs, h.start, h.end, removedWords(h));
-    return { k: p.k, runs };
+    return { k: p.k, ...centred(p), runs };
   });
   const synParas = String(synopsis || '').split(/\n+/);
   const synSpans = new Map();
@@ -223,6 +311,9 @@ export function judgesCopy(copy, synopsis, hits, decisions = {}, passages = {}) 
   const syn = synParas.map((t, i) => applyToText(t, synSpans.get(i) || [])).join('\n');
   return { v: 1, words: copy.words, synopsis: syn, paragraphs, cuts: cutsFor(paragraphs) };
 }
+
+/** Ruling 79: a centred line stays centred, taken out or not. */
+const centred = (p) => (p.c === true ? { c: true } : {});
 
 /** Where each cut falls: the paragraph end nearest the count (a tie goes to the later end). */
 export function cutsFor(paragraphs) {

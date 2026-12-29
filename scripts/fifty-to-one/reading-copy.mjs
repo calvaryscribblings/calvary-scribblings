@@ -8,8 +8,9 @@
 // so pdf.js is silenced (verbosity 0) and every failure is a CODE, never a parser's own message.
 //
 // THE COPY (JSON, kept in the entries bucket, docs/FIFTY-TO-ONE.md "Judging"):
-//   { v: 1, from: 'docx'|'pdf', words, footnotes, paragraphs: [ { k: 'p'|'h'|'break', runs: [{ t, i?, b? }] } ] }
-//   k 'h' is a chapter heading, 'break' a scene break (no runs). `words` is countWords over the copy's
+//   { v: 1, from: 'docx'|'pdf', words, footnotes, paragraphs: [ { k: 'p'|'h'|'break', c?, runs: [{ t, i?, b? }] } ] }
+//   k 'h' is a chapter heading, 'break' a scene break (no runs). c: true is a centred line (ruling 79, FTO-6),
+//   only ever on a 'p' of 40 words or fewer. `words` is countWords over the copy's
 //   text, as the synopsis is counted. `footnotes` is how many footnote and endnote references Word had:
 //   their text is not in the copy (reported, not kept).
 //
@@ -17,13 +18,20 @@
 // reaches the names check), the field codes dropped; tracked insertions kept, deletions and moves-from
 // dropped; hidden text (w:vanish) dropped; comments, headers and footers are other parts and never read;
 // pictures dropped; text in text boxes kept, once (the legacy VML copy and mc:Fallback skipped).
-// Headings: a paragraph styled as a heading or title, or with an outline level, or a short line that
-// reads as one ("Chapter 3", "PROLOGUE", "ONE", "XII").
+// Headings: a paragraph styled as a heading or title, or with an outline level from 0 to 8, its own or its
+// style's (inherited), or a short line that reads as one ("Chapter 3", "PROLOGUE", "ONE", "XII"). LEVEL 9 IS
+// BODY TEXT (ISO/IEC 29500-1, 17.3.1.20): Pages writes it on every body style. Centred lines: w:jc "center",
+// the paragraph's own or its style's.
+//
+// THE SAFETY NET (FTO-6), whatever a file says: a heading by style or size is at most 40 words; and in a copy
+// of 1,000 words or more, a style holding more than a tenth of the words isn't a heading style, nor are a
+// PDF's large lines headings if together they hold that much, nor is anything kept centred if the centred
+// paragraphs do. A line that reads as a heading still is one.
 //
 // FROM PDF (pdf.js, the legacy build for Node): each page's text rebuilt into lines by position and
 // lines into paragraphs (a first-line indent, a gap wider than a line, or a short last line). Running
 // headers and footers (the same words, numbers aside, at the same height on many pages) and page
-// numbers in the top or bottom band are removed; a hyphen at a line's end before a lower-case letter is
+// numbers in the top or bottom band are removed; a line set in evenly from both margins is centred; a hyphen at a line's end before a lower-case letter is
 // rejoined; italic and bold come from the font's own name (or a slanted text matrix, as a faked italic).
 
 import { inflateRawSync } from 'node:zlib';
@@ -33,6 +41,9 @@ export const COPY_VERSION = 1;
 export class CopyError extends Error { constructor(code) { super(code); this.code = code; } }
 
 // ── shared ──────────────────────────────────────────────────────────────────────────────────
+const LINE_MAX = 40;                                  // a heading by style or size, or a centred line, in words
+const NET_WORDS = 1_000;                              // from here, a tenth of the copy is too much to be headings
+const tooMuch = (part, all) => all >= NET_WORDS && part > all / 10;
 const NUMBER_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty';
 const HEADING_LINE = new RegExp(`^(?:(?:chapter|part|book|prologue|epilogue|interlude|afterword|foreword)\\b.{0,60}|(?:${NUMBER_WORDS})(?:[- ](?:${NUMBER_WORDS}))?|[ivxlc]{1,7}|\\d{1,3})[.:]?$`, 'i');
 /** A short line that reads as a chapter heading. */
@@ -53,21 +64,38 @@ function tidy(runs) {
 }
 export const paragraphText = (p) => (p.runs || []).map((r) => r.t).join('');
 
-/** Finish a copy: classify, trim, count. */
+/**
+ * Finish a copy: classify, trim, count. Each paragraph: { runs, heading?, style?, styled?, levelled?, center?, hr? }
+ * — `heading` is decided already (a PDF's large line), `styled` says its style is a heading's, `levelled` that
+ * the paragraph's own outline level is.
+ */
 function finish(from, paragraphs, footnotes = 0) {
-  const out = [];
-  for (const p of paragraphs) {
+  const read = paragraphs.map((p) => {
     const runs = tidy(p.runs.map((r) => ({ ...r, t: r.t.replace(/[\t ]+/g, ' ').replace(/­/g, '') })));
     if (runs.length) { runs[0].t = runs[0].t.replace(/^\s+/, ''); runs[runs.length - 1].t = runs[runs.length - 1].t.replace(/\s+$/, ''); }
-    const clean = tidy(runs);
-    const text = paragraphText({ runs: clean });
+    const clean = tidy(runs), text = paragraphText({ runs: clean });
+    return { p, runs: clean, text, n: countWords(text) };
+  });
+  // the safety net: what each style, the paragraphs with a level of their own, and the centred ones hold
+  const all = read.reduce((n, x) => n + x.n, 0);
+  const holds = (test) => read.reduce((n, x) => n + (test(x) ? x.n : 0), 0);
+  const styles = new Map();
+  for (const x of read) if (x.p.style != null) styles.set(x.p.style, (styles.get(x.p.style) || 0) + x.n);
+  const levelled = !tooMuch(holds((x) => x.p.levelled), all);
+  const isHeading = (x) => looksLikeHeading(x.text) || (x.n <= LINE_MAX
+    && (!!x.p.heading || (!!x.p.styled && !tooMuch(styles.get(x.p.style) || 0, all)) || (!!x.p.levelled && levelled)));
+  const centred = !tooMuch(holds((x) => x.p.center && !isHeading(x)), all);
+  const out = [];
+  for (const x of read) {
+    const { p, runs, text } = x;
     if (!text.trim()) {
       // a ruled line Word draws in place of a scene break (Insert › Horizontal Line, and pandoc's "* * *")
       if (p.hr && out.length && out[out.length - 1].k !== 'break') out.push({ k: 'break' });
       continue;
     }
     if (looksLikeBreak(text)) { if (out.length && out[out.length - 1].k !== 'break') out.push({ k: 'break' }); continue; }
-    out.push({ k: p.heading || looksLikeHeading(text) ? 'h' : 'p', runs: clean });
+    if (isHeading(x)) out.push({ k: 'h', runs });
+    else out.push({ k: 'p', ...(p.center && centred && x.n <= LINE_MAX ? { c: true } : {}), runs });
   }
   while (out.length && out[out.length - 1].k === 'break') out.pop();
   const words = countWords(out.map(paragraphText).join('\n'));
@@ -106,17 +134,37 @@ const attr = (attrs, name) => { const m = new RegExp(`(?:^|\\s)(?:\\w+:)?${name}
 /** A toggle property (<w:i/>, <w:b w:val="0"/>): on unless its value says off. */
 const on = (attrs) => { const v = attr(attrs, 'val'); return v === null || !/^(0|false|off|none)$/i.test(v); };
 
-/** The heading styles: style ids whose names read as a heading or a title, or carry an outline level. */
-function headingStyles(xml) {
-  const ids = new Set();
-  if (!xml) return ids;
-  for (const m of xml.matchAll(/<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g)) {
+const inner = (xml, tag) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1] || '';
+const valueOf = (xml, tag) => { const m = new RegExp(`<${tag}\\b([^>]*)>`).exec(xml); return m ? attr(m[1], 'val') : null; };
+const isLevel = (v) => /^[0-8]$/.test(v ?? '');     // 9 is body text
+/**
+ * The paragraph styles: { get(id) → { heading, center }, base: the id a paragraph with no style takes }.
+ * A heading by its name, or by its outline level; a level and an alignment are inherited (w:basedOn).
+ */
+function paragraphStyles(xml) {
+  const own = new Map();
+  let base = null;
+  for (const m of (xml || '').matchAll(/<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g)) {
     const id = attr(m[1], 'styleId');
-    const name = /<w:name\b([^>]*)\/?>/.exec(m[2]);
-    const n = name ? attr(name[1], 'val') || '' : '';
-    if (id && (/^(heading\s*\d|title|chapter|subtitle)/i.test(n) || /^(heading\d|title|chapter)/i.test(id) || /<w:outlineLvl\b/.test(m[2]))) ids.add(id);
+    if (!id || !/^(paragraph)?$/.test(attr(m[1], 'type') ?? '')) continue;
+    const ppr = inner(m[2], 'w:pPr'), n = valueOf(m[2], 'w:name') || '';
+    // "Heading", exactly, is Pages' own name for a heading
+    const named = /^(heading\s*\d|title|chapter|subtitle)/i.test(n) || /^heading$/i.test(n) || /^(heading\d|title|chapter)/i.test(id);
+    own.set(id, { named, level: valueOf(ppr, 'w:outlineLvl'), jc: valueOf(ppr, 'w:jc'), basedOn: valueOf(m[2], 'w:basedOn') });
+    if (base === null && /^(1|true|on)$/i.test(attr(m[1], 'default') ?? '')) base = id;
   }
-  return ids;
+  const inherited = (id, key) => {
+    for (const seen = new Set(); own.has(id) && !seen.has(id); id = own.get(id).basedOn) { seen.add(id); if (own.get(id)[key] !== null) return own.get(id)[key]; }
+    return null;
+  };
+  const done = new Map();
+  return {
+    base,
+    get(id) {
+      if (!done.has(id)) done.set(id, own.has(id) ? { named: own.get(id).named, level: isLevel(inherited(id, 'level')), center: inherited(id, 'jc') === 'center' } : { named: false, level: false, center: false });
+      return done.get(id);
+    },
+  };
 }
 
 /** The main document part's path, from the package's own relationships. */
@@ -137,7 +185,12 @@ export function copyFromDocx(bytes) {
   if (!files.has(main)) throw new CopyError('docx_unreadable');
   const xml = files.get(main)().toString('utf8');
   const stylesPath = main.replace(/[^/]+$/, 'styles.xml');
-  const headings = headingStyles(files.has(stylesPath) ? files.get(stylesPath)().toString('utf8') : '');
+  const styles = paragraphStyles(files.has(stylesPath) ? files.get(stylesPath)().toString('utf8') : '');
+  // a paragraph's own level and alignment win over its style's; a level of 9 undoes a style's level, not its name
+  const settle = (p) => {
+    const id = p.style ?? styles.base, st = styles.get(id);
+    return { runs: p.runs, hr: p.hr, style: id, styled: st.named || (st.level && p.level === null), levelled: isLevel(p.level), center: p.jc === null ? st.center : p.jc === 'center' };
+  };
 
   const paragraphs = [];
   const stack = [];                // open paragraphs (a text box's paragraphs sit inside one)
@@ -148,7 +201,7 @@ export function copyFromDocx(bytes) {
   let inRPr = false, inPPr = false;
   const fields = [];               // complex fields: 'code' until separate, then 'result'
   let footnotes = 0;
-  const SKIP = new Set(['w:del', 'w:moveFrom', 'w:pict', 'mc:Fallback', 'w:instrText', 'w:delInstrText', 'w:object', 'w:footnotePr', 'w:endnotePr']);
+  const SKIP = new Set(['w:del', 'w:moveFrom', 'w:pict', 'mc:Fallback', 'w:instrText', 'w:delInstrText', 'w:object', 'w:footnotePr', 'w:endnotePr', 'w:pPrChange']);
   const re = /<(\/?)([\w:.-]+)((?:\s+[^>]*?)?)\s*(\/?)>|([^<]+)/g;
   const add = (t) => { if (para && run && !skip && !run.hidden && !fields.includes('code')) para.runs.push({ t, i: run.i, b: run.b }); };
   for (const m of xml.matchAll(re)) {
@@ -162,14 +215,15 @@ export function copyFromDocx(bytes) {
     }
     if (tag === 'w:p') {
       if (close || selfClose) { if (para) { paragraphs.push(para); para = stack.pop() || null; } }
-      else { if (para) stack.push(para); para = { runs: [], heading: false }; }
+      else { if (para) stack.push(para); para = { runs: [], style: null, level: null, jc: null }; }
       continue;
     }
+    if (skipStack[skipStack.length - 1] === 'w:pPrChange') continue;   // how the paragraph used to be set
     if (tag === 'w:pPr') { inPPr = !close && !selfClose; continue; }
     if (inPPr && para) {
-      if (tag === 'w:pStyle' && headings.has(attr(attrs, 'val'))) para.heading = true;
-      if (tag === 'w:outlineLvl') para.heading = true;
-      if (tag === 'w:rPr') continue;
+      if (tag === 'w:pStyle') para.style = attr(attrs, 'val');
+      else if (tag === 'w:outlineLvl') para.level = attr(attrs, 'val');
+      else if (tag === 'w:jc') para.jc = attr(attrs, 'val');
       continue;
     }
     if (tag === 'w:r') { run = close ? null : (selfClose ? null : { i: false, b: false, hidden: false }); continue; }
@@ -195,7 +249,7 @@ export function copyFromDocx(bytes) {
     else if (tag === 'w:footnoteReference' || tag === 'w:endnoteReference') { if (!skip) footnotes++; }
   }
   if (para) paragraphs.push(para);
-  return finish('docx', paragraphs, footnotes);
+  return finish('docx', paragraphs.map(settle), footnotes);
 }
 
 // ── PDF ─────────────────────────────────────────────────────────────────────────────────────
@@ -283,19 +337,37 @@ export async function copyFromPdf(bytes) {
   const gaps = [];
   for (const { lines } of body) for (let k = 1; k < lines.length; k++) { const g = lines[k - 1].y - lines[k].y; if (g > bodySize * 0.8 && g < bodySize * 2.5) gaps.push(Math.round(g)); }
   const lineGap = gaps.length ? mode(gaps) : bodySize * 1.2;
+  // the large lines, taken as headings: a block of them over 40 words isn't one, nor are any of them if
+  // together they hold more than a tenth of a long copy
+  const count = (ls) => ls.reduce((n, l) => n + countWords(l.text), 0);
+  const large = (l) => l.size >= bodySize * 1.2;
+  const total = count(all), byLarge = !tooMuch(count(all.filter(large)), total);
+  const sized = new Set();
+  if (byLarge) for (let i = 0; i < all.length;) {
+    if (!large(all[i])) { i++; continue; }
+    let j = i; while (j < all.length && large(all[j])) j++;
+    const block = all.slice(i, j); i = j;
+    if (count(block) <= LINE_MAX) block.forEach((l) => sized.add(l));
+  }
+  // ruling 79: a line set in from both margins by a tenth of the text's width or more, evenly
+  const evenly = (l) => { const a = l.x0 - left, b = right - l.x1, tenth = (right - left) / 10; return a >= tenth && b >= tenth && Math.abs(a - b) <= bodySize / 2; };
+  const byCentre = !tooMuch(count(all.filter((l) => evenly(l) && !sized.has(l))), total);
   const paragraphs = [];
   let para = null, prev = null;
   const close = () => { if (para) paragraphs.push(para); para = null; };
   for (const { lines } of body) {
     let prevY = null;
     for (const l of lines) {
-      const heading = l.size >= bodySize * 1.2 || (looksLikeHeading(l.text) && Math.abs((l.x0 + l.x1) / 2 - (left + right) / 2) < bodySize * 3);
+      const heading = sized.has(l) || (looksLikeHeading(l.text) && Math.abs((l.x0 + l.x1) / 2 - (left + right) / 2) < bodySize * 3);
       const gap = prevY === null ? 0 : prevY - l.y;
-      const indent = l.x0 - left > bodySize * 0.6;
+      const center = byCentre && !heading && evenly(l);
+      // in a book centred throughout, a short line is a paragraph's last, not a new one's first
+      const indent = l.x0 - left > bodySize * 0.6 && (byCentre || !evenly(l));
+      const pitch = large(l) ? lineGap * (l.size / bodySize) : lineGap;   // large lines stand further apart
       // a short last line ends a paragraph, unless the next line carries on in lower case (ragged right)
       const prevShort = prev && prev.x1 < right - (right - left) * 0.2 && !/^\p{Ll}/u.test(l.text);
-      const newPara = !para || heading || para.heading || indent || gap > lineGap * 1.3 || prevShort || looksLikeBreak(l.text) || looksLikeBreak(prev?.text || '');
-      if (newPara) { close(); para = { runs: [], heading }; }
+      const newPara = !para || heading || para.heading || center || para.center || indent || gap > pitch * 1.3 || prevShort || looksLikeBreak(l.text) || looksLikeBreak(prev?.text || '');
+      if (newPara) { close(); para = { runs: [], heading, center }; }
       else {
         // rejoin a hyphen at a line's end before a lower-case letter; otherwise a space
         const lastRun = para.runs[para.runs.length - 1];

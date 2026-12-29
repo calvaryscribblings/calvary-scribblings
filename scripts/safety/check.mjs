@@ -45,6 +45,7 @@ export const EXEMPT = {
   'scripts/bookstore/author-copy.mjs': ['single-record', 'one title per run: create-only uploads (ifGenerationMatch 0), a create-if-absent transaction, and its own verified backup before a revoke'],
   'scripts/storage/lifecycle.mjs': ['bucket-config', 'sets the main bucket lifecycle rules from storage/lifecycle.json'],
   'scripts/fifty-to-one/housekeeping.mjs': ['manifest-only', 'the 8 May deletion and the staging sweep in the Fifty to One manuscripts bucket (F11): the guard keeps names, generations and MD5s, never a manuscript'],
+  'scripts/fifty-to-one/remake-copy.mjs': ['manifest-only', 'makes one reading copy again (FTO-6): new files create-only, one guarded update, then the old files deleted, in the same bucket'],
 };
 
 // api.cloudflare.com: Worker code uploads (scripts/workers/upload-newsletter.mjs, LIVE-PATHS-1), which
