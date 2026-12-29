@@ -36,7 +36,10 @@ import { isId } from '../../app/lib/ids.js';
 import { isReaderCollection } from '../../app/lib/readerCollection.js';
 import { QUIZ_EDITIONS, openEdition, rankKey } from '../../app/lib/quizEditions.js';
 import { asList, splitQuiz } from '../../app/lib/quizSplit.js';
-import { availability, canAttempt, checkMainAnswers, scoreMain, historyDescription, retakeDescription, allTimePayment, HARDBALL_TRIES, ANSWER_MAX_CHARS } from '../../app/lib/quizAttempt.js';
+import { readCounts, availability, canAttempt, checkMainAnswers, scoreMain, historyDescription, retakeDescription, allTimePayment, HARDBALL_TRIES, ANSWER_MAX_CHARS } from '../../app/lib/quizAttempt.js';
+import { grantFor } from '../../app/lib/storyAccess.js';
+import { effectiveTier } from '../../app/lib/membership.js';
+import { giftGrantPath, isGiftGrant } from '../../app/lib/gifts.js';
 import { scoreHardball, scoreEssay } from '../../app/lib/quizScoring.js';
 
 const ACTIONS = ['status', 'hardball', 'submit', 'review'];
@@ -114,7 +117,7 @@ async function load(db, uid, slug, edition) {
     retired: db.get(`cms_stories_retired/${slug}`, { shallow: true }),
     quiz: db.get(`cms_quizzes/${slug}`),
     answers: db.get(`cms_quiz_answers/${slug}`),
-    read: db.get(`storyReads/${slug}/${uid}`, { shallow: true }),
+    read: db.get(`storyReads/${slug}/${uid}`),
     ...person(db, uid, slug, edition),
   };
   const keys = Object.keys(reads);
@@ -141,6 +144,24 @@ async function reload(db, uid, slug, edition) {
   const keys = Object.keys(r);
   const vals = await Promise.all(Object.values(r));
   return Object.fromEntries(keys.map((k, i) => [k, vals[i]]));
+}
+
+/**
+ * WIN-3, ruling 87: may this reader take this quiz, and is the story locked to them? The membership and the
+ * gift are read, as /api/story reads them, only when nothing already in hand settles it. THROWS if that read
+ * fails: the caller answers 502, because "you haven't read it" would be a guess.
+ */
+async function gate(db, uid, slug, c, now, { wantLocked }) {
+  if (inProgress(c.attempt)) return { read: true, locked: false };       // begun: it can always be finished
+  const open = (access) => readCounts({ story: c.story, readAt: c.read, access });
+  let access = grantFor(c.story, { tier: 'free', now }).access;
+  if (access !== 'preview' || open(access)) return { read: open(access), locked: false };
+  if (c.read === null && !wantLocked) return { read: false, locked: true };
+  const [scalar, detail, gift] = await Promise.all([
+    db.get(`users/${uid}/membership`), db.get(`memberships/${uid}`), db.get(giftGrantPath(uid, slug)),
+  ]);
+  access = isGiftGrant(gift) ? 'full' : grantFor(c.story, { tier: effectiveTier(scalar, detail, now), now }).access;
+  return { read: open(access), locked: access === 'preview' };
 }
 
 /** The 404 every missing, hidden, retired or quiz-less story gets: there is no difference to tell. */
@@ -198,22 +219,24 @@ export async function handleQuiz(context, { editions = QUIZ_EDITIONS, now: clock
   if (!servable(c)) return fail(404, 'not_found', 'There is no quiz for that story.');
   const quiz = questions(c.quiz);
   const key = answerKey(c);
-  const read = c.read !== null;
-
-  if (action === 'status') return status(c, quiz, edition, read);
   if (action === 'review') return review(c, quiz, key, edition);
-  if (!read) return fail(403, 'unread', 'Read the story first, then take its quiz.');
+  let may;
+  try { may = await gate(db, uid, slug, c, clock(), { wantLocked: action === 'status' }); }
+  catch { return fail(502, 'unavailable', 'Quizzes are unavailable just now. Please try again.'); }
+  if (action === 'status') return status(c, quiz, edition, may);
+  if (!may.read) return fail(403, 'unread', 'Read the story first, then take its quiz.');
   if (action === 'hardball') return hardball({ context, env, db, uid, slug, c, quiz, key, edition, body, clock });
   return submit({ context, env, db, uid, slug, c, quiz, key, edition, body, clock });
 }
 
-function status(c, quiz, edition, read) {
+function status(c, quiz, edition, { read, locked }) {
   const avail = availability({ submission: c.submission, edition, editionAttempt: c.editionAttempt, editionReset: c.editionReset });
   const a = c.attempt;
   return json({
     ok: true,
     mode: quiz.mode,
     read,
+    locked,
     submitted: !!c.submission,
     attempt: inProgress(a) ? { stage: a.stage, triesUsed: Number(a.tries) || 0 } : null,
     canBegin: inProgress(a) || canAttempt(avail),

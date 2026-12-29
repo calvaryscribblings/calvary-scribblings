@@ -31,6 +31,7 @@ async function hardball({ now = NOON, editions = EDITION, env = ENV, slow = fals
   if (!slow) await settle();
   return { ...out, settle };
 }
+const hardballAt = hardball;
 const charged = async () => Number(await get(`rate_limits/evalq/day/d${Math.floor(Date.now() / DAY)}/_all`)) || 0;
 const alerts = async (kind = 'quiz_marker') => (await get(`ops/editor_alerts/${kind}`)) || {};
 
@@ -119,7 +120,7 @@ describe('WIN-2 · telling Ikenna', () => {
     assert.equal(mail.sent.length, 1);
     assert.equal(mail.sent[0].subject, '[alert] Quizzes can\'t be marked');
     assert.equal(mail.sent[0].text, 'A reader\'s quiz couldn\'t be marked at 14:05 on Saturday 2 January, London time.\nTheir try wasn\'t used.\nClaude was busy or slow to answer. That usually clears by itself.');
-    assert.deepEqual(Object.keys(await alerts()), ['busy-2027-01-02']);
+    assert.deepEqual(Object.keys(await alerts()), ['busy-2027-01-02-14']);
   });
   test('two 529s outside one: marked by keywords, and one email', async () => {
     claude(overloaded);
@@ -175,7 +176,16 @@ describe('WIN-2 · telling Ikenna', () => {
       assert.deepEqual(Object.keys(await alerts()).sort(), [`${reason}-2027-01-02-14`, `${reason}-2027-01-02-15`]);
     });
   }
-  test('busy emails once a day; each reason has its own hour', async () => {
+  test('busy, while an edition is open: once an hour, like the others (ruling 90)', async () => {
+    claude(reply(529, null, { 'x-should-retry': 'false' }));
+    await hardball(); await hardball({ now: NOON + 54 * 60_000 });
+    assert.equal(mail.sent.length, 1);
+    await hardball({ now: NOON + 55 * 60_000 });
+    assert.equal(mail.sent.length, 2);
+    assert.deepEqual(Object.keys(await alerts()).sort(), ['busy-2027-01-02-14', 'busy-2027-01-02-15']);
+  });
+  test('busy, outside one: once a day; each reason has its own claim', async () => {
+    const hardball = async (o = {}) => { await set('quiz_attempts', null); return hardballAt({ editions: [], ...o }); };
     claude(reply(529, null, { 'x-should-retry': 'false' }));
     await hardball(); await hardball({ now: NOON + 5 * HOUR });
     assert.equal(mail.sent.length, 1);

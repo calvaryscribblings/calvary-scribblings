@@ -26,14 +26,15 @@ const WHY = {
   other: (detail) => `Claude's reply wasn't one we expected: ${detail}. Take this line to the platform chat.`,
 };
 
-/** A marking failed for good (a MarkerError). Busy: one email a day. The rest: one an hour each. */
+/** A marking failed for good (a MarkerError). At most one email an hour for each reason;
+ *  busy, outside an edition, one a day (ruling 90). */
 export function markerFailed(context, { error, editionOpen, now, token }) {
   const { reason, detail } = error;
   const at = london(now);
   const stopped = reason === 'credit' || reason === 'key';
   raise(context, {
     kind: 'quiz_marker',
-    key: `${reason}-${at.date}${reason === 'busy' ? '' : `-${at.hour}`}`,
+    key: `${reason}-${at.date}${reason === 'busy' && !editionOpen ? '' : `-${at.hour}`}`,
     subject: editionOpen ? "Quizzes can't be marked" : 'Quizzes are being marked by keywords',
     lines: [
       `A reader's quiz couldn't be marked at ${at.time} on ${at.day}, London time.`,
