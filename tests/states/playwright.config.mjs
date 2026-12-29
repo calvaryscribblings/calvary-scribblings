@@ -10,7 +10,7 @@ const REMOTE = process.env.STATES_BASE_URL || null;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'states.spec.mjs',
+  testMatch: /(states|broken-page)\.spec\.mjs$/,
   workers: 1,
   fullyParallel: false,
   retries: process.env.CI ? 0 : 1,
