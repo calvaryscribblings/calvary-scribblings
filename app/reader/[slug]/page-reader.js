@@ -617,7 +617,7 @@ export default function StoryReaderClient({ params, initialStory = null }) {
         </div>
       </div>
       {showQuiz && (
-        <div style={{ maxWidth: 680, margin: '2rem auto 0', padding: '0 1.5rem' }}>
+        <div className="rr-quiz">
           <QuizCard slug={slug} user={readerUser} mode="reader" readPercent={progress} onSignIn={() => setShowAuthModal(true)} />
         </div>
       )}
@@ -688,6 +688,9 @@ export default function StoryReaderClient({ params, initialStory = null }) {
         .cs-reply-compose{margin-top:.75rem}
         .cs-replies{margin-top:.75rem;padding-left:1rem;border-left:1px solid rgba(107,47,173,.25);display:flex;flex-direction:column;gap:.75rem}
         .cs-reply{display:flex;gap:10px}
+        /* QUIZ-3: a book with no quiz keeps no gap for one */
+        .rr-quiz{max-width:680px;margin:2rem auto 0;padding:0 1.5rem}
+        .rr-quiz:empty{display:none}
         .cs-save-btn,.cs-cancel-btn{font-family:Cormorant Garamond,Georgia,serif;font-size:.78rem;font-weight:600;padding:.35rem .9rem;border-radius:6px;cursor:pointer}
         .cs-save-btn{background:#6b2fad;color:#fff;border:none}
         .cs-cancel-btn{background:none;color:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.15)}

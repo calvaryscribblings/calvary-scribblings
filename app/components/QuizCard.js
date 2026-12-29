@@ -601,13 +601,19 @@ function BadgeToast({ badge, onDismiss }) {
 
 // ── Main QuizCard component ───────────────────────────────────────────────────
 
+// (A signed-in reader never sees the signed-out card first: the database SDK reads nothing, the quiz
+// included, until the sign-in has settled. tests/quiz/no-quiz.spec.mjs, "slow to answer, the sign-in".)
 export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0 }) {
   const [quizData, setQuizData] = useState(null);
   const [quizLoaded, setQuizLoaded] = useState(false);
   const [submission, setSubmission] = useState(null);
   const [hasRead, setHasRead] = useState(false);
-  const [hasReadLoaded, setHasReadLoaded] = useState(false);
-  const [submissionLoaded, setSubmissionLoaded] = useState(false);
+  // QUIZ-3: WHOSE read and submission have answered (a uid), not just that some have: the signed-out
+  // answer must not stand for a reader who has just signed in, even for one frame.
+  const [readLoadedFor, setReadLoadedFor] = useState(null);
+  const [submissionLoadedFor, setSubmissionLoadedFor] = useState(null);
+  const hasReadLoaded = !!user && readLoadedFor === user.uid;
+  const submissionLoaded = !!user && submissionLoadedFor === user.uid;
   const [view, setView] = useState('card'); // 'card'|'guidelines'|'hardball'|'main'|'animation'
   const [animResult, setAnimResult] = useState(null);
   const [attemptCount, setAttemptCount] = useState(null);
@@ -666,12 +672,12 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
     if (!user) {
       setHasRead(false);
       setSubmission(null);
-      setHasReadLoaded(true);
-      setSubmissionLoaded(true);
+      setReadLoadedFor(null);
+      setSubmissionLoadedFor(null);
       return;
     }
-    setHasReadLoaded(false);
-    setSubmissionLoaded(false);
+    setReadLoadedFor(null);
+    setSubmissionLoadedFor(null);
     let unsubRead, unsubSub;
     (async () => {
       try {
@@ -679,11 +685,11 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
         const { ref, onValue } = await import('firebase/database');
         unsubRead = onValue(ref(db, `storyReads/${slug}/${user.uid}`), snap => {
           setHasRead(snap.exists());
-          setHasReadLoaded(true);
-        }, () => setHasReadLoaded(true));
+          setReadLoadedFor(user.uid);
+        }, () => setReadLoadedFor(user.uid));
         unsubSub = onValue(ref(db, `quiz_submissions/${user.uid}/${slug}`), snap => {
           setSubmission(snap.exists() ? snap.val() : null);
-          setSubmissionLoaded(true);
+          setSubmissionLoadedFor(user.uid);
         });
       } catch (e) {}
     })();
@@ -739,16 +745,22 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
   }, [user, slug, submittedAt, openId, previewing, attemptsDone]);
   const reviewQuiz = review && quizData ? withReview(quizData, review) : null;
 
+  // QUIZ-1: marking and saving are the server's (/api/quiz). The card sends the reader's answers and
+  // nothing else: no question, no keyword, no try count.
+  const [hardballTries, setHardballTries] = useState(0);
+
+  // QUIZ-3: NO APPROVED QUIZ, NO CARD; and nothing until this reader's read and submission have both
+  // answered. Below the last hook, so the hook order never changes. QUIZ-1 lost these two lines, and
+  // every story without a quiz offered one whose Begin took the page down.
+  if (!quizLoaded || !quizData) return null;
+  if (user && (!hasReadLoaded || !submissionLoaded)) return null;
+
   // Derive quiz state
   let quizState;
   if (!user) quizState = 'A';
   else if (!hasRead) quizState = 'B';
   else if (!submission) quizState = 'C';
   else quizState = 'D';
-
-  // QUIZ-1: marking and saving are the server's (/api/quiz). The card sends the reader's answers and
-  // nothing else: no question, no keyword, no try count.
-  const [hardballTries, setHardballTries] = useState(0);
 
   async function checkHardball(answer) {
     try {
