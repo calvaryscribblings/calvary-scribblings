@@ -48,6 +48,7 @@ import useShownResponses from '../../lib/useShownResponses';
 import { HIDDEN_RESPONSE } from '../../lib/storyResponses';
 import GrowTextarea from '../../components/GrowTextarea';
 // CR-2 — Continue Reading: the saved place, and the jump back to it from a card.
+import { HourglassIcon } from '../../components/LineIcons';
 import { useStoryPosition } from '../../lib/continueReading/useStoryPosition';
 import { threadFraction } from '../../lib/continueReading/model';
 import { STARTED_DWELL_MS, STARTED_SCROLL } from '../../lib/continueReading/schema';
@@ -137,6 +138,7 @@ function AuthorHandleLink({ handle, style }) {
 }
 
 // ── Exercise Section ──────────────────────────────────────────────────────────
+const WAITING = { display: 'inline-flex', alignItems: 'center', gap: '0.35rem' };
 function ExerciseSection({ slug }) {
   const [user, setUser] = useState(null);
   const [exercise, setExercise] = useState(null);
@@ -241,7 +243,7 @@ function ExerciseSection({ slug }) {
           </div>
           {submitted && (
             <div style={{ background: 'rgba(107,47,173,0.1)', border: '1px solid rgba(107,47,173,0.25)', borderRadius: 8, padding: '0.4rem 0.9rem', fontSize: '0.8rem', color: '#6b2fad', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 600 }}>
-              {submission.status === 'pending_review' ? '⏳ Essay pending review' : `✓ ${submission.totalScore} Scribbles earned`}
+              {submission.status === 'pending_review' ? <span style={WAITING}><HourglassIcon /> Essay pending review</span> : `✓ ${submission.totalScore} Scribbles earned`}
             </div>
           )}
         </div>
@@ -258,7 +260,7 @@ function ExerciseSection({ slug }) {
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.9rem', fontWeight: 500, fontFamily: 'Cormorant Garamond, Georgia, serif', color: a.marked ? '#1d9e75' : '#d97706' }}>
-                    {a.marked ? `✓ Marked — ${a.awardedPoints} Scribbles` : '⏳ Awaiting review'}
+                    {a.marked ? `✓ Marked — ${a.awardedPoints} Scribbles` : <span style={WAITING}><HourglassIcon /> Awaiting review</span>}
                   </div>
                 )}
               </div>

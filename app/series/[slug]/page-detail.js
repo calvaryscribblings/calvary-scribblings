@@ -37,6 +37,7 @@ import { useReleaseRecheck } from '../../lib/series/releaseRecheck';
 import Unavailable from '../../components/Unavailable';
 import { grantForInstalment, refusalCopy, seriesGateOn } from '../../lib/series/access';
 import { useGatePreview } from '../../lib/gatePreview';
+import { LockIcon } from '../../components/seriesNotes/Parts';
 import { formatRelease, shelfLine, instalmentLabel, FREE_TO_READ } from '../../lib/series/format';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
@@ -199,7 +200,7 @@ function InstalmentRow({ inst, subscriptionTier, effectiveTier, signedIn, onOpen
         </span>
 
         <span aria-hidden style={{ fontSize: 15, color: tappable ? '#c9a84c' : 'rgba(245,240,232,0.28)' }}>
-          {tappable ? '›' : '🔒'}
+          {tappable ? '›' : <LockIcon size={16} color="#c9a84c" />}
         </span>
       </button>
     </li>

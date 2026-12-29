@@ -1513,7 +1513,7 @@ export default function ReadingRoom({
         )}
 
         {showFurniture && !jumpNotice && resumeToast && (
-          <div className={'rr-resume-toast ' + (toastFading ? 'out' : 'in')}>Continue where you left off 🏝️</div>
+          <div className={'rr-resume-toast ' + (toastFading ? 'out' : 'in')}>Continue where you left off</div>
         )}
 
         {showFurniture && earlyEnding && renderEnding && pct > 90 && (

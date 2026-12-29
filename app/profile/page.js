@@ -12,6 +12,7 @@ import { stories as allStories } from '../lib/stories';
 import { resolveAuthorNames, withCurrentAuthorNames } from '../lib/resolveAuthorNames';
 import HeaderAdjuster from '../components/HeaderAdjuster';
 import OpenPagesProfileSection from '../components/OpenPagesProfileSection';
+import { StreakIcon } from '../components/LineIcons';
 import { BADGES, RARITY_STYLES, getStreakDisplay } from '../lib/badges';
 import { checkAndAwardBadges } from '../lib/badgeEngine';
 import { USER_COMMENTS_PATH, loadCommentsFor, commentCountOf } from '../lib/userComments';
@@ -814,7 +815,7 @@ export default function ProfilePage() {
             if (!streak || streak.n === 0) return null;
             return (
               <span style={{ fontSize: '0.85rem', fontWeight: 500, fontFamily: 'Cormorant Garamond, Georgia, serif', color: streak.warning ? '#fbbf24' : 'rgba(255,255,255,0.4)', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
-                {streak.icon} {streak.n}d
+                <StreakIcon name={streak.icon} /> {streak.n}d
               </span>
             );
           })()}
@@ -872,7 +873,7 @@ export default function ProfilePage() {
           </div>
           <div className="pf-stat" onClick={() => setShowComments(true)} style={{ cursor: 'pointer' }}>
             <div className="pf-stat-num">{commentCount}</div>
-            <div className="pf-stat-label">Comments ↗</div>
+            <div className="pf-stat-label">Comments {'↗\uFE0E'}</div>
           </div>
         </div>
 
