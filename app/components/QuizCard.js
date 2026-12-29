@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import FaultBoundary from './FaultBoundary';
 import { checkAndAwardBadges } from '../lib/badgeEngine';
 import QuizGuidelinesModal from './QuizGuidelinesModal';
 import QuizHardball from './QuizHardball';
@@ -603,7 +604,7 @@ function BadgeToast({ badge, onDismiss }) {
 
 // (A signed-in reader never sees the signed-out card first: the database SDK reads nothing, the quiz
 // included, until the sign-in has settled. tests/quiz/no-quiz.spec.mjs, "slow to answer, the sign-in".)
-export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0 }) {
+function Card({ slug, user, onSignIn, mode: expectedMode = null, readPercent = 0 }) {
   const [quizData, setQuizData] = useState(null);
   const [quizLoaded, setQuizLoaded] = useState(false);
   const [submission, setSubmission] = useState(null);
@@ -1075,4 +1076,10 @@ export default function QuizCard({ slug, user, onSignIn, mode: expectedMode = nu
 
     </>
   );
+}
+
+// QUIZ-3: a fault in the card stays in the card. The story, About the author and the responses are
+// untouched, and Try again mounts the card afresh.
+export default function QuizCard(props) {
+  return <FaultBoundary ground="#0a0a0a"><Card {...props} /></FaultBoundary>;
 }
