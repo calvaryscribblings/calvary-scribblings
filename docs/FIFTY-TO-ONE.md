@@ -589,7 +589,12 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   full name, pen name, a first-and-last form of a longer name ("Ada Nwosu" for "Ada Q. Nwosu"), and
   each part of two letters or more (an initial alone is never searched); ignoring case; whole words;
   possessives included (Nwosu's, Nwosu’s, Jones', Nwosus'). A character who shares the name is a hit
-  too. Each hit shows six words either side and where it is: the **title page** (before the first
+  too. **However it's written (FTO-6):** both sides are compared in lower case with accents and marks off,
+  every apostrophe alike (and one in a name may be missing on the page), hooked and barred letters as their
+  plain ones (ɓ ɗ ƙ ƴ ŋ ɛ ɔ ø ł đ ı), soft hyphens and zero-width characters left out; a hit's place and words
+  are still the copy's own. A name in **letters set apart** ("A D A N W O S U") is found too: in a run of four
+  or more words of one or two letters, three quarters of them single letters at least, the whole name is
+  looked for first, then its parts in what's left. Each hit shows six words either side and where it is: the **title page** (before the first
   chapter heading) or **PAGE n**, counted at 300 words a page, or the **synopsis**.
 - **Emails, links and @handles** (FTO-3.6), found by the same search in each copy and its synopsis:
   email addresses; links (http and https addresses, www. addresses, and bare domains such as
@@ -601,9 +606,9 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   before a capital ("came.Be") stays prose; every other ending matches in any case. A full stop,
   comma, colon or closing quote after a link or handle isn't part of it. The writer's name inside an
   email, link or handle is found **once**, as the contact. A contact hit carries `kind` (`email`,
-  `link`, `handle`) in the hits file; a name hit has none.
+  `link`, `handle`) in the hits file; a name hit has none, and carries `name` instead.
 - **Grouped by word** (FTO-3.6, `app/lib/fiftyToOneNames.js`): the hits sit under the word they
-  matched, headed with the word and its count ("Nwosu · 12"), in this order: the full name, the pen
+  matched (the hit records it as `name`, FTO-6), headed with the word and its count ("Nwosu · 12"), in this order: the full name, the pen
   name, the first-and-last form, then each part (the full name's, then the pen name's); then
   **"Emails, links and handles · n"**. A possessive goes under its word. Inside a group the hits are in
   reading order: the title page, then PAGE n, then the synopsis, each with its six words either side

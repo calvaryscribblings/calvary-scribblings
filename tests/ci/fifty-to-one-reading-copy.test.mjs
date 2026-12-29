@@ -397,6 +397,58 @@ test('FTO-3.6: the judges’ copy reads [email removed], [link removed], [handle
   assert.equal(j.paragraphs[1].runs[1].i, true, 'the name’s italic run kept');
 });
 
+// ── FTO-6: a name is found however it's written ──────────────────────────────────────────────
+const found = (name, text) => findNames(copyOf(text), '', { fullName: name }).filter((h) => !h.kind);
+
+test('FTO-6: a name is found with or without its accents, marks, hooks and apostrophes, and in letters set apart', () => {
+  const NFC = 'Adébáyọ̀ Ṣówándé'.normalize('NFC'), NFD = NFC.normalize('NFD');
+  assert.notEqual(NFC, NFD);
+  for (const [name, page] of [
+    [NFC, 'Adebayo Sowande'], ['Adebayo Sowande', NFC], ['Adebayo Sowande', NFD], [NFC, NFD], [NFD, NFC], [NFC, 'ADÉBÁYỌ̀  ṢÓWÁNDÉ'],
+    ["Sa'adatu", 'Sa’adatu'], ['Sa’adatu', "Sa'adatu"], ["Sa'adatu", 'Saʼadatu'], ["Sa'adatu", 'Saadatu'],
+    ["O'Brien", 'O’Brien’s'], ["O'Brien", 'OBrien'], ['Ɗanladi', 'Danladi'], ['Danladi', 'Ɗanladi'], ['Zoë', 'Zoe'], ['Zoe', 'Zoë'],
+    ['Ƙwari Ɓala', 'kwari bala'], ['Løvås Đurić', 'Lovas Duric'], ['Nwosu', 'Nwo\u00adsu'], ['Nwosu', 'N\u200bwosu'], ['Griffith', 'Griﬃth'], ['Okafor-Nwosu', 'Okafor‑Nwosu'],
+    ['Ada Nwosu', 'A D A N W O S U'], ['Ada Nwosu', 'A D A   N W O S U'], ['Ada Nwosu', 'A. D. A. · N. W. O. S. U.'], [NFC, 'A D E B A Y O S O W A N D E'], ['Ada Nwosu', 'AD A N W O S U'],
+  ]) {
+    const text = `It was ${page}, said the clerk.`, hits = found(name, text);
+    assert.equal(hits.length, 1, `${name} / ${page}: ${JSON.stringify(hits.map((h) => h.match))}`);
+    const [h] = hits;
+    assert.equal(h.name, name, 'the hit records the name it matched, as the form gives it');
+    assert.equal(h.match, text.slice(h.start, h.end), 'its words are the copy’s own');
+    assert.equal(h.key, `p0_${h.start}`);
+    assert.match(h.key, HIT_KEY);
+    assert.equal(h.start, 7);
+    assert.ok(/^[,.]/.test(text.slice(h.end)), `it ends with the name, marks included: ${JSON.stringify(text.slice(h.end))}`);
+    assert.equal(paragraphText(judgesCopy(copyOf(text), '', hits, { [h.key]: 'out' }).paragraphs[0]).replace(/^It was \[name removed\](’s)?[,.]+/, 'ok'), 'ok said the clerk.');
+  }
+  assert.equal(found("O'Brien", 'It was O’Brien’s, yes.')[0].suffix, '’s', 'a possessive as it was written');
+});
+
+test('FTO-6: a title page in letters set apart: the whole name once, then its parts in what’s left', () => {
+  const t = 'T H E S A LT R O A D A D A N W O S U';
+  const hits = found('Ada Nwosu', t);
+  assert.deepEqual(hits.map((h) => [h.name, h.match]), [['Ada Nwosu', 'A D A N W O S U']]);
+  assert.equal(hits[0].start, t.indexOf('A D A N'));
+  assert.deepEqual(found('Ada Nwosu', 'B Y A D A Q N W O S U').map((h) => [h.name, h.match]), [['Ada', 'A D A'], ['Nwosu', 'N W O S U']]);
+  const both = findNames(copyOf(t, 'Nwosu waved.'), '', { fullName: 'Ada Nwosu' });
+  assert.deepEqual(groupHits(both, { fullName: 'Ada Nwosu' }).map(groupHead), ['Ada Nwosu · 1', 'Nwosu · 1'], 'under the name it matched');
+});
+
+test('FTO-6: and nothing else is: a name inside another word, or across ordinary short words', () => {
+  for (const [name, page] of [['Ada', 'a da Vinci'], ['Ada', 'He had a da Vinci on the wall'], ['Ada', 'Adaeze'], ['Ada', 'Canada'], ['Ada', 'adà́eze'], ['Eze Obi', 'breeze'], ['Eze Obi', 'obituary'],
+    ['Eze Obi', 'The breeze carried the obituary page'], ['Ada', 'I am a day late'], ['Ali', 'Is it a, or an? I do'], ['Ben', 'Benin'], ['Saadatu', 'Sa’ad and Datu']]) assert.deepEqual(found(name, page).map((h) => h.match), [], `${name} / ${page}`);
+});
+
+test('FTO-6: hits group by the name they record; a file made before it groups as it did', () => {
+  const N = { fullName: 'Zoë Ɗanladi', penName: null };
+  const hits = findNames(copyOf('Zoe waved. Danladi’s cart. Zoë Danladi. ZOË.'), '', N);
+  assert.deepEqual(groupHits(hits, N).map(groupHead), ['Zoë Ɗanladi · 1', 'Zoë · 2', 'Ɗanladi · 1']);
+  const old = findNames(copyOf('Ada waved. Nwosu’s cart.'), '', { fullName: 'Ada Nwosu' }).map(({ name, ...h }) => { assert.ok(name); return h; });
+  assert.deepEqual(groupHits(old, { fullName: 'Ada Nwosu' }).map(groupHead), ['Ada · 1', 'Nwosu · 1']);
+  // two of the form's names that fold to one are looked for once
+  assert.deepEqual(nameVariants({ fullName: 'Zoë', penName: 'Zoe' }), ['Zoë']);
+});
+
 test('the cuts at 5,000 and 15,000 words fall at the nearest paragraph end', () => {
   const para = (n) => ({ k: 'p', runs: [{ t: 'w '.repeat(n).trim() }] });
   // ends at 3,000 / 4,900 / 5,300 / 9,000 …: 4,900 is nearer 5,000 than 5,300
