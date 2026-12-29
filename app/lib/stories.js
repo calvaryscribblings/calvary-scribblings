@@ -21,10 +21,10 @@ export const badgeStyle = {
 };
 
 export const categoryMeta = {
-  news: { label: 'News & Updates', emoji: '📰', accent: '#ef4444' },
-  flash: { label: 'Flash Fiction', emoji: '⚡', accent: '#7c3aed' },
-  short: { label: 'Short Stories', emoji: '📖', accent: '#7c3aed' },
-  poetry: { label: 'Poetry', emoji: '✍️', accent: '#7c3aed' },
-  inspiring: { label: 'Inspiring Stories', emoji: '✨', accent: '#d97706' },
-  serial: { label: 'Serial Stories', emoji: '📚', accent: '#7c3aed' },
+  news: { label: 'News & Updates', accent: '#ef4444' },
+  flash: { label: 'Flash Fiction', accent: '#7c3aed' },
+  short: { label: 'Short Stories', accent: '#7c3aed' },
+  poetry: { label: 'Poetry', accent: '#7c3aed' },
+  inspiring: { label: 'Inspiring Stories', accent: '#d97706' },
+  serial: { label: 'Serial Stories', accent: '#7c3aed' },
 };

@@ -4,6 +4,34 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-4: the pages Winter sends people to (29 Dec 2026)
+
+Rulings 93–96, and Ikenna's no-emoji rule on the other readers' pages. One merge; revert it to undo the round. Look
+and layout only: no endpoint, rule, score or edition word changes.
+
+**1. The quiz card (93, 95)**, `app/components/QuizCard.js`. The fade on the locked and unread cards is gone, and every
+word is 4.5:1 or better in every state, the review and the "Quiz in progress" strip included. The locked line went from
+2.4:1 to 10.3:1. A gold ✦ and a drawn gold lock stand where emoji stood.
+
+**2. `/quizzes` on a phone (94).** At 390 a title has 193 px on up to two lines; it had 111 px on one. A one-line title's
+row stays 98 high at 320, 360 and 390. From 600 up only the faint words' colour changed.
+
+**3. The links page (96).** The Membership row has no arrow. It and "Read on Calvary Scribblings" (which also wrapped at
+320 and 340) step their size down, so every row is one line and 56 high from 320. The capitals are centred on their own
+height with `text-box`; a browser without it gets a fixed nudge.
+
+**4. The other readers' pages.** `app/components/LineIcons.js`: book, bubble, pen, quiz and hourglass, 16 px, one stroke,
+`LockIcon`'s. On /rewards, the streak on /profile and /user, a locked instalment, and the old exercise. "Comments ↗" on
+/profile and /user is now asked for as text: an iPhone could draw that arrow as an emoji. The unused emoji in
+`app/lib/stories.js` went too.
+
+**5. Tests.** `tests/quiz/win4.spec.mjs` (6, in `test:quiz:card`), measured on drawn pixels in the real faces
+(`tests/fixtures/fonts`), and `tests/ci/no-emoji.test.mjs`, which parses every readers' page; red on the old code first.
+Mutations: `tests/quiz/win-4-mutations.mjs`, 14 of 14 caught. The export and states suites ran on a build made from
+invented stories in the emulator, so nothing read production. Pictures, before and after: `review/win-4`, never merged.
+
+---
+
 ## WIN-3: Winter, where the quizzes are (29 Dec 2026)
 
 Rulings 87–92. One merge; revert it to undo the round. No rules change, and the marker, its prompts, the caps, the

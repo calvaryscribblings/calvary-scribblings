@@ -155,11 +155,12 @@ export function pickHighestBadge(userBadges) {
   return entries[0];
 }
 
+/** `icon` names a drawn icon: StreakIcon, app/components/LineIcons.js. */
 export function getStreakDisplay(streakData) {
   if (!streakData?.lastReadAt) return null;
   const msAgo = Date.now() - streakData.lastReadAt;
   const n = streakData.current ?? 0;
-  if (msAgo < 43200000) return { icon: '📚', n, warning: false };
-  if (msAgo < 86400000) return { icon: '⏳', n, warning: true };
-  return { icon: '📚', n: 0, warning: false };
+  if (msAgo < 43200000) return { icon: 'book', n, warning: false };
+  if (msAgo < 86400000) return { icon: 'hourglass', n, warning: true };
+  return { icon: 'book', n: 0, warning: false };
 }

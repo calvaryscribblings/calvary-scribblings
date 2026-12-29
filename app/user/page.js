@@ -8,6 +8,7 @@ import { attachmentOf } from '../lib/squarePostBody';
 import { LiveStoryOnly } from '../lib/storyLive';
 import { announcedPieceOf } from '../lib/deletedContent';
 import { stories as allStories } from '../lib/stories';
+import { StreakIcon } from '../components/LineIcons';
 import { BADGES, RARITY_STYLES, getStreakDisplay } from '../lib/badges';
 import { resolveAuthorNames, withCurrentAuthorNames } from '../lib/resolveAuthorNames';
 import OpenPagesProfileSection from '../components/OpenPagesProfileSection';
@@ -554,7 +555,7 @@ export default function UserPage() {
             if (!streak || streak.n === 0) return null;
             return (
               <span style={{ fontSize: '0.85rem', fontWeight: 500, fontFamily: 'Cormorant Garamond, Georgia, serif', color: streak.warning ? '#fbbf24' : 'rgba(255,255,255,0.4)', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
-                {streak.icon} {streak.n}d
+                <StreakIcon name={streak.icon} /> {streak.n}d
               </span>
             );
           })()}
@@ -596,7 +597,7 @@ export default function UserPage() {
           </div>
           <div className="up-stat clickable" onClick={() => setShowComments(true)}>
             <div className="up-stat-num">{commentCount}</div>
-            <div className="up-stat-label">Comments ↗</div>
+            <div className="up-stat-label">Comments {'↗\uFE0E'}</div>
           </div>
         </div>
 

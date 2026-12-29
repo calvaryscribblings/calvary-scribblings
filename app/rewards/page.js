@@ -5,6 +5,7 @@ import {
   SUMMER_2026, prizePool, PROGRAM_NAME, PROGRAM_DETAILS_HREF,
   programStatusLabel,
 } from '../lib/leaderboards';
+import { BookIcon, BubbleIcon, PenIcon, QuizIcon } from '../components/LineIcons';
 import { useProgramEdition } from '../lib/useContestPhase';
 
 const FB = {
@@ -217,13 +218,13 @@ export default function RewardsPage() {
               <div style={{ fontSize: '0.7rem', fontWeight: 500, color: 'rgba(255,255,255,0.3)', letterSpacing: '0.14em', textTransform: 'uppercase', fontFamily: 'Cormorant Garamond, Georgia, serif', marginBottom: '1rem' }}>How to earn Scribbles</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1rem' }}>
                 {[
-                  { label: 'Read 10 stories', amount: '+5', icon: '📖' },
-                  { label: 'Post 50 comments', amount: '+10', icon: '💬' },
-                  { label: 'Complete an exercise', amount: 'Up to +50', icon: '✍️' },
-                  { label: 'Pass a story quiz', amount: 'Up to +50', icon: '📚' },
+                  { label: 'Read 10 stories', amount: '+5', Icon: BookIcon },
+                  { label: 'Post 50 comments', amount: '+10', Icon: BubbleIcon },
+                  { label: 'Complete an exercise', amount: 'Up to +50', Icon: PenIcon },
+                  { label: 'Pass a story quiz', amount: 'Up to +50', Icon: QuizIcon },
                 ].map(item => (
                   <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 20 }}>{item.icon}</span>
+                    <span style={{ display: 'flex', color: '#c9a84c' }}><item.Icon /></span>
                     <div>
                       <div style={{ fontSize: '0.85rem', color: '#e8e0d4', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 500 }}>{item.label}</div>
                       <div style={{ fontSize: '0.75rem', fontWeight: 500, color: '#9b6dff', fontFamily: 'Cormorant Garamond, Georgia, serif' }}>{item.amount} Scribbles</div>
