@@ -4,6 +4,30 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## QUIZ-3: no quiz, no card; our own page when a page breaks (29 Dec 2026)
+
+One commit a part; revert a part's commit to undo it.
+
+**1. The card** (`QuizCard.js`). QUIZ-1 dropped its two guard lines, so every story offered a quiz and Begin on one
+without took the page down. They're back, below the last hook. "Answered" now belongs to one reader, so a stale answer
+never stands for the next one. In the reading room, an ending with no quiz keeps no gap.
+
+**2. A fault in the card** stays in its place (`FaultBoundary.js`), on the story page and in the reading room.
+
+**3. A page that breaks** shows our page (`app/error.js`), and so does a broken root layout (`app/global-error.js`, which
+uses nothing from the site but the words). Try again loads the page anew, so a tab left open across a deploy recovers.
+
+**4. `/quizzes`** reads the index and each listed story’s count (about 0.4 MB), not every story’s text (1.86 MB when last
+measured, and more since).
+
+**5. Tests.** `tests/quiz/no-quiz.spec.mjs` (18, in `npm run test:quiz:card`) and `tests/states/broken-page.spec.mjs`
+(4, on the built export); both were red on the old code. Mutations: `tests/quiz/quiz-3-mutations.mjs`.
+
+**6. The count** (live stories only, 29 Dec). 278 live; 155 have a quiz a reader can take. None is approved but unmarked,
+and none is marked with no approved quiz behind it.
+
+---
+
 ## FTO-6: the judges' copies (29 Dec 2026)
 
 Every entry's reading copy is set as prose, the names check finds a name however it's written, a copy can be made

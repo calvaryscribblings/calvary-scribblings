@@ -24,6 +24,18 @@ the app shows no quiz.
 
 No membership, free-week or freshness check applies.
 
+**The website's card follows the same table** (`app/components/QuizCard.js`). It draws nothing until an
+approved quiz has been read, and, for a signed-in reader, until the read ledger and their submission
+have both answered. So a story with no quiz, or a draft, shows no card and nothing to press.
+
+- QUIZ-1 (`d283e507`, 29 Nov) moved marking to the server and dropped the card's two guard lines with
+  the code around them. Every story then offered "Take the Quiz", and Begin on one without a quiz took
+  the page down. QUIZ-3 (29 Dec) put them back; `tests/quiz/no-quiz.spec.mjs` holds them.
+- A fault in the card stays in the card: its place says "This part didn’t load.", with Try again
+  (`app/components/FaultBoundary.js`), and the story stays.
+- `/quizzes` lists from `cms_stories_index`, plus each listed story's `quizMeta/attemptCount`. It never
+  reads `cms_stories` whole.
+
 **The gate: the read ledger.** A reader may take the quiz once `storyReads/{slug}/{uid}` exists
 (ruling, 28 Nov).
 
