@@ -23,6 +23,7 @@ import JudgingAdmin from './JudgingAdmin';
 import HouseCards from './HouseCards';
 import { Button, Failure, useAct } from './buttons';
 import { FTO_ADMIN_CSS } from './buttonsLook';
+import { useQuestion } from '../../components/useQuestion';
 
 const FF = 'Cormorant Garamond, Georgia, serif';
 const S = {
@@ -129,6 +130,7 @@ function KeeperView({ user }) {
 // ── a founder ───────────────────────────────────────────────────────────────────────────────
 function FounderView({ user }) {
   const { busy, err, run } = useAct();
+  const [ask, question] = useQuestion({ yes: 'fa-p', no: 'fa-pg' });
   const [email, setEmail] = useState('');
   const [log, setLog] = useState(null);
   // FTO-6: a ruling, a withdrawal or a deletion in the lists below: the Judging panel reads its state again
@@ -149,6 +151,7 @@ function FounderView({ user }) {
   return (
     <main style={S.page}>
       <style>{FTO_ADMIN_CSS}</style>
+      {question}
       <div style={S.wrap} data-role="founder">
         <h1 style={S.h1}>Fifty to One</h1>
         <p style={S.sub}>The switch, the entries and who can see writers’ names.</p>
@@ -215,7 +218,7 @@ function FounderView({ user }) {
                     <>
                       <p style={{ ...S.quiet, color: '#f0ece4' }}>Access granted on {when(d.keeper.grantedAt)}, to the account ending {d.keeper.uidTail}. She opens this same page, signed in to that account.</p>
                       <div style={S.row}>
-                        <Button disabled={!!busy} busy={busy === 'keeper:remove'} busyWord="Removing…" onClick={() => { if (window.confirm('Remove names access? She will no longer see the list.')) act('keeper:remove', { action: 'removeKeeper' }); }}>Remove access</Button>
+                        <Button disabled={!!busy} busy={busy === 'keeper:remove'} busyWord="Removing…" onClick={async (e) => { if (await ask(e.currentTarget, 'Remove names access? She will no longer see the list.')) act('keeper:remove', { action: 'removeKeeper' }); }}>Remove access</Button>
                       </div>
                     </>
                   ) : (
@@ -250,7 +253,7 @@ function FounderView({ user }) {
               <EntriesList user={user} role="founder" rows={l.tests} onChanged={() => { list.retry(); entriesChanged(); }} emptyLine="No test entries yet." withdrawOpen={l.withdrawOpen} />
               {l.tests.length > 0 && (
                 <div style={S.row}>
-                  <Button disabled={!!busy} busy={busy === 'clearTests'} busyWord="Deleting…" onClick={() => { if (window.confirm('Delete every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act('clearTests', { action: 'clearTests' }, entriesChanged); }}>Delete test entries</Button>
+                  <Button disabled={!!busy} busy={busy === 'clearTests'} busyWord="Deleting…" onClick={async (e) => { if (await ask(e.currentTarget, 'Delete every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.')) act('clearTests', { action: 'clearTests' }, entriesChanged); }}>Delete test entries</Button>
                 </div>
               )}
               <Failure err={err} of="clearTests" />

@@ -21,6 +21,7 @@ export const STEP_ASIDE = Object.freeze({
 import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import { useAuth } from '../../lib/AuthContext';
 import GrowTextarea from '../../components/GrowTextarea';
+import { useQuestion } from '../../components/useQuestion';
 import { pressStates, PRESS_KEYFRAMES } from '../../lib/pressStates';
 
 const FF = "'Cormorant Garamond', Georgia, serif";
@@ -269,6 +270,7 @@ function Reading({ user, no, test }) {
   const [submittedAt, setSubmittedAt] = useState(null);
   const [busy, setBusy] = useState('');
   const [saving, setSaving] = useState(0);
+  const [ask, question] = useQuestion({ yes: 'ftj-go', no: 'ftj-again' });
   const lock = useRef(false);   // one submit or step-aside at a time, two presses in one frame included
   const [actErr, setActErr] = useState('');
   const timer = useRef(null);
@@ -288,17 +290,17 @@ function Reading({ user, no, test }) {
   }, [user, no, test]);
   const onNote = (v) => { setNote(v); clearTimeout(timer.current); timer.current = setTimeout(() => save({ note: v }), 700); };
   const pick = (n) => { if (submittedAt || (n === score && !actErr)) return; setScore(n); save({ score: n }); };
-  const submit = async () => {
+  const submit = async (e) => {
     if (!score || submittedAt || lock.current) return;
-    if (!window.confirm(`Submit ${score}? Once you submit, your score is locked.`)) return;
+    if (!(await ask(e.currentTarget, `Submit ${score}? Once you submit, your score is locked.`, `Submit ${score}`, 'Not yet'))) return;
     lock.current = true; setBusy('submit');
     try { clearTimeout(timer.current); if (note) await call(user, { action: 'save', entryNo: no, test, note }); const r = await call(user, { action: 'submit', entryNo: no, test, score }); setSubmittedAt(r.submittedAt); setActErr(''); }
     catch (x) { setActErr(x.message); }
     lock.current = false; setBusy('');
   };
-  const stepAside = async () => {
+  const stepAside = async (e) => {
     if (lock.current) return;
-    if (!window.confirm((STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm)) return;
+    if (!(await ask(e.currentTarget, (STEP_ASIDE[d?.round?.id] || STEP_ASIDE.one).confirm, 'Step aside', 'Keep reading'))) return;
     lock.current = true; setBusy('aside');
     try { await call(user, { action: 'stepAside', entryNo: no, test }); go(null, test); }
     catch (x) { setActErr(x.message); lock.current = false; setBusy(''); }
@@ -310,6 +312,7 @@ function Reading({ user, no, test }) {
   return (
     <>
       <style>{PRINT_BLANK}</style>
+      {question}
       <div className="ftj-topbar"><div className="ftj-topbar-in">
         <button type="button" className="ftj-back" onClick={() => go(null, test)}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4A1A85" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6l-6 6 6 6" /></svg>Back to your pile</button>
         <p className="ftj-due">{d.round.name.toUpperCase()} · DUE {(d.due || d.round.due).toUpperCase()}</p>

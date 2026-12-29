@@ -7,6 +7,7 @@
 
 import { useState } from 'react';
 import { Button, Failure } from './buttons';
+import { useQuestion } from '../../components/useQuestion';
 
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'medium', timeStyle: 'short' }) : '');
 const day = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '');
@@ -26,6 +27,7 @@ const recordsWords = (r) => (r
 export default function HouseCards({ d, busy, err, act, S }) {
   const h = d.house;
   const [no, setNo] = useState('');
+  const [ask, question] = useQuestion({ yes: 'fa-p', no: 'fa-pg' });
   if (!h) return null;
   const del = h.deletion;
   const recordWinner = (e) => {
@@ -41,6 +43,7 @@ export default function HouseCards({ d, busy, err, act, S }) {
 
   return (
     <>
+      {question}
       <section style={S.card} data-winner={h.winner ? h.winner.entryNo : 'none'}>
         <div style={S.kind}>The winner</div>
         <p style={{ ...S.quiet, color: '#f0ece4' }}>{h.winner
@@ -98,7 +101,7 @@ export default function HouseCards({ d, busy, err, act, S }) {
           <div style={S.row}>
             {h.hold
               ? <Button kind="fa-b fa-on" disabled={!!busy} busy={busy === 'hold'} busyWord="Releasing…" onClick={() => act('hold', { action: 'hold', on: false })}>Release the hold</Button>
-              : <Button disabled={!!busy} busy={busy === 'hold'} busyWord="Holding…" onClick={() => { if (window.confirm('Hold the deletion? It won’t run until a founder releases the hold.')) act('hold', { action: 'hold', on: true }); }}>Hold the deletion</Button>}
+              : <Button disabled={!!busy} busy={busy === 'hold'} busyWord="Holding…" onClick={async (e) => { if (await ask(e.currentTarget, 'Hold the deletion? It won’t run until a founder releases the hold.')) act('hold', { action: 'hold', on: true }); }}>Hold the deletion</Button>}
           </div>
         )}
         <Failure err={err} of="hold" />

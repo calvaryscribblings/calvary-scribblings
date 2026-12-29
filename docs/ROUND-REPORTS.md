@@ -7,7 +7,7 @@ Newest first. Prepend each new report; never replace an old one.
 ## FTO-6: the judges' copies (29 Dec 2026)
 
 Every entry's reading copy is set as prose, the names check finds a name however it's written, a copy can be made
-again, the judge's name runs down the whole page, and two fixes on the admin page. Nothing about sending an entry
+again, the judge's name runs down the whole page, two fixes on the admin page, and no browser pop-up on these pages. Nothing about sending an entry
 changed. The contract: `docs/FIFTY-TO-ONE.md`. One commit a part; revert a part's commit to undo it.
 
 **1. Headings and centred lines** (`reading-copy.mjs`). An outline level is a heading's from 0 to 8 only; 9 is body
@@ -28,6 +28,10 @@ three widths and three lengths, in Chromium and WebKit; it fails on the page as 
 
 **5. The admin page.** "Delete test entries"; what's holding a round up, by number; and the Judging panel reads its
 state again after a change in the lists below, and when the tab comes back.
+
+**6. These pages ask their own questions.** On an iPhone, once a judge had swiped back, "Submit your score" did nothing
+until the page was refreshed: Safari shows no `confirm()` then, and answers no. The judging room and the admin page now
+ask on the page (`app/components/useQuestion.js`), with the same words. Other pages still use `confirm()`: a later round.
 
 ---
 

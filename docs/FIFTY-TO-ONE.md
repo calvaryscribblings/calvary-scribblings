@@ -687,6 +687,12 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
   cleared by the names keeper: T-004.", "Cleared, and ready for the judges within 15 minutes: T-006." Ten numbers
   at most, then "and 14 more" (`heldUpBy`, rounds.js). The panel reads its state again, for the round on screen,
   after a ruling, a withdrawal or a deletion in the lists below it, and when the tab comes back into view.
+- **Questions (FTO-6).** The judging room and `/admin/fifty-to-one` ask on the page, never in a browser pop-up:
+  iOS Safari shows no `confirm()` after a swipe back on a page that uses `history.pushState`, and answers no.
+  One shared question, `app/components/useQuestion.js`, a native `<dialog>`: "Submit 7" and "Not yet"; "Step aside"
+  and "Keep reading"; on the admin page, the pressed button's own words and "Not now". A no, Escape, a press outside
+  or going back sends nothing. `tests/fifty-to-one/ask.spec.mjs` runs it in Chromium and WebKit with `confirm()`
+  answering no; `tests/ci/fifty-to-one-questions.test.mjs` keeps pop-ups out.
 - **Reading** (part 2): the judges' copy only, and only while it is cleared and current
   (`copies.judges.version` = `names_check.version`); round one sends the synopsis and the paragraphs up
   to the 5,000-word cut, never more, ending "The first 5,000 words end here.". The judge's name and

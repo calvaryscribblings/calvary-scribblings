@@ -37,6 +37,7 @@ import { FOUNDER_UIDS } from '../../app/lib/founders.js';
 import { ENV, PROJECT, NS, STORAGE, install, put, get, wipe, tokenFor, clearAccounts, listObjects, wipeObjects, sent } from './harness.mjs';
 import { docx, REFUSED, DOCX, goodFields, linesPdf, oversize } from './fixtures.mjs';
 import { entryBlob } from './entry-request.mjs';
+import { tables } from './judges-tables.mjs';
 
 const IN_WINDOW = OPENS_MS + 3_600_000;
 const BEFORE = OPENS_MS - 5 * 86_400_000;
@@ -49,11 +50,24 @@ test.beforeAll(async () => {
   admin = initializeApp({ projectId: PROJECT }, 'fto-form');
 });
 test.afterAll(async () => { await deleteApp(admin); await clearAccounts(); });
+// FTO-6: these pages ask their own questions. A browser pop-up on any of them fails the test it opened in.
+const popups = [];
+const noPopups = (page) => page.on('dialog', (d) => { popups.push(d.message()); d.dismiss().catch(() => {}); });
+test.afterEach(() => { expect(popups.splice(0), 'a browser pop-up opened').toEqual([]); });
+/** The page's own question: its words, where given, then the answer pressed. */
+async function answer(page, name, words) {
+  const q = page.locator('[data-question]');
+  if (words) await expect(q.locator('p')).toHaveText(words);
+  await q.getByRole('button', { name, exact: true }).click();
+  await expect(q).toHaveCount(0);
+}
+
 test.beforeEach(async () => { await wipe(); await wipeObjects(); await clearAccounts(); });
 
 /** Wire the page: block everything outside, hand /api/fifty-to-one/* to the real Functions. */
 async function wire(page, { now, rulesVersion = null, statusOverride = null } = {}) {
   const finished = [];
+  noPopups(page);
   page.on('requestfinished', (r) => finished.push(new URL(r.url()).hostname));
   if (process.env.FTO_DEBUG) {
     page.on('console', (m) => console.log('[page]', m.type(), m.text().slice(0, 300)));
@@ -491,14 +505,11 @@ async function houseTick(now) {
   const guard = await openGuard(HOUSE_NAME, { apply: true, env: { ...process.env, GUARD_DB_NAMESPACE: NS }, log: () => {} });
   return runHousekeeping({ guard, now, log: () => {}, list: (p) => listBucket(STORAGE, 'owner', p), permissions: async () => ({ permissions: BUCKET_PERMISSIONS.filter((x) => x !== 'storage.objects.create') }) });
 }
-const acceptDialogs = (page) => page.on('dialog', (d) => d.accept());
-
 test('the admin: a founder records the winner, holds the deletion, and sees the bucket check — all logged', async ({ page }) => {
   const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
   for (let i = 0; i < 2; i++) await enterDirect(await tokenFor(), IN_WINDOW);
   await handleTick({ env: ENV, request: new Request('https://x.test/api/fifty-to-one/tick', { method: 'POST' }) }, { now: IN_WINDOW, authorise: async () => ({ ok: true }) });
   const w = await wire(page, { now: IN_WINDOW });
-  acceptDialogs(page);
   await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
   await expect(page.locator('[data-winner="none"]')).toContainText('No winner is recorded yet.');
   await expect(page.locator('[data-bucket="functions"]')).toContainText('Missing: nothing');
@@ -508,6 +519,7 @@ test('the admin: a founder records the winner, holds the deletion, and sees the 
   await expect(page.locator('[data-winner="F2O-002"]')).toContainText('The winner is F2O-002');
   await expect(page.locator('[data-deletion-state="none"]')).toContainText('No plan yet.');
   await page.getByRole('button', { name: 'Hold the deletion' }).click();
+  await answer(page, 'Hold the deletion', 'Hold the deletion? It won’t run until a founder releases the hold.');
   await expect(page.locator('[data-hold="on"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Release the hold' })).toBeVisible();
   await page.getByRole('button', { name: /access log/ }).click();
@@ -550,10 +562,10 @@ test('the admin: ‘Delete test entries’ empties the test section; from 00:00 
   await asFounder(f, { action: 'testMode', on: true }, BEFORE);
   expect(await enterDirect(f, BEFORE, null)).toBe('T-001');
   const w = await wire(page, { now: BEFORE });
-  acceptDialogs(page);
   await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
   await expect(page.locator('[data-entry-row="T-001"]')).toBeVisible();
   await page.getByRole('button', { name: 'Delete test entries' }).click();
+  await answer(page, 'Delete test entries', 'Delete every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.');
   await expect(page.getByText('No test entries yet.')).toBeVisible();
   expect(await listObjects('test/')).toEqual([]);
   expect(await get(FTO_PATHS.tally)).toBe(null);
@@ -966,34 +978,6 @@ test('FTO-5.1: the same file chosen again is a new choice; one changed or moved 
 
 // ── FTO-5: the judges' tables on a phone ────────────────────────────────────────────────────
 // Invented judges and titles. The page is drawn from these answers alone, so every state is here at once.
-const J5 = [['judgeaaaaaaaaaa1', 'Adaeze Fixture-Montgomery', true], ['judgeaaaaaaaaaa2', 'Tomas Placeholder'], ['judgeaaaaaaaaaa3', 'Marguerite Invented'], ['judgeaaaaaaaaaa4', 'Kofi Sample'], ['judgeaaaaaaaaaa5', 'Ines Madeup']];
-function tables(which, now) {
-  const uids = J5.map(([u]) => u);
-  const no = (i) => `F2O-${String(i).padStart(3, '0')}`;
-  const TITLES = ['The Salt Road', 'A House of Seven Unfinished Letters to the Sea', 'Harbour', 'What the Rain Kept', 'The Cartographer’s Daughter'];
-  const progress = uids.map((uid, i) => ({ uid, scored: [20, 7, 0, 12, 20][i], of: 20, thirdsWaiting: i === 1 ? 2 : 0, thirdsDone: i === 0 ? 1 : 0, lastIn: i === 2 ? null : now - [1, 30, 0, 100, 200][i] * 3_600_000 }));
-  const reminders = uids.map((uid, i) => ({ uid, left: i > 0, wouldReach: i === 2, nextFrom: now + 3_600_000, lastAt: i === 1 || i === 3 ? now - 7_200_000 : null }));
-  const result = (id) => {
-    const cut = id === 'one' ? 25 : 10, n = id === 'one' ? 30 : 25;
-    const rows = Array.from({ length: n }, (_, k) => {
-      const i = k + 1, tie = i >= cut - 1 && i <= cut + 1;
-      const js = id === 'one' ? [uids[i % 5], uids[(i + 2) % 5], ...(i % 6 === 0 ? [uids[(i + 1) % 5]] : [])] : uids;
-      const scores = Object.fromEntries(js.map((u, x) => [u, x === 0 ? 10 : 6]));
-      return { no: no(i), title: TITLES[k % 5], place: tie ? cut - 1 : i, scores, kinds: js.length === 3 ? { [js[2]]: 'third' } : {}, sum: Object.values(scores).reduce((a, b) => a + b, 0), count: js.length, result: tie ? 'panel' : i < cut ? (id === 'one' ? 'longlist' : 'shortlist') : 'out' };
-    });
-    const list = id === 'one' ? 'longlist' : 'shortlist', panel = [no(cut - 1), no(cut), no(cut + 1)];
-    return { rows, size: cut, list, [list]: rows.filter((x) => x.result === list).map((x) => x.no), panel, pending: panel, panelChoice: null, final: false, names: Object.fromEntries(J5) };
-  };
-  const base = { me: uids[0], now, openBlockers: [], openTwoBlockers: [], round: null, roundTwo: null };
-  const judges = (welcome) => J5.map(([uid, name, you]) => ({ uid, name, you: !!you, welcome, canSendWelcome: welcome.state === 'none' }));
-  const open = { state: 'open', progress, reminders, canHandOver: true, canClose: false, unassigned: [], tieReading: [] };
-  const sent = { state: 'sent', at: now - 86_400_000 };
-  if (which === 'panel') return { ...base, judges: judges({ state: 'none', at: null }) };
-  if (which === 'one-open') return { ...base, judges: judges(sent), round: open };
-  if (which === 'one-closed') return { ...base, judges: judges(sent), round: { state: 'closed', result: result('one') } };
-  if (which === 'two-open') return { ...base, judges: judges(sent), round: { state: 'closed', result: { ...result('one'), final: true } }, roundTwo: { ...open, allIn: false } };
-  return { ...base, judges: judges(sent), round: { state: 'closed', result: { ...result('one'), final: true } }, roundTwo: { state: 'closed', result: result('two') } };
-}
 test('FTO-5: the judges’ tables fit a phone, each row a card, and stay tables', async ({ page }) => {
   if (process.env.FTO_SHOTS) await noCookieBar(page);
   const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
@@ -1144,8 +1128,8 @@ for (const [label, size] of [['390 px', { width: 390, height: 844 }], ['desktop'
     await expect(aside.locator('[data-saved]')).toContainText('Saved at');
     await aside.getByLabel('Private note').fill('A sure voice from the first page.');
     await expect.poll(async () => (await get(ROUND_PATHS.score(no, judge.uid)))?.note).toBe('A sure voice from the first page.');
-    page.once('dialog', (d) => d.accept());
     await aside.getByRole('button', { name: 'Submit your score' }).click();
+    await answer(page, 'Submit 7', 'Submit 7? Once you submit, your score is locked.');
     await expect(aside.locator('[data-locked]')).toContainText('Your score of 7 is locked.');
     await expect(aside.getByRole('button', { name: '8, eight' })).toBeDisabled();
     expect((await get(ROUND_PATHS.score(no, judge.uid))).submittedAt).toBeTruthy();
@@ -1191,7 +1175,6 @@ test('FTO-6: what holds a round up, by number; the panel reads its state again a
   const w = await wire(page, { now });
   let states = 0;
   page.on('request', (r) => { if (r.url().endsWith('/rounds')) states++; });
-  acceptDialogs(page);
   await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
   const panel = page.locator('[data-judging-admin]'), held = (k) => panel.locator(`[data-held="${k}"]`);
   // ten numbers at most
@@ -1237,6 +1220,7 @@ test('FTO-6: what holds a round up, by number; the panel reads its state again a
   await expect(held('eligible')).toContainText('T-002');
   // deleted below: nothing stands
   await page.getByRole('button', { name: 'Delete test entries' }).click();
+  await answer(page, 'Delete test entries', 'Delete every test entry? Their records, files, claims and emails’ records go, and can’t be brought back.');
   await expect(panel.locator('[data-blocker="no_entries"]')).toHaveText('There are no standing entries.');
   await expect(panel.locator('[data-held]')).toHaveCount(0);
   expectLocalOnly(w.finished);
@@ -1285,9 +1269,9 @@ test('FTO-3.2: the founders’ view as part 4: sealed progress while open, then 
   const r2 = await get(ROUND_PATHS.round());
   for (const j of js) for (const no of Object.keys(r2.piles[j.uid] || {})) if (!r2.scores?.[no]?.[j.uid]?.submittedAt) await judgeCall(j, { action: 'submit', entryNo: no, score: 6 }, R1 + 2000);
   await wire(page, { now: ROUND_ONE_DEADLINE_MS + 60_000 });
-  page.on('dialog', (d) => d.accept());
   await page.reload(); await signIn(page, f.uid);
   await admin.getByRole('button', { name: 'Close round one' }).click();
+  await answer(page, 'Close round one');
   const result = admin.locator('[data-result]');
   await expect(result).toContainText('Closed.');
   await expect(result.locator('[data-result-row]')).toHaveCount(4);
@@ -1333,8 +1317,8 @@ test('FTO-4.1: round two’s room — its words, the first 15,000 words, due Thu
   await expect(page.locator('[data-step-aside-line]')).toHaveText('If you know who wrote it, or you’ve read it before, step aside, and its mark comes from the other judges alone.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // stepping aside: no replacement
-  page.once('dialog', (d) => { expect(d.message()).toBe('Step aside on this entry? It leaves your pile, and its mark comes from the other judges alone.'); d.accept(); });
   await page.getByRole('button', { name: 'I recognise this entry' }).click();
+  await answer(page, 'Step aside', 'Step aside on this entry? It leaves your pile, and its mark comes from the other judges alone.');
   await expect(page.locator('[data-pile-progress]')).toContainText('0 of 11 scored');
   expect(Object.values((await get(ROUND_PATHS.roundIn('two'))).piles).filter((p) => p[no] && !p[no].steppedAside)).toHaveLength(4);
   // the admin, sealed while open
@@ -1352,9 +1336,9 @@ test('FTO-4.1: round two’s room — its words, the first 15,000 words, due Thu
   await expect(admin.locator('[data-close-rule]')).toHaveText('Opens at 00:00 on Friday 19 February, once every judge has scored every entry they haven’t stepped aside on; or, if a judge hasn’t finished, with the scores that are in, once every entry has three at least.');
   // closed after the deadline: the result around the cut, places 8 to 12, and the tie at 10th for the panel
   await wire(fp, { now: ROUND_TWO_CLOSE_FROM_MS + 60_000 });
-  fp.on('dialog', (d) => d.accept());
   await fp.reload(); await signIn(fp, f.uid);
   await admin.getByRole('button', { name: 'Close round two' }).click();
+  await answer(fp, 'Close round two');
   const result = admin.locator('[data-result]');
   await expect(result.locator('[data-around-cut]')).toHaveText('AROUND THE CUT · PLACES 8 TO 12');
   await expect(result.locator('[data-result-row]')).toHaveCount(5);
@@ -1367,6 +1351,7 @@ test('FTO-4.1: round two’s room — its words, the first 15,000 words, due Thu
   await rec.locator('[data-panel-pick="F2O-011"]').check();
   await rec.locator('[data-panel-pick="F2O-009"]').check();
   await rec.getByRole('button', { name: 'Record the panel’s choice' }).click();
+  await answer(fp, 'Record the panel’s choice');
   await expect(result.locator('[data-panel-choice]')).toContainText('The panel’s choice: F2O-009 and F2O-011, recorded by you on');
   await expect(result.locator('[data-result-row="F2O-010"]')).toContainText('Not shortlisted (the panel)');
   await expect(result.locator('[data-result-row="F2O-011"]')).toContainText('Shortlist (the panel)');
@@ -1545,7 +1530,6 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   test(`FTO-4.2 at ${width}: a held call shows its busy word on each page’s buttons, and a second press sends nothing`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await noCookieBar(page);
-    page.on('dialog', (d) => d.accept());
     const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
     expect(await enterNovel(await tokenFor())).toBe('F2O-001');
     expect((await copiesTick()).made).toBe(1);
@@ -1553,11 +1537,12 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     await wire(page, { now: BEFORE });
     await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
     // press twice in one frame, see the word, press again, let it through
-    const press = async (loc, path, word) => {
+    const press = async (loc, path, word, asks = false) => {
       const h = await hold(page, path);
       const width0 = (await loc.boundingBox()).width;
       const el = await loc.elementHandle();
       await el.evaluate((e) => { e.click(); e.click(); });
+      if (asks) await page.locator('[data-question] button').first().evaluate((e) => { e.click(); e.click(); });
       await expect.poll(() => el.textContent()).toBe(word);
       expect(await el.getAttribute('aria-busy')).toBe('true');
       expect((await el.boundingBox()).width).toBeGreaterThanOrEqual(width0 - 0.5);
@@ -1573,7 +1558,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     await press(btn('Turn test mode on'), 'fifty-to-one/admin', 'Saving…');
     await expect(btn('Turn test mode off')).toHaveAttribute('aria-pressed', 'true');
     await press(btn('Show the access log'), 'fifty-to-one/admin', 'Opening…');
-    await press(btn('Hold the deletion'), 'fifty-to-one/admin', 'Holding…');
+    await press(btn('Hold the deletion'), 'fifty-to-one/admin', 'Holding…', true);
     await expect(btn('Release the hold')).toBeVisible();
     await press(btn('Test round'), 'fifty-to-one/rounds', 'Opening…');
     await expect(page.locator('[data-judging-admin]')).toHaveAttribute('data-test-round', 'on');
@@ -1659,7 +1644,6 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     const judge = (await openRound(f))[1];
     const jp = await page.context().newPage();
     await jp.setViewportSize({ width, height });
-    jp.on('dialog', (d) => d.accept());
     await wire(jp, { now: R1 + 60_000 });
     await jp.goto('/fifty-to-one/judging'); await signIn(jp, judge.uid);
     const read = jp.locator('[data-pile-item] button').first();
@@ -1688,6 +1672,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     await pressable(jp, seven, { rest: 'rgb(91, 35, 160)', hover: 'rgb(103, 51, 166)', press: 'rgb(113, 64, 170)' });
     const send = await hold(jp, 'fifty-to-one/judging');
     await submit.evaluate((e) => { e.click(); e.click(); });
+    await jp.locator('[data-question] button').first().evaluate((e) => { e.click(); e.click(); });
     await expect(submit).toHaveText('Submitting…');
     await expect(submit).toHaveAttribute('aria-busy', 'true');
     await jp.waitForTimeout(200);
