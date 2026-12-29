@@ -38,6 +38,7 @@ it otherwise, and it also fails if a file listed here reappears under the same p
 | `scripts/series/strip-handle-at.mjs` | W39: removed a stray `@` from series writer handles. | Done 13 Oct 2026 (2 records). Every series write path strips it now. Its one sweep test went with it. |
 | `scripts/backup/export.mjs` | The only copy of the accounts (emails, password hashes and salts), the master EPUBs and a portable database copy, written into the checkout's `backups/`. **Retired by SAFETY-2B (ruling 275), not SAFETY-1:** `git log --diff-filter=D -1 -- scripts/backup/export.mjs` finds it. | It never ran, so no copy it would have made ever existed. It wrote every reader's email and password hash into the Codespace. Its claim that the password hash parameters "cannot be read through any API" was wrong (the site's admin key read them on 31 Oct through the Identity Toolkit admin API). The vault's puller replaces it: accounts and hash parameters encrypted with age, files by generation (`docs/VAULT.md` §3). `scripts/backup/rehearse.mjs` read its output and now has nothing to read. |
 | `scripts/series/seed-reads.mjs` | W49 / ruling 178: seeded each instalment's read count from existing reading positions. | Applied 17 Oct 2026, 8 instalments. A second run would recount reads now owned by `/api/hit`. Its emulator test and two mutation rows went with it. |
+| `scripts/stories/tidy-quotes.mjs` | tidied seven stored quotes and their index records, through the guard (SHARE-1.1) | ran 29 Dec 2026; it refuses a second run |
 
 ## Not retired, but changed
 
