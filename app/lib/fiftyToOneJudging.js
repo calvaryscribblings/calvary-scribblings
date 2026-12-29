@@ -10,7 +10,7 @@
 //   copies/{no}/judges-v{n}.json     the judges' copy, version {n} of the keeper's decisions: names and
 //                                    passages taken out, the cuts at 5,000 and 15,000 words. Written
 //                                    only once the copy is cleared; the judging build reads nothing else.
-//   test entries: the same under test/copies/{T-nnn}/, so "Clear test entries" takes them with the rest.
+//   test entries: the same under test/copies/{T-nnn}/, so "Delete test entries" takes them with the rest.
 //
 // THE RECORDS (closed to every client, like all of fifty_to_one):
 //   fifty_to_one/copies/{no}        { state: 'made'|'failed', code?, at, gen, words?, footnotes?, hits?,

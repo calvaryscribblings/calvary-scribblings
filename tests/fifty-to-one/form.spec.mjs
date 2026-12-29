@@ -545,7 +545,7 @@ test('the admin after the dry run: the plan shown, the winner fixed, and a refus
   await ctx.close();
 });
 
-test('the admin: ‘Clear test entries’ empties the test section; from 00:00 on 5 January test mode shows as closed', async ({ page, browser }) => {
+test('the admin: ‘Delete test entries’ empties the test section; from 00:00 on 5 January test mode shows as closed', async ({ page, browser }) => {
   const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
   await asFounder(f, { action: 'testMode', on: true }, BEFORE);
   expect(await enterDirect(f, BEFORE, null)).toBe('T-001');
@@ -553,7 +553,7 @@ test('the admin: ‘Clear test entries’ empties the test section; from 00:00 o
   acceptDialogs(page);
   await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
   await expect(page.locator('[data-entry-row="T-001"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear test entries' }).click();
+  await page.getByRole('button', { name: 'Delete test entries' }).click();
   await expect(page.getByText('No test entries yet.')).toBeVisible();
   expect(await listObjects('test/')).toEqual([]);
   expect(await get(FTO_PATHS.tally)).toBe(null);
@@ -1173,6 +1173,93 @@ test('FTO-3.2: the room refuses a stranger, and an entry outside the judge’s p
   await sp.goto('/fifty-to-one/judging'); await signIn(sp, stranger.uid);
   await expect(sp.locator('[data-judging-refused="not_a_judge"]')).toHaveText('This page is for the judges.');
   await ctx.close();
+});
+
+test('FTO-6: what holds a round up, by number; the panel reads its state again after a ruling, a deletion and when the tab comes back, and nothing else moves', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  const now = OPENS_MS - 86_400_000;
+  const seed = async (no, { ruled, cleared, ready } = {}) => {
+    const T = no.startsWith('T-');
+    await put(T ? FTO_PATHS.testEntry(no) : FTO_PATHS.entry(no), { state: 'standing', title: `A Secret Title ${no}`, wordCount: 72000, ...(ruled ? { eligibility: { status: 'eligible', at: 1 } } : {}) });
+    await put(COPY_PATHS.copy(no, T), { state: 'made', words: 60000, ...(ready ? { judges: { version: 1, object: 'x', at: 1 } } : {}) });
+    await put(COPY_PATHS.check(no, T), { version: 1, ...(cleared ? { cleared: { at: 1 } } : {}) });
+  };
+  for (const no of ['T-001', 'T-002', 'T-005']) await seed(no, { cleared: true, ready: true });
+  await seed('T-004', { ruled: true }); await seed('T-006', { ruled: true, cleared: true });
+  for (let i = 1; i <= 24; i++) await seed(`F2O-${String(i).padStart(3, '0')}`, { cleared: true, ready: true });
+  await asFounder(f, { action: 'testMode', on: true }, now);
+  const w = await wire(page, { now });
+  let states = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/rounds')) states++; });
+  acceptDialogs(page);
+  await page.goto('/admin/fifty-to-one'); await signIn(page, f.uid);
+  const panel = page.locator('[data-judging-admin]'), held = (k) => panel.locator(`[data-held="${k}"]`);
+  // ten numbers at most
+  await expect(held('eligible')).toHaveText(`Still to be ruled eligible: ${Array.from({ length: 10 }, (_, i) => `F2O-${String(i + 1).padStart(3, '0')}`).join(', ')} and 14 more.`);
+  await panel.getByRole('button', { name: 'Test round' }).click();
+  await expect(held('eligible')).toHaveText('Still to be ruled eligible: T-001, T-002 and T-005.');
+  await expect(held('keeper')).toHaveText('Still to be cleared by the names keeper: T-004.');
+  await expect(held('ready')).toHaveText('Cleared, and ready for the judges within 15 minutes: T-006.');
+  await expect(panel.getByRole('button', { name: 'Open round one' })).toBeDisabled();
+  await expect(panel).not.toContainText('Secret Title');
+  await panel.getByLabel('The judge’s name, as it appears on the panel').fill('An Invented Judge');
+  // a ruling below: the panel says so by itself, still on the test round, the name being typed still there
+  const row = page.locator('[data-eligibility="T-001"]');
+  await row.getByLabel('Eligibility of T-001').selectOption('eligible');
+  const before = states;
+  await row.getByRole('button', { name: 'Save' }).click();
+  await expect(held('eligible')).toHaveText('Still to be ruled eligible: T-002 and T-005.');
+  expect(states - before).toBe(1);
+  await expect(panel).toHaveAttribute('data-test-round', 'on');
+  await expect(panel.getByLabel('The judge’s name, as it appears on the panel')).toHaveValue('An Invented Judge');
+  // the keeper clears one and the job writes another, elsewhere: seen when the tab comes back into view
+  await seed('T-004', { ruled: true, cleared: true }); await seed('T-006', { ruled: true, cleared: true, ready: true });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(held('ready')).toHaveText('Cleared, and ready for the judges within 15 minutes: T-004.');
+  await expect(held('keeper')).toHaveCount(0);
+  // a read that fails leaves what's shown
+  await page.route('**/api/fifty-to-one/rounds', (r) => r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"no"}' }), { times: 1 });
+  const failed = page.waitForResponse((r) => r.url().endsWith('/rounds') && r.status() === 502);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await failed;
+  await expect(held('ready')).toBeVisible();
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  // one overtaken by a press is dropped: the panel stays on the round the press chose
+  let letGo; const gate = new Promise((r) => { letGo = r; });
+  await page.route('**/api/fifty-to-one/rounds', async (r) => { await gate; await r.fallback(); }, { times: 1 });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await panel.getByRole('button', { name: 'The real round' }).click();
+  await expect(panel).toHaveAttribute('data-test-round', 'off');
+  const late = page.waitForResponse((r) => r.url().endsWith('/rounds'));
+  letGo(); await late;
+  await expect(held('eligible')).toContainText('F2O-001');
+  await panel.getByRole('button', { name: 'Test round' }).click();
+  await expect(held('eligible')).toContainText('T-002');
+  // deleted below: nothing stands
+  await page.getByRole('button', { name: 'Delete test entries' }).click();
+  await expect(panel.locator('[data-blocker="no_entries"]')).toHaveText('There are no standing entries.');
+  await expect(panel.locator('[data-held]')).toHaveCount(0);
+  expectLocalOnly(w.finished);
+});
+
+test('FTO-6: a centred line is centred in “Read the whole copy”', async ({ page }) => {
+  const f = await tokenFor({ uid: FOUNDER_UIDS[0] });
+  expect(await enterNovel(await tokenFor())).toBe('F2O-001');
+  const k = await keeperFor(f);
+  expect((await copiesTick()).made).toBe(1);
+  const rec = await get(COPY_PATHS.copy('F2O-001'));
+  const copy = JSON.parse((await downloadObject(STORAGE, 'owner', rec.object)).toString('utf8'));
+  expect(copy.paragraphs[5].k).toBe('p');
+  copy.paragraphs[5].c = true;
+  await fetch(`${STORAGE}/upload/storage/v1/b/calvary-scribblings-fifty-to-one-entries/o?uploadType=media&name=${encodeURIComponent(rec.object)}`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify(copy) });
+  await wire(page, { now: IN_WINDOW + 180_000 });
+  await page.goto('/admin/fifty-to-one'); await signIn(page, k.uid);
+  const card = page.locator('[data-names-entry="F2O-001"]');
+  await card.getByRole('button', { name: 'Read the whole copy' }).click();
+  const align = (n) => card.locator(`[data-para="${n}"]`).evaluate((el) => [el, ...el.querySelectorAll('*')].some((x) => getComputedStyle(x).textAlign === 'center' && x.tagName !== 'BUTTON'));
+  await expect(card.locator('[data-para="5"]')).toBeVisible();
+  expect(await align(5)).toBe(true);
+  expect(await align(6)).toBe(false);
 });
 
 test('FTO-3.2: the founders’ view as part 4: sealed progress while open, then the result with every judge’s scores', async ({ page }) => {

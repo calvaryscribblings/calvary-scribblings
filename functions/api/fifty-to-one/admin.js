@@ -11,7 +11,7 @@
 //   { action: 'setWinner', entryNo }            record or change the winner: one standing entry, by
 //                                               number, until the dry run has written its plan
 //   { action: 'hold', on: boolean }             hold (or release) the 8 May deletion
-//   { action: 'clearTests' }                    clear every test entry (records, files, claims, mail)
+//   { action: 'clearTests' }                    delete every test entry (records, files, claims, mail)
 //   Every one of these is logged (fifty_to_one/access_log), and 'read' carries `house`: the winner,
 //   the hold, the plan, the deletion's state, the sweep and the bucket check (_house.js).
 //   { action: 'reopen' }                        clears the latch (Ikenna's rule: after the 50th

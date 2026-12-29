@@ -2,7 +2,7 @@
 // emulators (demo-calvary-fto), Resend stubbed, the clock injected around 5 January, 8 April, 3 May
 // and 8 May 2027. Nothing reaches production.
 //
-//   · 'Clear test entries', and test mode closing at 00:00 on 5 January (the tick clears what's left)
+//   · 'Delete test entries', and test mode closing at 00:00 on 5 January (the tick clears what's left)
 //   · an account deletion withdrawing the entry at once (F5), before and after 8 April
 //   · the winner: recorded, changed, fixed once the plan exists; every change logged
 //   · the dry run, the 8 May deletion through the guard's MANIFEST mode, and every refusal
@@ -96,7 +96,7 @@ async function twoTestEntries() {
   assert.equal((await enter(founder, DECEMBER)).body.entryNo, 'T-002');
 }
 
-test('‘Clear test entries’ removes every test entry’s records, files, claim and mail ledger, and is logged; the tallies stay', async () => {
+test('‘Delete test entries’ removes every test entry’s records, files, claim and mail ledger, and is logged; the tallies stay', async () => {
   await twoTestEntries();
   assert.ok((await listObjects('test/')).length >= 4);
   assert.ok(await get(FTO_PATHS.testMailRoot));

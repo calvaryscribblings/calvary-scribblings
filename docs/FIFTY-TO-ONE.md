@@ -289,7 +289,7 @@ admin Function writes it, for the founder who asks. While it is on, that founder
 - gets entries numbered **T-001** upward, with their own tally, claims, records and objects
   (`test/T-nnn/…`), which never touch the real tally or the cap.
 
-**Let me enter again** clears their test claim. **Clear test entries** (below the test list)
+**Let me enter again** clears their test claim. **Delete test entries** (below the test list)
 removes every test entry. From **00:00 London on Tuesday 5 January 2027** test mode is off for
 everyone, whatever a flag says, and the tick clears any test entry still there (FTO-2.5).
 
@@ -492,7 +492,7 @@ The decisions are pure, in `app/lib/fiftyToOneHousekeeping.js`. The Functions do
   - **The winner:** before 8 April, withdrawing the winner clears `winner` (logged). From 8 April the winner's two files stay, and the marker says `kept: 'winner'`.
   - **Staged uploads:** not looked for here. One exists only if a Function died mid-entry, and the sweep takes it within 24 hours.
   - **Cost:** 2 subrequests for an account that never entered. Today's heaviest reader now takes two calls, not one (44 of 45 were already in use), and the page makes the second call itself.
-- **Clear test entries** (founders, logged) deletes, under `test/`:
+- **Delete test entries** (founders, logged) deletes, under `test/`:
   - the files;
   - `test/entries`, `test/identities`, `test/claims` and `test/mail`.
 
@@ -586,7 +586,7 @@ every entry is in the same reading view and type, cut at the nearest paragraph e
   list; if any words changed, all of it does. Refused: a withdrawn, ineligible or unknown entry, and a real entry
   already in a round unless no words change and the clearing stands.
 - **Removed** with the entry: a withdrawal and an account deletion delete the copy, its hits and any
-  judges' copy, and the copy and names-check records; "Clear test entries" takes `test/copies/` and the
+  judges' copy, and the copy and names-check records; "Delete test entries" takes `test/copies/` and the
   test records; the 8 May run's plan includes every copy object, and its database half deletes the
   copy and names-check records but the winner's.
 - **The job's logs are public:** it prints counts and its own codes only (`[fifty-to-one-copies] APPLY
@@ -682,6 +682,11 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
 - **The pile** (part 1): third reads first (gold), then still to score ("Scored 7, not submitted yet",
   "Opened, not scored yet", "Not opened yet"), then scored ("Your score: 8", "Look again"). Each judge
   sees only their own pile, by entry number and title; anything else is refused (403 `not_yours`).
+- **What's holding a round up (FTO-6).** Under a grey Open button, in both rounds, the Judging panel names the
+  entries by number, never a title or a name: "Still to be ruled eligible: T-001, T-002 and T-005.", "Still to be
+  cleared by the names keeper: T-004.", "Cleared, and ready for the judges within 15 minutes: T-006." Ten numbers
+  at most, then "and 14 more" (`heldUpBy`, rounds.js). The panel reads its state again, for the round on screen,
+  after a ruling, a withdrawal or a deletion in the lists below it, and when the tab comes back into view.
 - **Reading** (part 2): the judges' copy only, and only while it is cleared and current
   (`copies.judges.version` = `names_check.version`); round one sends the synopsis and the paragraphs up
   to the 5,000-word cut, never more, ending "The first 5,000 words end here.". The judge's name and
@@ -718,7 +723,7 @@ founders' view: "Judging" on `/admin/fifty-to-one`.
   longlisted entries get `entries/{no}/result = { stage: 'longlist', published: false }` for round two
   and the announcements. Founders see it all, with every judge's own scores; judges see none of it.
 - **The test round:** the same, under `fifty_to_one/test/` with test entries and test judges, no dates,
-  kept wholly apart. "Clear test entries" removes the test round (the test panel stays).
+  kept wholly apart. "Delete test entries" removes the test round (the test panel stays).
 - **Not built:** round three, the announcements, the final. The note stays sealed: no one but its judge
   sees it yet. ("Remind those still reading" was built in FTO-3.5, below; round two in FTO-4.1.)
 
@@ -878,7 +883,7 @@ emails arrive where you can read them, and have three test judges in all (the te
    to see it. Its email reads like step 6, due Wednesday 27 January.
 10. **Round one is closed.** Once every score is in, press **Close round one**. Every test judge gets
     **[Test] Fifty to One: round one is closed — thank you**.
-11. Press **Clear test entries** when you're done. The test panel stays; its welcomes are not sent
+11. Press **Delete test entries** when you're done. The test panel stays; its welcomes are not sent
     again.
 
 #### Rehearsing round two in the test round (FTO-4.1)
@@ -904,7 +909,7 @@ The same test panel and test entries, after round one's steps above (skip step 1
    two is closed — thank you**. The result shows places 8 to 12 (**Show all** for every entry), with
    every judge's own scores. A tie at 10th needs more than ten test entries: if one shows, record the
    panel's choice as in step 1.
-7. Press **Clear test entries** when you're done: it removes both test rounds.
+7. Press **Delete test entries** when you're done: it removes both test rounds.
 
 ## For the judging build (contract)
 
@@ -1000,7 +1005,7 @@ for step 7, a **scanned** PDF (a printed page photographed or scanned and saved 
 16. Press **Show the access log**. It lists the grant, her view, her names check (each view, each decision, the clearing), the eligibility change, the
     email, your download, the address that didn't match and the withdrawal, with times, and no
     email address.
-17. **Clear the tests**: press **Clear test entries** under the test list and confirm. The list
+17. **Delete the tests**: press **Delete test entries** under the test list and confirm. The list
     says "No test entries yet." Then press **Turn test mode off**. (If you forget, it all happens
     by itself at 00:00 on 5 January.)
 

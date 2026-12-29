@@ -1,6 +1,6 @@
 // FTO-3.2 — POST /api/fifty-to-one/rounds: the founders' half of round one (part 4 of the judging-room
 // mock, approved 10 Dec 2026). FOUNDERS ONLY. `test: true` works the same on the TEST round, with test
-// entries and test judges, kept wholly apart (no dates gate it; "Clear test entries" removes it).
+// entries and test judges, kept wholly apart (no dates gate it; "Delete test entries" removes it).
 //
 //   { action: 'state', test }                        the panel, the round: progress while it is open
 //                                                    (never a score: sealed), the result once closed
@@ -70,10 +70,10 @@ export function openBlockers(ctx, now, test) {
   if (!test && now < ROUND_ONE_OPENS_MS) out.push('not_yet');
   if (ctx.round) out.push('already_open');
   if (ctx.panel.order.length < 3) out.push('too_few_judges');
-  const standing = Object.entries(ctx.entries).filter(([no, e]) => (test ? /^T-\d{3}$/ : /^F2O-\d{3}$/).test(no) && e?.state === 'standing');
+  const standing = standingNos(ctx, test), held = heldUpBy(ctx, standing);
   if (!standing.length) out.push('no_entries');
-  if (standing.some(([, e]) => e.eligibility?.status !== 'eligible')) out.push('not_all_eligible');
-  if (standing.some(([no]) => !judgesCopyReady(ctx.copies[no], ctx.checks[no]))) out.push('not_all_cleared');
+  if (held.eligible.length) out.push('not_all_eligible');
+  if (held.keeper.length || held.ready.length) out.push('not_all_cleared');
   return out;
 }
 
@@ -89,6 +89,21 @@ export function openTwoBlockers(ctx, now, test) {
   if (nos.some((no) => !judgesCopyReady(ctx.copies[no], ctx.checks[no]))) out.push('not_all_cleared');
   return out;
 }
+/**
+ * FTO-6: the entries holding a round up, by NUMBER only: { eligible, keeper, ready } — still to be ruled
+ * eligible, still to be cleared by the names keeper, and cleared but with the judges' copy still to be
+ * written by the scheduled job (every 15 minutes). An entry can wait on both a ruling and a clearing.
+ */
+export function heldUpBy(ctx, nos) {
+  const sorted = [...nos].sort(), cleared = (no) => !!ctx.checks[no]?.cleared?.at;
+  return {
+    eligible: sorted.filter((no) => ctx.entries[no]?.eligibility?.status !== 'eligible'),
+    keeper: sorted.filter((no) => !cleared(no)),
+    ready: sorted.filter((no) => cleared(no) && !judgesCopyReady(ctx.copies[no], ctx.checks[no])),
+  };
+}
+const standingNos = (ctx, test) => Object.entries(ctx.entries).filter(([no, e]) => (test ? /^T-\d{3}$/ : /^F2O-\d{3}$/).test(no) && e?.state === 'standing').map(([no]) => no);
+
 /** Round one's longlist, still in the running. */
 const longlisted = (ctx) => (resultFinal(ctx.round) ? listOfResult('one', ctx.round.result).filter((no) => ctx.activeNos.has(no)).sort() : []);
 
@@ -126,10 +141,12 @@ function view(ctx, now, test, me) {
     }),
     round: null,
     openBlockers: round ? [] : openBlockers(ctx, now, test),
+    openHeld: round ? null : heldUpBy(ctx, standingNos(ctx, test)),
     dates: { opens: ROUND_ONE_OPENS_MS, deadline: ROUND_ONE_DEADLINE_MS, closeFrom: ROUND_ONE_CLOSE_FROM_MS },
     // FTO-4.1: round two
     roundTwo: null,
     openTwoBlockers: ctx.roundTwo ? [] : openTwoBlockers(ctx, now, test),
+    openTwoHeld: ctx.roundTwo ? null : heldUpBy(ctx, longlisted(ctx)),
     datesTwo: { opens: ROUND_TWO_OPENS_MS, deadline: ROUND_TWO_DEADLINE_MS, closeFrom: ROUND_TWO_CLOSE_FROM_MS },
   };
   const two = ctx.roundTwo;

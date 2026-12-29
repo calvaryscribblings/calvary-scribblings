@@ -15,7 +15,7 @@
 // under. A cell's own colour, italics, type size or width may stay inline; never its padding, border or
 // background. The roles are written out because some browsers drop a table's meaning once its rows are grids.
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { markText } from '../../lib/fiftyToOneRounds';
 import { Button, Failure, useAct } from './buttons';
 import { ago } from './ago';
@@ -66,9 +66,21 @@ const RESULT_TWO = { ...RESULT, out: 'Not shortlisted' };
 const WELCOME = { queued: 'Welcome on its way', sending: 'Welcome on its way', failed: 'Welcome not sent yet; trying again', sent: 'Welcome sent' };
 const whenShort = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const andList = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+// FTO-6: what holds a round up, by number: ten at most, then how many more
+const HELD = [['not_all_eligible', 'eligible', 'Still to be ruled eligible'], ['not_all_cleared', 'keeper', 'Still to be cleared by the names keeper'], ['not_all_cleared', 'ready', 'Cleared, and ready for the judges within 15 minutes']];
+const numbers = (nos) => (nos.length > 10 ? `${nos.slice(0, 10).join(', ')} and ${nos.length - 10} more` : andList(nos));
+function HeldUp({ blockers, held, words }) {
+  return blockers.map((b) => {
+    const lines = HELD.filter(([of, key]) => of === b && held?.[key]?.length);
+    return lines.length
+      ? lines.map(([, key, text]) => <p key={key} style={S.quiet} data-blocker={b} data-held={key}>{text}: {numbers(held[key])}.</p>)
+      : <p key={b} style={S.quiet} data-blocker={b}>{words[b] || b}</p>;
+  });
+}
 const Lock = () => <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#5B23A0" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: '0 0 auto' }}><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>;
 
-export default function JudgingAdmin({ user }) {
+/** `changed` (FTO-6) goes up whenever an entry in the lists below was ruled on, withdrawn or deleted. */
+export default function JudgingAdmin({ user, changed = 0 }) {
   const [test, setTest] = useState(false);
   const [d, setD] = useState(null);
   const [tab, setTab] = useState(null);
@@ -83,11 +95,29 @@ export default function JudgingAdmin({ user }) {
     call(user, { action: 'state', test: false }).then((x) => { if (!off) { setD(x); setTab((t) => t ?? (x.roundTwo || x.round?.result?.final ? 'two' : 'one')); } }).catch((x) => { if (!off) setLoadErr(x.message); });
     return () => { off = true; };
   }, [user]);
+  // FTO-6: the panel reads its state again, for the round on screen, after a change in the lists below and when
+  // the tab comes back into view. Quietly: a read that fails leaves what's shown, and one overtaken by a
+  // press (whose own answer is newer) or by another read is dropped.
+  const seq = useRef(0), pressing = useRef(false);
+  const again = useCallback(async () => {
+    if (pressing.current) return;
+    const mine = ++seq.current;
+    try { const x = await call(user, { action: 'state', test }); if (mine === seq.current) setD(x); } catch { /* what's shown stays */ }
+  }, [user, test]);
+  const latest = useRef(again);
+  useEffect(() => { latest.current = again; }, [again]);
+  useEffect(() => { if (changed) latest.current(); }, [changed]);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') latest.current(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
+  const pressed = (key, fn) => run(key, async () => { seq.current++; pressing.current = true; try { await fn(); } finally { pressing.current = false; } });
   // the real round or the test one: what is on screen stays until the other has arrived
-  const show = (next) => run(`show:${next}`, async () => { const x = await call(user, { action: 'state', test: next }); setTest(next); setD(x); });
+  const show = (next) => pressed(`show:${next}`, async () => { const x = await call(user, { action: 'state', test: next }); setTest(next); setD(x); });
   const act = async (key, body, confirmText) => {
     if (confirmText && !window.confirm(confirmText)) return false;
-    return run(key, async () => {
+    return pressed(key, async () => {
       try { setD(await call(user, { ...body, test })); }
       catch (x) { throw x.blockers?.length ? new Error(x.blockers.map((b) => (body.round === 'two' ? BLOCKERS_TWO : BLOCKERS)[b] || b).join(' ')) : x; }
     });
@@ -108,7 +138,7 @@ export default function JudgingAdmin({ user }) {
         <Button kind="fa-tab" disabled={!!busy} busy={busy === 'show:true'} busyWord="Opening…" aria-pressed={test} onClick={() => show(true)}>Test round</Button>
       </div>
       <Failure err={err} of="show:" className="fa-err-panel" />
-      {test && <p style={S.quiet}>The test round uses test entries and test judges, kept wholly apart from the real one, and opens at any time. “Clear test entries” removes it.</p>}
+      {test && <p style={S.quiet}>The test round uses test entries and test judges, kept wholly apart from the real one, and opens at any time. “Delete test entries” removes it.</p>}
       <nav aria-label="Rounds" style={S.nav}>
         {[['one', 'Round one'], ['two', 'Round two']].map(([id, t]) => (
           <Button key={id} kind="fa-tab" aria-current={shown === id ? 'page' : undefined} onClick={() => setTab(id)} data-round-tab={id}>{t}</Button>
@@ -154,7 +184,7 @@ export default function JudgingAdmin({ user }) {
           <div style={{ marginTop: 12 }}>
             <Button kind="fa-p" disabled={!!busy || d.openBlockers.length > 0} busy={busy === 'one:open'} busyWord="Opening…" onClick={() => act('one:open', { action: 'open' }, 'Open round one? Each standing entry goes to two judges, and their piles open.')}>Open round one</Button>
             <Failure err={err} of="one:open" className="fa-err-panel" />
-            {d.openBlockers.map((b) => <p key={b} style={S.quiet} data-blocker={b}>{BLOCKERS[b] || b}</p>)}
+            <HeldUp blockers={d.openBlockers} held={d.openHeld} words={BLOCKERS} />
           </div>
         )}
         {r && r.state !== 'closed' && (
@@ -214,7 +244,7 @@ function RoundTwo({ d, names, busy, err, act, test }) {
         <div style={{ marginTop: 12 }}>
           <Button kind="fa-p" disabled={!!busy || d.openTwoBlockers.length > 0} busy={busy === 'two:open'} busyWord="Opening…" onClick={() => act('two:open', { action: 'open', round: 'two' }, 'Open round two? Every judge gets every longlisted entry, bar any they stepped aside on in round one, and their piles open.')}>Open round two</Button>
           <Failure err={err} of="two:open" className="fa-err-panel" />
-          {d.openTwoBlockers.map((b) => <p key={b} style={S.quiet} data-blocker={b}>{BLOCKERS_TWO[b] || b}</p>)}
+          <HeldUp blockers={d.openTwoBlockers} held={d.openTwoHeld} words={BLOCKERS_TWO} />
         </div>
       )}
       {t && t.state !== 'closed' && (

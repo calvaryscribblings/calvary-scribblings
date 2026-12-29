@@ -4,6 +4,33 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## FTO-6: the judges' copies (29 Dec 2026)
+
+Every entry's reading copy is set as prose, the names check finds a name however it's written, a copy can be made
+again, the judge's name runs down the whole page, and two fixes on the admin page. Nothing about sending an entry
+changed. The contract: `docs/FIFTY-TO-ONE.md`. One commit a part; revert a part's commit to undo it.
+
+**1. Headings and centred lines** (`reading-copy.mjs`). An outline level is a heading's from 0 to 8 only; 9 is body
+text, and Pages writes it on every body style. A safety net: a heading by style or size is 40 words at most, and one
+holding over a tenth of a long copy isn't one. Ruling 79: a centred line stays centred. The four salt-road files come
+out exactly as they did. Tested on files built as Pages builds them, and the same invented novel as a PDF.
+
+**2. The names check** (`names-check.mjs`) compares both sides without accents, marks or case, with every apostrophe
+alike, and finds a name in letters set apart. A hit records the name it matched. Over 11,114 paragraphs of ordinary
+prose, the search before and after found the same places: Ada 27, Eze 6, Obi 10, Ali 2, Ben 1.
+
+**3. Making a copy again**: `node scripts/fifty-to-one/remake-copy.mjs --check` (read-only, numbers only), and
+`--entry <number>`, dry unless `--apply`. The entry is never touched; the names keeper's work stands if no words change.
+
+**4. The judge's name** is one turned line every 70px, counted from the page's measured height. Not an SVG pattern:
+WebKit drew one without its letter-spacing, and blurred. `npm run test:fto:watermark` judges it from screenshots at
+three widths and three lengths, in Chromium and WebKit; it fails on the page as it was.
+
+**5. The admin page.** "Delete test entries"; what's holding a round up, by number; and the Judging panel reads its
+state again after a change in the lists below, and when the tab comes back.
+
+---
+
 ## WORDS-1: eleven stories' stored words, and a check of every stored quote (29 Dec 2026)
 
 **1. Eleven stories**, written through the guard at 02:20 London, each with its whole index record: one title
