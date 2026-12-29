@@ -8,7 +8,7 @@ Two are mirrored. Three are not.
 
 | Worker | Mirror | What it does | Credential it holds |
 |---|---|---|---|
-| `calvary-newsletter` | ✅ `calvary-newsletter.worker.js` | subscribe / send / drafts / unsubscribe, scheduled publish. **SHARE-1's version (a private code in each link to leave, and `POST /unsubscribe`) is not uploaded yet:** the steps are in `docs/ROUND-REPORTS.md` | `FIREBASE_SECRET` (legacy all-access DB secret), `RESEND_API_KEY` |
+| `calvary-newsletter` | ✅ `calvary-newsletter.worker.js` | subscribe / send / drafts / unsubscribe, scheduled publish. SHARE-1's version (a private code in each link to leave, and `POST /unsubscribe`) is live since 29 Dec 2026; undoing it is in `docs/ROUND-REPORTS.md` | `FIREBASE_SECRET` (legacy all-access DB secret), `RESEND_API_KEY` |
 | `calvary-hit-counter` | ✅ `calvary-hit-counter.worker.js` | `stories/*/hits`, `hitsByDay`, the scheduled `top_stories` rebuild | `FIREBASE_SECRET` (legacy all-access DB secret) |
 | `calvary-auth` | ❌ **none** | every verification and welcome email the business sends | unknown |
 | `calvary-og-image` | ❌ **none** | renders Open Graph preview images (`/api/og-image` is a 4-line proxy to it) | unknown |
