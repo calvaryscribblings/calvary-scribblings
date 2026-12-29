@@ -44,12 +44,15 @@ test('unconfigured / refused / unreachable are named, and the URL is never print
   for (const r of [none, refused, down]) assert.doesNotMatch(r.errors.join(), /hooks\.invalid/);
 });
 
-test('the covers reconciler fires the stories hook once, only after it published something', () => {
+test('the covers reconciler fires the stories hook once, only after it published something or changed a live story’s shared-link picture', () => {
   const src = read('scripts/covers/on-publish.mjs');
   assert.match(src, /import \{ fireDeployHook \} from '\.\.\/deploy-hook\.mjs';/);
   // counted where the patch actually published, not where a cover was merely refreshed
-  assert.match(src, /if \(extras\.published === true\) \{\s*wentLive\+\+;/);
-  assert.match(src, /if \(APPLY && wentLive > 0\) \{\s*const verdict = await fireDeployHook\(process\.env\.CMS_DEPLOY_HOOK_URL,/);
+  assert.match(src, /if \(extras\.published === true\) \{\s*n\.wentLive\+\+;/);
+  // SHARE-1: the picture's address is in the page. How often it fires is tests/covers/share-job.test.mjs.
+  assert.match(src, /if \(apply && \(n\.wentLive \|\| changedLive\)\) \{/);
+  assert.equal(src.match(/io\.rebuild\(/g).length, 1);
+  assert.match(src, /rebuild: \(what\) => fireDeployHook\(process\.env\.CMS_DEPLOY_HOOK_URL,/);
 });
 
 test('the covers workflow hands the reconciler the hook from a secret', () => {

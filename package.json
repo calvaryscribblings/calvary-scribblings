@@ -115,6 +115,7 @@
     "dict:check": "node scripts/dictionary/build.mjs --check",
     "dict:coverage": "node scripts/dictionary/coverage.mjs",
     "covers:lock:check": "node scripts/covers/design-lock.mjs",
+    "covers:share:lock": "node scripts/covers/share-lock.mjs --write",
     "covers:descriptors": "node scripts/covers/descriptor-sheet.mjs",
     "test:square": "node --test tests/square/*.test.mjs",
     "test:square:room": "next build && playwright test -c tests/square/playwright.room.config.mjs",

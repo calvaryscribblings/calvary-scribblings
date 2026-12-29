@@ -113,7 +113,8 @@ test('the link’s own words: canonical, description and card', async ({ page })
   expect(await at('meta[property="og:description"]')).toBe('‘The tide keeps what the town forgets.’ By Ada Fixture.');
   expect(await at('meta[name="twitter:description"]')).toBe('‘The tide keeps what the town forgets.’ By Ada Fixture.');
   expect(await at('meta[name=description]')).toMatch(/^‘The tide keeps what the town forgets.’ .* by Ada Fixture on Calvary Scribblings\.$/);
-  expect((await db.ref('cms_stories').get()).numChildren()).toBe(1);
+  // nothing here but the invented stories reset() seeds
+  expect(Object.keys((await db.ref('cms_stories').get()).val())).toEqual([SLUG, `${SLUG}-elsewhere`, `${SLUG}-pictured`]);
 });
 
 for (const width of [820, 1280]) {

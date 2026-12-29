@@ -58,7 +58,7 @@ describe('W6 · Hide sticks (ADM-04)', () => {
   test('an edit of a hidden story leaves hiddenAt alone; a new schedule or a publish clears it', () => {
     assert.match(page, /if \(unschedule\?\.hide\) storyData\.hiddenAt = Date\.now\(\);/);
     assert.match(page, /else if \(schedulingAhead \|\| \(unschedule && unschedule\.published\) \|\| storyData\.published === true\) storyData\.hiddenAt = null;/);
-    assert.match(page, /'descriptor', 'descriptorPending', 'hiddenAt'\]/);
+    assert.match(page, /'descriptor', 'descriptorPending', 'hiddenAt'[,\]]/);
   });
 });
 

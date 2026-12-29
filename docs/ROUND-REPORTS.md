@@ -4,6 +4,39 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## SHARE-1: the finalists' privacy note, a picture for shared links, and leaving the newsletter (28 Dec 2026)
+
+**Part 1 is live** (`a35f1c6b`). **Parts 2 and 3 are built on `claude/share-1` and not live:** no merge, no picture
+stored, no Worker upload. Pictures for checking: `review/share-1`.
+
+**2. The shared-link picture** (`scripts/covers/share-card.mjs`, drawn to Ikenna's approved numbers).
+- The covers job keeps one per live story at `share-cards/{slug}/{key}.jpg`, its address at
+  `cms_stories/{slug}/shareCard`. The key is made from what the picture is drawn from, so a quiet run draws none.
+- It has its own lock, `SHARE-LOCK.json`. To change the design: raise `CARD_VERSION`, then
+  `npm run covers:share:lock`. If the lock doesn't hold, covers and releases carry on, no picture is drawn and
+  the run ends red.
+- A scheduled story's picture is drawn by the first run after it goes out, never before.
+- Storage has no read rule for `share-cards/`. The address carries its own token, as a cover's does.
+
+**3. Leaving the newsletter** (the Worker, and `/newsletter/leave`).
+- Opening the link changes nothing; the button there, or a mail app's one-click button, does. Links name nobody.
+- Links in issues already sent work the same way until the end of 31 March 2027 in London, then answer 410.
+- The box answers someone already on the list exactly as it answers a new reader.
+- The first send writes a code for everyone who has none, in one write; that is one more subrequest an issue
+  (`tests/newsletter/cron-path.test.mjs` keeps the count).
+- `newsletter` is a built-in label, so links in an issue are counted in Sources as "Friday newsletter".
+- `/gift` and `/newsletter/leave` share their ground and brand (`app/components/gifts/GiftGround.js`).
+
+**Going live, in this order.** The site first, because the Worker sends readers to its page. Merging also starts
+the pictures: the next covers run after it draws and stores one for every live story and fires one deploy. Then
+the Worker: `node scripts/workers/upload-newsletter.mjs --expect=<main's commit before the merge>`, and again with
+`--apply`. `--expect` is needed because `main`'s copy is by then ahead of the live one.
+**Undoing.** The Worker: the same script with `--restore=<the backup it wrote>`; leave the site as it is.
+**Only before an issue has gone out with the new links:** the old Worker can't read them, so after that, fix
+forward. The pictures: revert the part 2 commit on `main`; the stored pictures and addresses do no harm.
+
+---
+
 ## FTO-5.1: the entry form's two file faults, the bullets, the judges' page on an iPad (28 Dec 2026)
 
 Built on `claude/fto-5-1`, one commit a part, merged in one go. `functions/` and `app/lib/fiftyToOneEntry.js`

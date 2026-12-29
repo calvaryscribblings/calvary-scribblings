@@ -950,3 +950,15 @@ Seen in pictures and ruled on 28 Dec. Built in MKT-1.
 - **Search results:** the News & Updates category reads "News by".
 - **On Send, when the file has changed or moved (FTO-5.1):** "This file has changed or moved since you chose it, so nothing was sent. Choose it again."
 - **Sign-up:** the "Age Go" tag beside Date of birth is gone (ACC-05).
+
+## 28 Dec 2026 (Ikenna): SHARE-1, leaving the newsletter
+
+Approved with the drawing. Kept in `LEAVE_COPY` (`app/lib/newsletter.js`). The page is `/newsletter/leave`.
+
+- **The label, on every state:** "The Friday newsletter"
+- **Opened:** "Leave the newsletter?" / "We’ll stop sending it to you. Your Calvary account isn’t affected." / the button "Unsubscribe" / the link "Keep getting it", which goes home.
+- **Done:** "You’ve left the newsletter." / "You won’t get it any more. You’re welcome back any time." / the link "Back to Calvary Scribblings"
+- **A dead link:** "This link doesn’t work any more." / "Use the Unsubscribe link in our latest newsletter, or write to contact@calvaryscribblings.co.uk and we’ll take you off the list." / the same link home.
+- **A press that fails, under the button:** "That didn’t go through. Try again in a moment."
+- **Sources** (/admin/analytics): the newsletter's own label reads "Friday newsletter".
+- Someone already on the list is now answered exactly as someone joining, so they read "You’re on the list. See you on Friday." The Worker no longer sends the answer behind "You’re already on the list."

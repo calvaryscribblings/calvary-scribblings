@@ -264,7 +264,7 @@ test('image fuzz never escapes its attributes', () => {
 // issues and any saved draft keep mailing exactly as they did.
 
 const buildEmail = new Function(
-  `${src.slice(src.indexOf('function escHtml(s) {'), src.indexOf('function unsubscribePage('))}\nreturn buildEmail;`
+  `${src.slice(src.indexOf('function escHtml(s) {'), src.indexOf('function goneLinkPage('))}\nreturn buildEmail;`
 )();
 
 test('a text block WITHOUT a format field is escaped, never parsed', () => {

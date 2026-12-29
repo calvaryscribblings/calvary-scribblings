@@ -67,8 +67,98 @@ const PLACES = ["story-end", "library", "fifty-to-one", "sign-up", "completion",
 // One person, one address, however it was typed.
 const sameAddress = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
 
+// ── LEAVING THE NEWSLETTER (SHARE-1, 28 Dec 2026) ───────────────────────────────────────────
+// Each row in subscribers carries a private code, `leave`: 32 random hex characters, made when they join
+// or at the next send. A link to leave is /unsubscribe?t=<code>, so it names nobody. Opening it changes
+// nothing: it goes to the site's page (app/newsletter/leave), with the code in the fragment, and the button
+// there POSTs back here. A mail app's own one-click button (RFC 8058) POSTs to the same address.
+// Links in issues sent before carry the reader's address in disguise (?token=…). They open the same page and
+// need the same press, until the end of 31 March 2027 in London (BST by then).
+const WORKER_URL = "https://calvary-newsletter.calvarymediauk.workers.dev";
+const LEAVE_PAGE = "https://calvaryscribblings.co.uk/newsletter/leave";
+const OLD_LINKS_END = Date.UTC(2027, 2, 31, 23, 0, 0);
+const isLeaveCode = (v) => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+const newLeaveCode = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const leaveUrl = (code) => `${WORKER_URL}/unsubscribe?t=${code}`;
+const leaveHeaders = (code) => ({ "List-Unsubscribe": `<${leaveUrl(code)}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+// buildEmail and buildEmailText write this where the reader's own code goes.
+const LEAVE_SLOT = "LEAVE-CODE-GOES-HERE";
+// An old link's address, or "" when it isn't one. A "+" in the base64 arrives as a space.
+function oldLinkAddress(token) {
+  try { const email = atob(String(token).replace(/ /g, "+")); return email.includes("@") ? sameAddress(email) : ""; } catch { return ""; }
+}
+
+/** GET /unsubscribe: on to the page. It reads nothing and changes nothing. */
+function openLeavePage(url) {
+  const t = url.searchParams.get("t"), token = url.searchParams.get("token");
+  const quiet = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
+  if (t === null && token !== null && Date.now() >= OLD_LINKS_END) {
+    return new Response(goneLinkPage(), { status: 410, headers: { ...quiet, "Content-Type": "text/html; charset=utf-8" } });
+  }
+  const fragment = isLeaveCode(t) ? `#t=${t}` : t === null && token && oldLinkAddress(token) ? `#token=${encodeURIComponent(token.replace(/ /g, "+"))}` : "";
+  return new Response(null, { status: 302, headers: { ...quiet, Location: `${LEAVE_PAGE}${fragment}` } });
+}
+
+/** POST /unsubscribe: every row with that reader's address. 200 done or already off, 410 no such link, 502 not done. */
+async function takeOffTheList(url, env, cors) {
+  const answer = (status) => new Response(null, { status, headers: { ...cors, "Cache-Control": "no-store" } });
+  const t = url.searchParams.get("t"), token = url.searchParams.get("token");
+  if (t !== null ? !isLeaveCode(t) : !token || Date.now() >= OLD_LINKS_END || !oldLinkAddress(token)) return answer(410);
+  try {
+    const dbUrl = `${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`;
+    const res = await fetch(dbUrl);
+    if (!res.ok) throw new Error(`read HTTP ${res.status}`);
+    const all = Object.entries((await res.json()) || {});
+    const address = t !== null ? sameAddress(all.find(([, s]) => s?.leave === t)?.[1]?.email) : oldLinkAddress(token);
+    const rows = address ? all.filter(([, s]) => sameAddress(s?.email) === address) : [];
+    if (!rows.length) return answer(410);
+    const on = rows.filter(([, s]) => s.status !== "unsubscribed");
+    if (on.length) {
+      const left = await fetch(dbUrl, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(on.map(([key]) => [`${key}/status`, "unsubscribed"]))),
+      });
+      if (!left.ok) throw new Error(`write HTTP ${left.status}`);
+    }
+    return answer(200);
+  } catch (err) {
+    // the kind of failure only: never the link, and never an address
+    console.error(`[unsubscribe] not done (${/^(read|write) HTTP \d+$/.test(err?.message) ? err.message : err?.name || "Error"})`);
+    return answer(502);
+  }
+}
+
+/** Every row here without a code gets one, in one write. Throws if the database refuses it. */
+async function withLeaveCodes(rows, env) {
+  const missing = rows.filter(([, s]) => !isLeaveCode(s.leave));
+  if (!missing.length) return;
+  for (const [, s] of missing) s.leave = newLeaveCode();
+  const res = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.fromEntries(missing.map(([key, s]) => [`${key}/leave`, s.leave]))),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
+// Sources counts arrivals by ?via=, and "newsletter" is one of the site's own labels (app/lib/sources.js).
+// Every LINK to the site in an issue gets it, unless it has one. Never an image's address.
+const OUR_LINK = String.raw`https?:\/\/(?:www\.)?calvaryscribblings\.co\.uk(?![\w:-]|\.\w)`;
+function labelled(href, amp) {
+  const [, page, query = "", hash = ""] = href.match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
+  if (/[?&;]via=/i.test(query) || /\.(?:png|jpe?g|webp|gif|svg|avif)$/i.test(page)) return href;
+  const path = /^https?:\/\/[^/]+$/.test(page) ? `${page}/` : page;
+  return `${path}${query.length > 1 ? `${query}${amp}` : "?"}via=newsletter${hash}`;
+}
+const labelLinksHtml = (html) => html.replace(new RegExp(`(<a\\s[^>]*?href=")(${OUR_LINK}[^"]*)"`, "gi"), (_m, before, href) => `${before}${labelled(href, "&amp;")}"`);
+const labelLinksText = (text) => text.replace(new RegExp(`${OUR_LINK}(?:[/?#][^\\s<>()]*)?`, "gi"), (link) => {
+  const end = link.match(/[.,;:!?'"’”]*$/)[0];          // a sentence's own punctuation
+  return labelled(link.slice(0, link.length - end.length), "&") + end;
+});
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     const cors = {
@@ -91,9 +181,11 @@ export default {
         // MKT-1: an unread list can't say whether they have a row, so nothing is written.
         if (!subsRes.ok) return Response.json({ error: "Could not record subscription." }, { status: 502, headers: cors });
         const mine = Object.entries((await subsRes.json()) || {}).filter(([, s]) => sameAddress(s?.email) === sameAddress(email));
-        if (mine.some(([, s]) => s.status !== "unsubscribed")) {
-          return Response.json({ error: "Already subscribed" }, { status: 409, headers: cors });
-        }
+        // SHARE-1: on the list already is answered exactly as joining is, with no second welcome, so the box
+        // can't be used to find out who's on it. Both answers wait for one write (here, their code), and the
+        // welcome goes after the answer, so the time they take says nothing either.
+        const on = mine.find(([, s]) => s.status !== "unsubscribed");
+        const leave = mine.map(([, s]) => s.leave).find(isLeaveCode) || newLeaveCode();
         const joinedFrom = PLACES.includes(place) ? { place } : {};
         const subscribedAt = new Date().toISOString();
         // The write response was previously discarded. A rejected write — a
@@ -101,21 +193,21 @@ export default {
         // was therefore invisible: the subscriber got a welcome email for a
         // subscription that had not been stored. Fail loudly instead.
         // MKT-1: a reader who left and comes back gets their own row again, not a second one.
-        const back = mine.length > 0;
-        const writeRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers${back ? `/${encodeURIComponent(mine[0][0])}` : ""}.json?auth=${env.FIREBASE_SECRET}`, {
+        const back = mine.length > 0, row = on || mine[0];
+        const writeRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers${back ? `/${encodeURIComponent(row[0])}` : ""}.json?auth=${env.FIREBASE_SECRET}`, {
           method: back ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(back
-            ? { status: "active", subscribedAt, place: null, ...joinedFrom, ...(name ? { name } : {}) }
-            : { email, name: name || "", status: "active", subscribedAt, ...joinedFrom }),
+          body: JSON.stringify(on ? { leave: isLeaveCode(on[1].leave) ? on[1].leave : leave }
+            : back ? { status: "active", subscribedAt, place: null, leave, ...joinedFrom, ...(name ? { name } : {}) }
+            : { email, name: name || "", status: "active", subscribedAt, leave, ...joinedFrom }),
         });
         if (!writeRes.ok) {
           const detail = await writeRes.text();
           console.error("[subscribe] subscriber write failed:", writeRes.status, detail.slice(0, 300));
           return Response.json({ error: "Could not record subscription." }, { status: 502, headers: cors });
         }
-        const firstName = name ? name.trim().split(" ")[0] : "there";
-        await fetch("https://api.resend.com/emails", {
+        if (on) return Response.json({ success: true }, { headers: cors });
+        const welcome = fetch("https://api.resend.com/emails", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.RESEND_API_KEY}` },
           body: JSON.stringify({
@@ -124,9 +216,12 @@ export default {
             from: `Calvary Scribblings <${env.FROM_EMAIL}>`,
             to: [email],
             subject: "You're on The Story Island — welcome to the newsletter",
-            html: buildNewsletterWelcome({ email, firstName }),
+            html: buildNewsletterWelcome(leave),
+            headers: leaveHeaders(leave),
           }),
-        });
+        }).then((r) => { if (!r.ok) console.error(`[subscribe] the welcome email was refused: HTTP ${r.status}`); },
+          (err) => console.error(`[subscribe] the welcome email did not go (${err?.name || "Error"})`));
+        if (ctx?.waitUntil) ctx.waitUntil(welcome); else await welcome;
         return Response.json({ success: true }, { headers: cors });
       } catch (err) {
         return Response.json({ error: err.message }, { status: 500, headers: cors });
@@ -204,10 +299,12 @@ export default {
         // Lock: clear the list before sending, so two taps cannot mail it twice.
         const lock = await fetch(recUrl, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ failedRecipients: null, retrying: true }) });
         if (!lock.ok) return Response.json({ error: `Could not lock that send (HTTP ${lock.status}). Nothing was sent.` }, { status: 502, headers: cors });
-        const result = await sendNewsletter({ subject: rec.subject, blocks: rec.blocks, issueNumber: rec.issueNumber, onlyTo: pending, archive: false }, env);
+        const result = await sendNewsletter({ subject: rec.subject, blocks: rec.blocks, issueNumber: rec.issueNumber, onlyTo: pending, archive: false }, env)
+          .catch((err) => ({ error: `The retry could not run (${err?.name || "Error"}). Nothing was sent.`, status: 502 }));
         const sentNow = result.sent || 0;
         // Anything not confirmed sent is still owed: on a refusal before any batch, that is all of them.
-        const still = Array.isArray(result.failedRecipients) && (result.sent || result.failed) ? result.failedRecipients : pending;
+        // SHARE-1: anyone who has left the newsletter since is skipped, and owed nothing.
+        const still = Array.isArray(result.failedRecipients) && (result.success || result.sent || result.failed) ? result.failedRecipients : pending;
         const stillFailed = still.length;
         await fetch(recUrl, {
           method: "PATCH",
@@ -306,32 +403,9 @@ export default {
       }
     }
 
-    if (request.method === "GET" && url.pathname === "/unsubscribe") {
-      const token = url.searchParams.get("token");
-      if (!token) return new Response(unsubscribePage("Invalid link.", false), { headers: { "Content-Type": "text/html" } });
-      try {
-        const email = atob(token);
-        if (!email || !email.includes("@")) {
-          return new Response(unsubscribePage("Invalid unsubscribe link.", false), { headers: { "Content-Type": "text/html" } });
-        }
-        const dbUrl = `${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`;
-        const subsRes = await fetch(dbUrl);
-        const subsData = await subsRes.json();
-        if (!subsData) return new Response(unsubscribePage("Email not found.", false), { headers: { "Content-Type": "text/html" } });
-        // MKT-1: every row with this address, in one write. Before, only the first was marked, so a
-        // reader who had left and rejoined could never leave again.
-        const rows = Object.entries(subsData).filter(([, v]) => sameAddress(v?.email) === sameAddress(email));
-        if (!rows.length) return new Response(unsubscribePage("Email not found in our list.", false), { headers: { "Content-Type": "text/html" } });
-        const left = await fetch(dbUrl, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.fromEntries(rows.map(([key]) => [`${key}/status`, "unsubscribed"]))),
-        });
-        if (!left.ok) throw new Error(`unsubscribe write failed (HTTP ${left.status})`);
-        return new Response(unsubscribePage(email, true), { headers: { "Content-Type": "text/html" } });
-      } catch (err) {
-        return new Response(unsubscribePage("Something went wrong.", false), { headers: { "Content-Type": "text/html" } });
-      }
+    if (url.pathname === "/unsubscribe") {
+      if (request.method === "GET" || request.method === "HEAD") return openLeavePage(url);
+      if (request.method === "POST") return takeOffTheList(url, env, cors);
     }
 
     return Response.json({ error: "Not found" }, { status: 404 });
@@ -791,16 +865,17 @@ function normaliseBlocks({ blocks, intro, stories }) {
 // ones that failed and nobody who already has the issue.
 async function sendNewsletter({ subject, blocks, intro, stories, issueNumber, testEmail, onlyTo, archive = true }, env) {
   const normalisedBlocks = normaliseBlocks({ blocks, intro, stories });
-  let emails = [];
+  const subsRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`);
+  if (!subsRes.ok) return { error: `Could not read the subscriber list (HTTP ${subsRes.status}). Nothing was sent.`, status: 502 };
+  const listed = Object.entries((await subsRes.json()) || {}).filter(([, s]) => s?.email);
+  const active = listed.filter(([, s]) => s.status !== "unsubscribed");
+  // who gets it: [key, row] pairs, each row carrying its own code to leave by
+  let to = active;
   if (Array.isArray(onlyTo)) {
-    emails = onlyTo.filter((e) => typeof e === "string" && e.includes("@"));
-  } else {
-    const subsRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`);
-    if (!subsRes.ok) return { error: `Could not read the subscriber list (HTTP ${subsRes.status}). Nothing was sent.`, status: 502 };
-    const subsData = await subsRes.json();
-    if (subsData && typeof subsData === "object") {
-      emails = Object.values(subsData).filter((s) => s.email && s.status !== "unsubscribed").map((s) => s.email);
-    }
+    // SHARE-1: a retry mails only the ones still on the list. Anyone who has left since is skipped.
+    const owed = onlyTo.filter((e) => typeof e === "string" && e.includes("@"));
+    to = owed.map((e) => active.find(([, s]) => sameAddress(s.email) === sameAddress(e))).filter(Boolean);
+    if (owed.length && !to.length) return { success: true, mode: "live", sent: 0, failed: 0, skipped: owed.length, allowlistOpen: false, sendId: null, failedRecipients: [] };
   }
   let allowlistOpen = false;
   if (testEmail) {
@@ -820,23 +895,30 @@ async function sendNewsletter({ subject, blocks, intro, stories, issueNumber, te
         return { error: `Test sends are restricted. ${testEmail} is not on TEST_SEND_ALLOWLIST. Nothing was sent.`, status: 403 };
       }
     }
-    emails = [testEmail];
+    // An address that isn't on the list gets a code nobody has, so its link ends on the dead-link page.
+    const row = [...active, ...listed].find(([, s]) => sameAddress(s.email) === sameAddress(testEmail));
+    to = [row ? [row[0], { ...row[1], email: testEmail }] : [null, { email: testEmail, leave: newLeaveCode() }]];
   }
-  if (emails.length === 0) return { error: "No active subscribers. Nothing was sent.", status: 409 };
-  const html = buildEmail({ subject, blocks: normalisedBlocks, issueNumber });
-  const text = buildEmailText({ subject, blocks: normalisedBlocks, issueNumber });
+  if (to.length === 0) return { error: "No active subscribers. Nothing was sent.", status: 409 };
+  // The codes come first: an issue whose link to leave wouldn't work is not sent.
+  try { await withLeaveCodes(to, env); } catch (err) {
+    return { error: `Could not prepare the unsubscribe links (${err?.message || "error"}). Nothing was sent.`, status: 502 };
+  }
+  const html = labelLinksHtml(buildEmail({ subject, blocks: normalisedBlocks, issueNumber }));
+  const text = labelLinksText(buildEmailText({ subject, blocks: normalisedBlocks, issueNumber }));
   const BATCH_SIZE = 50;
   let sent = 0;
   let failed = 0;
   const failedRecipients = [];
-  for (let i = 0; i < emails.length; i += BATCH_SIZE) {
-    const batch = emails.slice(i, i + BATCH_SIZE);
-    const batchPayload = batch.map((email) => ({
+  for (let i = 0; i < to.length; i += BATCH_SIZE) {
+    const batch = to.slice(i, i + BATCH_SIZE).map(([, s]) => s);
+    const batchPayload = batch.map(({ email, leave }) => ({
       from: `Calvary Scribblings <${env.FROM_EMAIL}>`,
       to: [email],
       subject: testEmail ? `[TEST] ${subject}` : subject,
-      html: html.replace("token=TOKEN", `token=${btoa(email)}`),
-      text: text.replace("token=TOKEN", `token=${btoa(email)}`),
+      html: html.replaceAll(LEAVE_SLOT, leave),
+      text: text.replaceAll(LEAVE_SLOT, leave),
+      headers: leaveHeaders(leave),
     }));
     let ok = false;
     try {
@@ -850,7 +932,7 @@ async function sendNewsletter({ subject, blocks, intro, stories, issueNumber, te
     } catch (err) {
       console.error(`[send] a batch of ${batch.length} could not reach Resend (${err?.name || "Error"})`);
     }
-    if (ok) { sent += batch.length; } else { failed += batch.length; failedRecipients.push(...batch); }
+    if (ok) { sent += batch.length; } else { failed += batch.length; failedRecipients.push(...batch.map((s) => s.email)); }
   }
   let sendId = null;
   if (!testEmail && archive) {
@@ -1031,14 +1113,13 @@ function buildEmailText({ subject, blocks, issueNumber }) {
     "",
     "You're receiving this because you subscribed to Calvary Scribblings.",
     "Calvary Media UK Ltd. · calvaryscribblings.co.uk",
-    "Unsubscribe: https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?token=TOKEN"
+    "Unsubscribe: https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?t=LEAVE-CODE-GOES-HERE"
   );
   return lines.join("\n");
 }
 
-function buildNewsletterWelcome({ email, firstName }) {
+function buildNewsletterWelcome(leave) {
   const purple = "#6b2fad";
-  const unsubToken = btoa(email);
   return `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
 <body style="margin:0;padding:0;background:#f8f7fc;font-family:Georgia,'Times New Roman',serif;">
@@ -1063,7 +1144,7 @@ function buildNewsletterWelcome({ email, firstName }) {
       </td></tr>
       <tr><td style="background:#1a1a2e;padding:28px 40px;text-align:center;">
         <p style="color:rgba(255,255,255,0.5);font-size:12px;margin:0 0 8px;font-family:Arial,sans-serif;line-height:1.6;">You're receiving this because you subscribed at calvaryscribblings.co.uk<br/>Calvary Media UK Ltd. · London, United Kingdom</p>
-        <a href="https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?token=${unsubToken}" style="color:rgba(255,255,255,0.35);font-size:11px;font-family:Arial,sans-serif;">Unsubscribe</a>
+        <a href="${leaveUrl(leave)}" style="color:rgba(255,255,255,0.35);font-size:11px;font-family:Arial,sans-serif;">Unsubscribe</a>
       </td></tr>
     </table>
   </td></tr></table>
@@ -1145,22 +1226,16 @@ function buildEmail({ subject, blocks, issueNumber }) {
       </td></tr>
       <tr><td style="background:#1a1a2e;padding:28px 40px;text-align:center;">
         <p style="color:rgba(255,255,255,0.5);font-size:12px;margin:0 0 8px;font-family:Arial,sans-serif;line-height:1.6;">You're receiving this because you subscribed to Calvary Scribblings.<br/>Calvary Media UK Ltd. · calvaryscribblings.co.uk</p>
-        <a href="https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?token=TOKEN" style="color:rgba(255,255,255,0.35);font-size:11px;font-family:Arial,sans-serif;">Unsubscribe</a>
+        <a href="https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe?t=LEAVE-CODE-GOES-HERE" style="color:rgba(255,255,255,0.35);font-size:11px;font-family:Arial,sans-serif;">Unsubscribe</a>
       </td></tr>
     </table>
   </td></tr></table>
 </body></html>`;
 }
 
-function unsubscribePage(emailOrMessage, success) {
+// An old link after 31 March 2027: a 410, and on to the page's dead-link words.
+function goneLinkPage() {
   return `<!DOCTYPE html>
-<html><head><meta charset="UTF-8"/><title>${success ? "Unsubscribed" : "Error"} · Calvary Scribblings</title>
-<style>*{box-sizing:border-box;margin:0;padding:0;}body{font-family:Georgia,serif;background:#f8f7fc;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;}.card{background:#fff;border-radius:12px;padding:48px 40px;max-width:480px;width:100%;text-align:center;box-shadow:0 4px 24px rgba(107,47,173,0.08);}.logo{color:#6b2fad;font-size:13px;letter-spacing:3px;text-transform:uppercase;font-family:Arial,sans-serif;font-weight:700;margin-bottom:32px;}.icon{font-size:40px;margin-bottom:20px;}h1{color:#1a1a2e;font-size:22px;margin-bottom:12px;}p{color:#666680;font-size:15px;line-height:1.7;margin-bottom:28px;}a{color:#6b2fad;font-family:Arial,sans-serif;font-size:13px;font-weight:600;text-decoration:none;}</style>
-</head><body><div class="card">
-  <div class="logo">Calvary Scribblings</div>
-  <div class="icon">${success ? "✓" : "✕"}</div>
-  <h1>${success ? "You're unsubscribed" : "Something went wrong"}</h1>
-  <p>${success ? `<strong>${emailOrMessage}</strong> has been removed from our weekly newsletter.` : emailOrMessage}</p>
-  <a href="https://calvaryscribblings.co.uk">← Back to Calvary Scribblings</a>
-</div></body></html>`;
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex"/><meta http-equiv="refresh" content="0;url=${LEAVE_PAGE}"/><title>The Friday newsletter</title></head>
+<body><p>This link doesn\u2019t work any more.</p><p><a href="${LEAVE_PAGE}">Calvary Scribblings</a></p></body></html>`;
 }

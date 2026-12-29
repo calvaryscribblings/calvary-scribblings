@@ -63,6 +63,8 @@ export function retryOutcome({ httpStatus, data }) {
   if (still > 0) {
     return { tone: 'partial', message: `Retry sent ${plural(d.sent || 0, 'email', 'emails')}; ${plural(still, 'is', 'are')} still failing.`, retrySendId: null };
   }
+  // SHARE-1: the Worker skips anyone who has left the newsletter since.
+  if (!d.sent && d.skipped) return { tone: 'success', message: 'Nobody was mailed: everyone still waiting has left the newsletter since.', retrySendId: null };
   return { tone: 'success', message: `Retry sent all ${plural(d.sent || 0, 'email', 'emails')}. Everyone on the list now has this issue.`, retrySendId: null };
 }
 

@@ -39,3 +39,38 @@ export async function joinNewsletter({ email, name, place }, { fetchImpl = fetch
     return 'failed';
   }
 }
+
+// SHARE-1 — LEAVING IT. An issue's link opens /newsletter/leave with the reader's code in the fragment,
+// and nothing changes until they press. Ikenna's words, in docs/COPY-RULINGS.md.
+export const LEAVE_URL = 'https://calvary-newsletter.calvarymediauk.workers.dev/unsubscribe';
+
+export const LEAVE_COPY = {
+  label: 'The Friday newsletter',
+  ask: 'Leave the newsletter?',
+  askBody: 'We’ll stop sending it to you. Your Calvary account isn’t affected.',
+  leave: 'Unsubscribe',
+  keep: 'Keep getting it',
+  done: 'You’ve left the newsletter.',
+  doneBody: 'You won’t get it any more. You’re welcome back any time.',
+  dead: 'This link doesn’t work any more.',
+  deadBody: 'Use the Unsubscribe link in our latest newsletter, or write to contact@calvaryscribblings.co.uk and we’ll take you off the list.',
+  home: 'Back to Calvary Scribblings',
+  failed: 'That didn’t go through. Try again in a moment.',
+};
+
+/** The Worker's own query for a page fragment: a code, an older issue's token, or null for neither. */
+export function leaveQuery(fragment) {
+  const f = new URLSearchParams(String(fragment ?? '').replace(/^#/, '')), t = f.get('t'), token = f.get('token');
+  if (t !== null) return /^[0-9a-f]{32}$/.test(t) ? `t=${t}` : null;
+  return token ? `token=${encodeURIComponent(token)}` : null;
+}
+
+/** Take the reader off. → 'done' | 'dead' | 'failed'; it never throws. */
+export async function leaveNewsletter(query, { fetchImpl = fetch } = {}) {
+  try {
+    const res = await fetchImpl(`${LEAVE_URL}?${query}`, { method: 'POST', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(DEADLINE_MS) });
+    return res.ok ? 'done' : res.status === 410 ? 'dead' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}

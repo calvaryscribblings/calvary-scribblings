@@ -12,6 +12,7 @@ export const db = getDatabase(app);
 export const auth = getAuth(app);
 export const SLUG = 'mkt1-invented-tale';
 export const TITLE = 'The Invented Tale';
+export const PICTURE = 'https://firebasestorage.googleapis.com/v0/b/invented.test/o/share-cards%2Fmkt1-invented-tale-pictured%2F0123456789ab.jpg?alt=media&token=invented';
 export const QUOTE = 'The tide keeps what the town forgets.';
 const para = (n) => Array.from({ length: n }, (_, i) => `<p>An invented paragraph ${i + 1}. ${'The tide came in over the stones and went out again. '.repeat(5)}</p>`).join('');
 const cover = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="30"><rect width="20" height="30" fill="#2a3a5a"/></svg>')}`;
@@ -20,7 +21,9 @@ export async function reset(extra = {}) {
   const at = Date.now() - 60000;
   const rec = { title: TITLE, author: 'Ada Fixture', authorUid: 'mkt1author', category: 'short', categoryName: 'Short Stories', subcategory: '', cover, trailerQuote: QUOTE, published: true, publishAt: new Date(at).toISOString(), publishedAtMs: at, date: new Date(at).toDateString() };
   await db.ref().set({
-    cms_stories: { [SLUG]: { ...rec, content: para(6) } }, story_bodies: { [SLUG]: { content: para(6) } },
+    // SHARE-1: two more, in the catalogue only (no index row, so no list shows them). They are here from the
+    // start because a story's layout reads the catalogue once for the life of the server, as a build does.
+    cms_stories: { [SLUG]: { ...rec, content: para(6) }, [`${SLUG}-pictured`]: { ...rec, shareCard: PICTURE }, [`${SLUG}-elsewhere`]: { ...rec, shareCard: 'https://elsewhere.example.test/x.jpg' } }, story_bodies: { [SLUG]: { content: para(6) } },
     cms_stories_index: { [SLUG]: { ...rec, url: `/stories/${SLUG}` } },
     ...extra,
   });

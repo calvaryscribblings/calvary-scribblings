@@ -165,6 +165,22 @@ export function urlPointsAt(url, path) {
   return typeof url === 'string' && url.includes(`/o/${encodeURIComponent(path)}?`);
 }
 
+// ── SHARE-1 — THE SHARED-LINK PICTURE ────────────────────────────────────────────────────
+// share-cards/{slug}/{key}.jpg. The key is made from what the picture is drawn FROM, so a quiet run knows a
+// picture is current without drawing it. Its address is a download URL with its own token, like a cover's.
+export const SHARE_PREFIX = 'share-cards';
+export const shareCardKey = ({ version, title, author, quote, livery, coverHash }) =>
+  sha12(JSON.stringify([version, title, author, quote, livery, coverHash]));
+export const shareCardPath = (slug, key) => `${SHARE_PREFIX}/${slug}/${key}.jpg`;
+export async function uploadShareCard(bucket, path, jpeg) {
+  const t = randomUUID();
+  await bucket.file(path).save(jpeg, {
+    contentType: 'image/jpeg',
+    metadata: { cacheControl: CACHE, metadata: { firebaseStorageDownloadTokens: t } },
+  });
+  return downloadUrl(path, t);
+}
+
 /** Upload the PNG and both WebP rungs into `dir`. Returns the three URLs. */
 export async function uploadCoverSet(bucket, dir, png, sizes) {
   const put = async (path, buf, contentType) => {

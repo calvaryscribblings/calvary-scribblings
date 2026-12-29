@@ -1120,8 +1120,9 @@ export default function AdminPage() {
       // owns them: the words are queued below and moved onto the record by the cover
       // reconciler. They ARE preserved on every save, and that is the intended
       // behaviour rather than a field quietly going missing.
+      // `shareCard` is the shared-link picture's address: the covers job writes it (SHARE-1).
       const PRESERVED_EXPECTED = ['quizMeta', 'pdfUrl', 'reads', 'ageRestricted', 'publishedAtMs',
-        'descriptor', 'descriptorPending', 'hiddenAt'];
+        'descriptor', 'descriptorPending', 'hiddenAt', 'shareCard'];
       const preserved = Object.keys(prev).filter(k => !(k in storyData));
       const unexpected = preserved.filter(k => !PRESERVED_EXPECTED.includes(k));
       if (preserved.length) console.info(`[admin/save] ${slug}: preserved ${preserved.length} field(s) the editor does not own — ${preserved.join(', ')}`);
