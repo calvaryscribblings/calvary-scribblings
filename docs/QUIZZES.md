@@ -34,6 +34,8 @@ have both answered. So a story with no quiz, or a draft, shows no card and nothi
   the page down. QUIZ-3 (29 Dec) put them back; `tests/quiz/no-quiz.spec.mjs` holds them.
 - A fault in the card stays in the card: its place says "This part didn’t load.", with Try again
   (`app/components/FaultBoundary.js`), and the story stays.
+- On a phone (under 600 wide) a `/quizzes` row gives the title the width up to the pill, on up to two lines; then the
+  writer; then one line with the category, the attempts and the Scribbles (ruling 94, WIN-4). From 600 up it is one row.
 - `/quizzes` lists from `cms_stories_index`, plus each listed story's `quizMeta/attemptCount`. It never
   reads `cms_stories` whole. Since WIN-3 it opens with Home's programme banner whenever Home shows it
   (`app/components/ProgramBanner.js`), and a reader who isn't a member sees first the quizzes they can
@@ -241,6 +243,12 @@ edition.
 | error | `submit` failed with 5xx or a network error; Retry sends the same answers again (safe: nothing was written) | `submit` |
 | animation | dial, tier, points, from `result` | none |
 | card, D | the result and "Where you slipped" | `review` |
+
+**How the card looks (WIN-4, rulings 93 and 95, 29 Dec).** Every word is at least 4.5:1 against the card in every
+state, measured on the drawn pixels: labels white at .6, sentences cream at .8. States B and L are not faded; they
+are quiet by their plain border and by having no button. The header, and the strip while a quiz is under way, carry
+the gold ✦; B and L carry `LockIcon` in the same gold (#c9a84c). No emoji. "16 January" never splits.
+`tests/quiz/win4.spec.mjs` holds it.
 
 **The website's card waits** for the page's gate to answer for this reader, as it waits for the read, so
 Begin Quiz never shows and then goes. While an edition is open it also asks `status` before it draws (and
@@ -555,7 +563,7 @@ undated one, as if it had opened at 00:00 London today.
   nothing: no edition attempt is possible before the opening." Wording is his.
 
 **The card's pill** (QUIZ-2.1, measured on the emulator card, Chromium). The pill is the last item of
-the header row (📚, TEST YOUR READING, Take the Quiz, the pill) and follows the title at a 0.6rem gap:
+the header row (📚, a gold ✦ since WIN-4, TEST YOUR READING, Take the Quiz, the pill) and follows the title at a 0.6rem gap:
 9 px at 1024, 10 px at 390. Nothing anchors it to the card's right inset. At 1024 the card is 204–820
 and the pill 530–624 (196 px inside the card's edge, 172 px inside its 24 px padding). At 390 the
 card is 32–358 and the pill 239–333 (25 px inside the edge, 1 px inside the padding) only because the

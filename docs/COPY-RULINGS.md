@@ -973,3 +973,13 @@ Kept in `app/lib/editionWords.js`, which holds no price, prize or money: the app
 - **90, the marking email:** busy goes out at most once an hour while an edition is open, once a day outside one.
 - **91, the edition's page,** under the prizes and only while it is open: "Take a quiz".
 - **92, the links page,** first row until the edition closes: "Winter reading edition · 2–16 January".
+
+## 29 Dec 2026 (Ikenna): WIN-4, readable, lined up, and no emoji (rulings 93–96)
+
+No words change except where one is named here.
+
+- **93, the quiz card:** every word at least 4.5:1 in every state. The locked and unread cards are no longer faded. "16 January" stays on one line.
+- **94, /quizzes on a phone:** the title has the row's width up to the pill, on up to two lines; then the writer; then the category, the attempts and the Scribbles.
+- **95, the quiz card has no emoji:** the gold ✦ for the books, the drawn gold lock for the padlock, and nothing before "Badge Earned".
+- **96, the links page:** "Membership — open the archive", without its arrow. Every row is one line from 320 up, with its capitals in the middle.
+- **His rule of 4 September, on the other readers' pages:** drawn icons, no emoji. "Continue where you left off" loses its island. ✦ ❦ ❖ ⚜ ♥ ♪ ✓ ✗ are type and stay. `tests/ci/no-emoji.test.mjs` holds it.
