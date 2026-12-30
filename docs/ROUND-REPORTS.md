@@ -28,6 +28,10 @@ Newest first. Prepend each new report; never replace an old one.
   one-essay quiz. The tiers at 11 marks were already right, and are now held. Mutants:
   `tests/quiz/win-4-1-mutations.mjs`.
 
+- **One for Ikenna.** One of the 164 has 15 questions, not 10: it was made at the reader-mode size but is stored as
+  a story's quiz. It had three essays and now has one, so it is 16 marks. Its questions were not touched.
+- **GitHub's checks on `5ec4f7e1`:** both green, the /links harness included.
+
 ## WIN-4: the pages Winter sends people to (29 Dec 2026)
 
 Rulings 93–96, and Ikenna's no-emoji rule on the other readers' pages. One merge; revert it to undo the round. Look
