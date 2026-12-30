@@ -17,11 +17,20 @@ Newest first. Prepend each new report; never replace an old one.
   both records, the others go whole to `cms_quiz_answers/{slug}/setAsideEssays`, in one update. The dry run
   on 30 Dec: 168 records, 4 of them reader mode; 164 story quizzes, all approved, all to change; 165 essays
   to set aside (one quiz had three); none unsafe.
+- **Live.** Merge `5ec4f7e1`, served 01:02 London on 30 Dec. Then the script, applied at 01:02: 492 paths, backed
+  up and verified first. Before: 0 of 164 story quizzes had one essay. After: 164 of 164, in both records, with
+  165 essays set aside. A second run found nothing to change.
+- **The script stays until Winter closes on 16 January,** then goes to `scripts/RETIRED-SCRIPTS.md`. A quiz page
+  a founder opened before the change and saves after it would put a second essay back; a dry run shows that.
 - **A miss of WIN-4's.** `tests/membership/links.spec.mjs` still expected the Membership row's arrow, so
   "reader tests" went red on `d29e78af`. The page was right. The test and the copy deck now match ruling 96.
 - **Proofs.** Red first: the generator's check and prompt, the fallback, the strip, and two answers sent to a
   one-essay quiz. The tiers at 11 marks were already right, and are now held. Mutants:
   `tests/quiz/win-4-1-mutations.mjs`.
+
+- **One for Ikenna.** One of the 164 has 15 questions, not 10: it was made at the reader-mode size but is stored as
+  a story's quiz. It had three essays and now has one, so it is 16 marks. Its questions were not touched.
+- **GitHub's checks on `5ec4f7e1`:** both green, the /links harness included.
 
 ## WIN-4: the pages Winter sends people to (29 Dec 2026)
 
