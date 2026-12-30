@@ -79,6 +79,8 @@ can open the whole story now.** One function decides it for the server and the c
   mode has 15 and 3. Take the numbers from the record (`mcqs`, `essays`), never from this line. With one
   essay, the website's form drops the "Essay 1" label, because its heading already says "1 Essay".
 - `cms_quiz_answers/{slug}/setAsideEssays` holds the essays ruling 103 took off, whole. Nothing reads it.
+- One story's quiz was made with 15 questions. Ruling 105 (30 Dec 2026) cut it to its first ten, in their order. The
+  other five are whole at `cms_quiz_answers/{slug}/setAsideQuestions`, which nothing reads either.
 - Founders generate a quiz with `/api/generate-quiz`. They save and approve it in `/admin/quizzes`,
   which writes the two nodes split, in one update (`app/lib/quizSplit.js`).
 
@@ -137,7 +139,8 @@ characters.
 Request: `{ action: 'submit', slug, mcqAnswers, essayAnswers }`.
 
 - `mcqAnswers` has one option index per question, in order, each a whole number inside that
-  question's options.
+  question's options. **Any beyond the quiz's own number of questions are dropped** before the check (ruling 105),
+  so a page or an app opened while a quiz had fifteen can still submit after it has ten. Too few is refused.
 - `essayAnswers` has one string per essay, at least 30 characters after trimming and at most 6,000.
   **Any answers beyond the quiz's own number of essays are dropped** before that check, and are neither
   marked nor saved (ruling 103), so a copy of the app that still shows two essays can submit. Too few is
@@ -255,6 +258,15 @@ state, measured on the drawn pixels: labels white at .6, sentences cream at .8. 
 are quiet by their plain border and by having no button. The header, and the strip while a quiz is under way, carry
 the gold ✦; B and L carry `LockIcon` in the same gold (#c9a84c). No emoji. "16 January" never splits.
 `tests/quiz/win4.spec.mjs` holds it.
+
+**Inside the quiz (WIN-4.2, ruling 101, 30 Dec).** The same floor and the same inks (`app/lib/quizInk.js`) on the check,
+the questions, the result and `/quizzes`; a disabled button is exempt. What went wrong is written in #f87171. The result
+"breathes" no lower than .9, and the light over "Marking your answers…" no lower than .6, for the same floor.
+
+- **The strip,** under 600 wide: the ✦ and "Quiz in progress" on one line, and what is under way on one line under it,
+  from the left edge of "Quiz in progress". From 600 up, one line, as it was.
+- **The guidelines:** a line for each tier at every width, no dots. Cancel is as wide as Begin when it stands under it.
+- `tests/quiz/win42.spec.mjs` holds these.
 
 **The website's card waits** for the page's gate to answer for this reader, as it waits for the read, so
 Begin Quiz never shows and then goes. While an edition is open it also asks `status` before it draws (and

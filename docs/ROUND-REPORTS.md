@@ -4,6 +4,23 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-4.2: the screens inside the quiz, and the quiz with fifteen questions (rulings 101, 105, 30 Dec 2026)
+
+One merge; revert it to undo the site. The questions are undone with `scripts/safety/restore.mjs` and the backup named below.
+
+- **Readable.** The check, the questions, the result and /quizzes are on WIN-4's floor and inks, now in
+  `app/lib/quizInk.js`. Beyond the brief's list, for the same floor: the unselected filters on /quizzes, the light over
+  "Marking your answers…" (its dark end was .3), and the pulse of the tier's name (Bronze fell under 4.5 at its faintest).
+- **The strip** (`QuizCard.js`): two lines from one left edge under 600. **The guidelines**
+  (`QuizGuidelinesModal.js`): a line for each tier; Cancel fills its line when it wraps. At 320 Begin was 17 wider than
+  its box; its side padding gives way under 346. **Six apostrophes** are curly.
+- **The old exercise** (`page-client.js`): "Essay pending review" is held at 32, its icon and words in the middle.
+- **Fifteen to ten.** `functions/api/quiz.js` drops answers beyond the quiz's own number before the check, as for the
+  essays. `scripts/quizzes/ten-questions.mjs`, through the guard, writes only when it finds exactly one.
+- **Proofs.** `tests/quiz/win42.spec.mjs` (drawn pixels, real faces), `ten-questions.emulator.test.mjs`,
+  `ten-questions-script.emulator.test.mjs`, `tests/ci/quiz-words.test.mjs`; red on the old code first. Mutants:
+  `tests/quiz/win-4-2-mutations.mjs`. Pictures: `review/win-4-2`, never merged.
+
 ## WIN-4.1: a story's quiz has one essay (ruling 103, 30 Dec 2026)
 
 - **The site.** `functions/api/generate-quiz.js` asks for 10 questions and 1 essay for a story, about one

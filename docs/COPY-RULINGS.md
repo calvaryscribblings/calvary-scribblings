@@ -988,3 +988,9 @@ No words change except where one is named here.
 
 - **103, a story's quiz has 10 questions and one essay.** The card: "10 questions + 1 essay. One attempt. Test your close reading." The strip while it's under way: "10 questions + 1 essay". In the form, the heading "1 Essay" and no "Essay 1" under it.
 - **What the essay asks:** about one person, object or moment in the story, and what it does there.
+
+## 30 Dec 2026 (Ikenna): WIN-4.2, inside the quiz (rulings 101 and 105)
+
+- **101, the screens inside the quiz** read as the card does: every word at least 4.5:1. "Please write at least 30 characters." and the failed check's heading stay red (#f87171). On a phone the strip is "Quiz in progress" over "Comprehension check". Before you begin, each tier has its own line, without the dots, and Cancel is as wide as Begin when it is under it.
+- **Six apostrophes, curly:** "wasn’t quite right", "it’s strict", "Don’t paraphrase", "This isn’t a race", "didn’t show enough close reading", "That’s not quite the word". No other word changes.
+- **105, the one story quiz with fifteen questions** keeps its first ten. The other five are set aside whole.

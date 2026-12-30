@@ -149,15 +149,18 @@ test('/quizzes: every word outside the rows is 4.5:1 or better: loading, empty, 
   const list = '[data-quizzes]'; const rows = '.qzr, .qzs-banner';
   const mark = () => page.getByRole('heading', { name: 'Quizzes', exact: true }).evaluate((h) => h.parentElement.parentElement.setAttribute('data-quizzes', ''));
   await seed({ at: LONG_AGO });
-  let hold = true;
-  await page.routeWebSocket(/:9000\//, (ws) => { if (!hold) ws.connectToServer(); });
-  await page.route(/:9000\//, (r) => (hold ? r.abort() : r.continue()));
+  // A database that never answers, on the first page load only.
+  await page.addInitScript(() => { 
+    if (sessionStorage.getItem('answers')) return;
+    const Real = window.WebSocket; class Silent extends EventTarget { send() {} close() {} }
+    window.WebSocket = function WebSocket(url, ...rest) { return /:9000\//.test(url) ? new Silent() : new Real(url, ...rest); };
+  });
   await open(page, context, { path: '/quizzes' });
   await expect(page.locator('[data-quizzes-loading]')).toBeVisible({ timeout: 180000 });
   await expect(page.getByRole('heading', { name: 'Quizzes', exact: true })).toBeVisible();
   await settle(page); await mark();
   await readable(page, 'loading', list, rows);
-  hold = false;
+  await page.evaluate(() => sessionStorage.setItem('answers', '1'));
   await page.reload();
   await expect(page.getByText('Sign in to track your progress')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('[data-quizzes-archive]')).toBeVisible();
