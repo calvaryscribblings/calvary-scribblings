@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import GrowTextarea from './GrowTextarea';
+import { LABEL_INK, WRONG_INK } from '../lib/quizInk';
 
 const MIN_ESSAY_CHARS = 30;
 
@@ -102,7 +103,7 @@ export default function QuizMain({ quizData, onSubmit }) {
               <div style={{
                 fontSize: '0.74rem',
                 fontWeight: 500,
-                color: 'rgba(255,255,255,0.25)',
+                color: LABEL_INK,
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 letterSpacing: '0.1em',
                 marginBottom: '0.75rem',
@@ -181,7 +182,7 @@ export default function QuizMain({ quizData, onSubmit }) {
                 <div style={{
                   fontSize: '0.74rem',
                   fontWeight: 500,
-                  color: 'rgba(255,255,255,0.25)',
+                  color: LABEL_INK,
                   fontFamily: 'Cormorant Garamond, Georgia, serif',
                   letterSpacing: '0.1em',
                   marginBottom: '0.75rem',
@@ -237,7 +238,7 @@ export default function QuizMain({ quizData, onSubmit }) {
                 <div style={{
                   fontSize: '0.78rem',
                   fontWeight: 500,
-                  color: 'rgba(220,38,38,0.7)',
+                  color: WRONG_INK,
                   fontFamily: 'Cormorant Garamond, Georgia, serif',
                   marginTop: '0.4rem',
                 }}>

@@ -139,6 +139,8 @@ function AuthorHandleLink({ handle, style }) {
 
 // ── Exercise Section ──────────────────────────────────────────────────────────
 const WAITING = { display: 'inline-flex', alignItems: 'center', gap: '0.35rem' };
+/** The icon is taller than the words: the box is held at 32, and both sit in its middle. */
+const WAITING_BOX = { display: 'flex', alignItems: 'center', height: 32, boxSizing: 'border-box', lineHeight: 1, whiteSpace: 'nowrap', flexShrink: 0 };
 function ExerciseSection({ slug }) {
   const [user, setUser] = useState(null);
   const [exercise, setExercise] = useState(null);
@@ -242,7 +244,7 @@ function ExerciseSection({ slug }) {
             <div style={{ fontSize: '0.8rem', fontWeight: 500, color: '#888', fontFamily: 'Cormorant Garamond, Georgia, serif' }}>{exercise.length} question{exercise.length !== 1 ? 's' : ''} · Up to {exercise.reduce((s, q) => s + q.points, 0)} Scribbles</div>
           </div>
           {submitted && (
-            <div style={{ background: 'rgba(107,47,173,0.1)', border: '1px solid rgba(107,47,173,0.25)', borderRadius: 8, padding: '0.4rem 0.9rem', fontSize: '0.8rem', color: '#6b2fad', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 600 }}>
+            <div style={{ background: 'rgba(107,47,173,0.1)', border: '1px solid rgba(107,47,173,0.25)', borderRadius: 8, padding: '0.4rem 0.9rem', fontSize: '0.8rem', color: '#6b2fad', fontFamily: 'Cormorant Garamond, Georgia, serif', fontWeight: 600, ...(submission.status === 'pending_review' ? WAITING_BOX : null) }}>
               {submission.status === 'pending_review' ? <span style={WAITING}><HourglassIcon /> Essay pending review</span> : `✓ ${submission.totalScore} Scribbles earned`}
             </div>
           )}

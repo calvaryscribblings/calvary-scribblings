@@ -76,7 +76,7 @@ const CHANGED = [
   ["1", "app/lib/squarePostBody.js", "The replies below are not theirs to remove.", "The replies below aren’t theirs to remove.", 1],
   ["1", "app/components/SeasonBoard.js", "The board could not be loaded just now.", "The board couldn’t be loaded just now.", 1],
   ["1", "app/voices/[slug]/page-client.js", "This voice has not been gathered yet.", "This voice hasn’t been gathered yet.", 1],
-  ["1", "app/components/QuizGuidelinesModal.js", "comprehension check — and it is strict.", "comprehension check — and it&apos;s strict.", 1],
+  ["1", "app/components/QuizGuidelinesModal.js", "comprehension check — and it is strict.", "comprehension check — and it’s strict.", 1],
   ["1", "app/delete-account/page.js", "address and we will process your deletion request.", "address and we&apos;ll process your deletion request.", 1],
   ["2", "app/age-verified/page.js", "'Something Went Wrong'", "'Something went wrong.'", 1],
   ["2", "app/bookstore/not-found.js", "title: 'This book isn’t on the shelf',", "title: 'This book isn’t on the shelf.',", 1],

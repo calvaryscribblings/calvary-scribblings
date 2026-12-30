@@ -20,7 +20,8 @@ export const WIDTHS = [360, 390, 820];
 const FAKE = 'https://quiz1card.test';
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const ENV = { NEXT_PUBLIC_FIREBASE_API_KEY: 'test-api-key', ANTHROPIC_API_KEY: 'stub', FIREBASE_CLIENT_EMAIL: 'svc@example.iam.gserviceaccount.com', FIREBASE_PRIVATE_KEY: privateKey, FIREBASE_DATABASE_URL: FAKE };
-export const marker = { calls: 0 };
+/** `hardball`: whether the stand-in passes the comprehension check. */
+export const marker = { calls: 0, hardball: true };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input instanceof Request ? input.url : input);
@@ -29,7 +30,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.startsWith('https://api.anthropic.com/')) {
     marker.calls++;
     const essays = /Essay 1:/.test(JSON.parse(init.body).messages[0].content);
-    return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'evaluate_answers', input: essays ? { essays: [{ score: 1 }] } : { hardball: { passed: true } } }] }), { status: 200 });
+    return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'evaluate_answers', input: essays ? { essays: [{ score: 1 }] } : { hardball: { passed: marker.hardball } } }] }), { status: 200 });
   }
   if (url.startsWith(FAKE)) {
     const u = new URL(url);
