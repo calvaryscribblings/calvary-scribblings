@@ -7,6 +7,7 @@
 //   mcqs[i]     { correctAnswer, explanation }
 //   hardball    { keywords, minMatches }
 //   essays[i]   { keywordPool, requiredMatches }
+//   setAsideEssays   the essays ruling 103 took off a story's quiz, whole. Nothing reads them.
 //
 // helperText stays public: QuizHardball shows it to the reader under the question.
 //
@@ -48,6 +49,18 @@ export function splitQuiz(quiz) {
     answers.essays = list(q.essays).map((e) => pick(e, ESSAY_ANSWER_FIELDS));
   }
   return { public: pub, answers };
+}
+
+/**
+ * What the founders' page writes when it saves a quiz: the public record whole, and the three parts of the
+ * private record a quiz owns, one path each. cms_quiz_answers/{slug}/setAsideEssays (the essays ruling 103
+ * took off, scripts/quizzes/one-essay.mjs) is nobody's to write here, so a save leaves it where it is.
+ */
+export function quizSavePaths(slug, quiz) {
+  const { public: pub, answers } = splitQuiz(quiz);
+  const paths = { [`cms_quizzes/${slug}`]: pub };
+  for (const part of ['mcqs', 'hardball', 'essays']) paths[`cms_quiz_answers/${slug}/${part}`] = answers[part] ?? null;
+  return paths;
 }
 
 /** The whole quiz again, from its two halves. Answers win over anything left in the public half. */

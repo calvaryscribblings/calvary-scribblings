@@ -4,6 +4,25 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-4.1: a story's quiz has one essay (ruling 103, 30 Dec 2026)
+
+- **The site.** `functions/api/generate-quiz.js` asks for 10 questions and 1 essay for a story, about one
+  person, object or moment and what it does there, and warns at none or two. Reader mode stays 15 and 3.
+  The card's fallback is 1, the strip says "1 essay", and a lone essay has no "Essay 1" label.
+- **Old pages and apps.** `functions/api/quiz.js` drops answers beyond the quiz's own number before the
+  check. They are neither marked nor saved. Too few is still refused.
+- **The founders' page.** It wrote the private record whole on every save, which would have wiped the essays
+  set aside. It now writes only the three parts a quiz owns (`quizSavePaths`, `app/lib/quizSplit.js`).
+- **The quizzes there already.** `scripts/quizzes/one-essay.mjs`, through the guard: the first essay stays in
+  both records, the others go whole to `cms_quiz_answers/{slug}/setAsideEssays`, in one update. The dry run
+  on 30 Dec: 168 records, 4 of them reader mode; 164 story quizzes, all approved, all to change; 165 essays
+  to set aside (one quiz had three); none unsafe.
+- **A miss of WIN-4's.** `tests/membership/links.spec.mjs` still expected the Membership row's arrow, so
+  "reader tests" went red on `d29e78af`. The page was right. The test and the copy deck now match ruling 96.
+- **Proofs.** Red first: the generator's check and prompt, the fallback, the strip, and two answers sent to a
+  one-essay quiz. The tiers at 11 marks were already right, and are now held. Mutants:
+  `tests/quiz/win-4-1-mutations.mjs`.
+
 ## WIN-4: the pages Winter sends people to (29 Dec 2026)
 
 Rulings 93–96, and Ikenna's no-emoji rule on the other readers' pages. One merge; revert it to undo the round. Look

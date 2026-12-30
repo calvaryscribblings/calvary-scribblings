@@ -983,3 +983,8 @@ No words change except where one is named here.
 - **95, the quiz card has no emoji:** the gold ✦ for the books, the drawn gold lock for the padlock, and nothing before "Badge Earned".
 - **96, the links page:** "Membership — open the archive", without its arrow. Every row is one line from 320 up, with its capitals in the middle.
 - **His rule of 4 September, on the other readers' pages:** drawn icons, no emoji. "Continue where you left off" loses its island. ✦ ❦ ❖ ⚜ ♥ ♪ ✓ ✗ are type and stay. `tests/ci/no-emoji.test.mjs` holds it.
+
+## 30 Dec 2026 (Ikenna): WIN-4.1, one essay (ruling 103)
+
+- **103, a story's quiz has 10 questions and one essay.** The card: "10 questions + 1 essay. One attempt. Test your close reading." The strip while it's under way: "10 questions + 1 essay". In the form, the heading "1 Essay" and no "Essay 1" under it.
+- **What the essay asks:** about one person, object or moment in the story, and what it does there.
