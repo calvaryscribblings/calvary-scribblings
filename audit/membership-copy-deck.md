@@ -258,6 +258,6 @@ The membership entry joins the existing link list at `/links`, behind a flag mir
 > **Membership** — opens 30 September. Read the tiers → {{not-asserted: ships on /links, not /membership}}
 
 **Post-launch entry**
-> **Membership** — open the archive → {{not-asserted: ships on /links, not /membership}}
+> **Membership** — open the archive {{not-asserted: ships on /links, not /membership}}
 
 Both point at `/membership`. Order in the list: below the Book Store entry, above the socials.

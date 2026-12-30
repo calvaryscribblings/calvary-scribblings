@@ -25,10 +25,11 @@ const LAUNCHED = /const MEMBERSHIP_LAUNCHED = (true|false);/
 if (!LAUNCHED) throw new Error('app/links/page.js no longer declares MEMBERSHIP_LAUNCHED as a boolean');
 const STATE = process.env.MEMBERSHIP_STATE || (LAUNCHED === 'true' ? 'post' : 'pre');
 
-// The deck's two entries (§10), verbatim. The em dash and the arrow are part of the string.
+// The deck's two entries (§10), verbatim. The em dash is part of the string. The post-launch
+// entry lost its arrow in WIN-4 (ruling 96), so the match is to the end of the row.
 const ENTRY = {
   pre: `Membership — opens ${LAUNCH_DATE_LABEL}. Read the tiers →`,
-  post: 'Membership — open the archive →',
+  post: 'Membership — open the archive',
 };
 
 test(`the membership entry renders its ${STATE}-launch wording`, async ({ page }) => {
@@ -40,7 +41,7 @@ test(`the membership entry renders its ${STATE}-launch wording`, async ({ page }
   await expect(membership).toHaveCount(1);
   // Normalised: the JSX splits the label across a <strong> and text nodes, so the assertion is
   // on the row's visible text with whitespace collapsed, not on its markup.
-  await expect(membership).toHaveText(new RegExp(ENTRY[STATE].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await expect(membership).toHaveText(new RegExp(ENTRY[STATE].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'));
 
   // The other state's wording must be absent — the flag picks one, never both.
   const other = STATE === 'pre' ? ENTRY.post : ENTRY.pre;
