@@ -19,7 +19,13 @@ One merge; revert it to undo the site. The questions are undone with `scripts/sa
   essays. `scripts/quizzes/ten-questions.mjs`, through the guard, writes only when it finds exactly one.
 - **Proofs.** `tests/quiz/win42.spec.mjs` (drawn pixels, real faces), `ten-questions.emulator.test.mjs`,
   `ten-questions-script.emulator.test.mjs`, `tests/ci/quiz-words.test.mjs`; red on the old code first. Mutants:
-  `tests/quiz/win-4-2-mutations.mjs`. Pictures: `review/win-4-2`, never merged.
+  `tests/quiz/win-4-2-mutations.mjs`, 32 of 32 caught. Pictures: `review/win-4-2`, never merged.
+- **Live.** Merge `46490930`, served 04:30 London on 30 Dec. Then the script, applied at 04:30: 3 paths, backed up under
+  `guard/quiz-ten-questions/2026-12-30T04-30-59-261Z-4757c6/`. Before: 163 of 164 story quizzes had ten questions and one
+  had fifteen. After: 164 of 164, five set aside whole. A second run found nothing to change; every other quiz, and the
+  rest of this one, compared the same before and after.
+- **The script stays until Winter closes on 16 January,** then goes to `scripts/RETIRED-SCRIPTS.md` with
+  `one-essay.mjs`: a quiz page a founder opened before the change and saves after it would put fifteen back.
 
 ## WIN-4.1: a story's quiz has one essay (ruling 103, 30 Dec 2026)
 
