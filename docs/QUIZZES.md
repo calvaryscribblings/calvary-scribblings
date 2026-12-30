@@ -75,7 +75,10 @@ can open the whole story now.** One function decides it for the server and the c
 - The app reads `cms_quizzes/{slug}` directly to draw the questions.
 - RTDB may return `mcqs` and `essays` as objects keyed `"0"`, `"1"`…; read them by position.
 - `helperText` is a hint shown under the hardball question.
-- Story mode has 10 multiple-choice questions and 2 essays; reader mode has 15 and 3.
+- **Story mode has 10 multiple-choice questions and 1 essay** (ruling 103, 30 Dec 2026; it was 2). Reader
+  mode has 15 and 3. Take the numbers from the record (`mcqs`, `essays`), never from this line. With one
+  essay, the website's form drops the "Essay 1" label, because its heading already says "1 Essay".
+- `cms_quiz_answers/{slug}/setAsideEssays` holds the essays ruling 103 took off, whole. Nothing reads it.
 - Founders generate a quiz with `/api/generate-quiz`. They save and approve it in `/admin/quizzes`,
   which writes the two nodes split, in one update (`app/lib/quizSplit.js`).
 
@@ -136,6 +139,9 @@ Request: `{ action: 'submit', slug, mcqAnswers, essayAnswers }`.
 - `mcqAnswers` has one option index per question, in order, each a whole number inside that
   question's options.
 - `essayAnswers` has one string per essay, at least 30 characters after trimming and at most 6,000.
+  **Any answers beyond the quiz's own number of essays are dropped** before that check, and are neither
+  marked nor saved (ruling 103), so a copy of the app that still shows two essays can submit. Too few is
+  still refused (400 `bad_request`).
 - It is allowed only after a passed hardball (`stage: 'main'`).
 
 ```jsonc
@@ -145,7 +151,7 @@ Request: `{ action: 'submit', slug, mcqAnswers, essayAnswers }`.
     "tier": "gold",             // "platinum" | "gold" | "silver" | "bronze" | null
     "label": "Gold",
     "pointsAwarded": 45,        // what this attempt is worth by the tier table
-    "mcqScore": 9, "essayScore": 2, "totalPercent": 91.67,
+    "mcqScore": 9, "essayScore": 1, "totalPercent": 90.91,
     "attemptIndex": 1,          // the hardball try it passed on
     "evaluator": "claude-sonnet-4-6", "fallback": false, "fallbackReason": null,
     "essayEvals": [ { "score": 1, "reasoning": "…", "strengths": "…", "gaps": "…" } ]
@@ -269,6 +275,10 @@ draws without the edition's lines if there is no answer in 6 seconds). The words
   | Silver | 80% | 40 | 80 |
   | Bronze | 60% | 25 | 70 |
   | none | below 60% | 0 | 0 |
+
+- A story's quiz is 11 marks, and the essay is one of them: none wrong is Platinum, one Gold, two Silver,
+  three or four Bronze, five none. At 12 marks it was the same.
+- A result earned while a quiz had two essays keeps its two answers, its `essayScore` and its points.
 
 **Which reads open it:** §1. A quiz begun before the story locked can be finished after.
 
