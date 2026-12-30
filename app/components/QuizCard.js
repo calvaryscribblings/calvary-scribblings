@@ -991,7 +991,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
               background: 'rgba(107,47,173,0.06)',
             }}>
               {/* Under 600 the two halves have a line each, from one left edge (ruling 101). */}
-              <style>{`.qz-strip { display: flex; align-items: center; gap: 0.6rem; } .qz-strip > span { white-space: nowrap; } .qz-strip > :last-child { margin-left: auto; }
+              <style>{`.qz-strip { display: flex; align-items: center; gap: 0.6rem; } .qz-strip > :last-child { margin-left: auto; }
                 @media (max-width: 599px) { .qz-strip { display: grid; grid-template-columns: auto 1fr; gap: 2px 0.6rem; } .qz-strip > :last-child { grid-column: 2; margin-left: 0; } }`}</style>
               <Star size="0.9rem" />
               <span style={{
