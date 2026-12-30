@@ -11,7 +11,7 @@ const CARD = page('every word on the card'), LIST = page('the quizzes list'), LI
 
 const mutants = [
   { id: 'C1', name: 'the locked and unread cards faded again', file: C, from: "        background: 'rgba(255,255,255,0.02)',\n      }}>\n        {headerLine}", to: "        background: 'rgba(255,255,255,0.02)', opacity: 0.6,\n      }}>\n        {headerLine}", suite: CARD },
-  { id: 'C2', name: 'labels as faint as they were', file: C, from: "const LABEL_INK = 'rgba(255,255,255,0.6)'", to: "const LABEL_INK = 'rgba(255,255,255,0.35)'", suite: CARD },
+  { id: 'C2', name: 'labels as faint as they were', file: 'app/lib/quizInk.js', from: "const LABEL_INK = 'rgba(255,255,255,0.6)'", to: "const LABEL_INK = 'rgba(255,255,255,0.35)'", suite: CARD },
   { id: 'C3', name: 'the padlock not gold', file: C, from: '<LockIcon size={16} color={GOLD} />', to: '<LockIcon size={16} />', suite: CARD },
   { id: 'C4', name: 'the strip’s words as faint as they were', file: C, from: "fontSize: '0.88rem',\n                color: SENTENCE_INK", to: "fontSize: '0.88rem',\n                color: 'rgba(240,234,216,0.3)'", suite: page('while a quiz is under way') },
   { id: 'C5', name: '16 January can split', file: C, from: '{wholeDate(w.after)}', to: '{w.after}', suite: page('never splits') },

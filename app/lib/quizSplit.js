@@ -8,6 +8,7 @@
 //   hardball    { keywords, minMatches }
 //   essays[i]   { keywordPool, requiredMatches }
 //   setAsideEssays   the essays ruling 103 took off a story's quiz, whole. Nothing reads them.
+//   setAsideQuestions   the same, for the five questions ruling 105 took off the one quiz that had fifteen.
 //
 // helperText stays public: QuizHardball shows it to the reader under the question.
 //
@@ -53,8 +54,8 @@ export function splitQuiz(quiz) {
 
 /**
  * What the founders' page writes when it saves a quiz: the public record whole, and the three parts of the
- * private record a quiz owns, one path each. cms_quiz_answers/{slug}/setAsideEssays (the essays ruling 103
- * took off, scripts/quizzes/one-essay.mjs) is nobody's to write here, so a save leaves it where it is.
+ * private record a quiz owns, one path each. setAsideEssays and setAsideQuestions (what rulings
+ * 103 and 105 took off, scripts/quizzes/) are nobody's to write here, so a save leaves them where they are.
  */
 export function quizSavePaths(slug, quiz) {
   const { public: pub, answers } = splitQuiz(quiz);

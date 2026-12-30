@@ -199,7 +199,7 @@ export default function QuizzesPage() {
 
           <div style={{ marginBottom: '2rem', visibility: hydrated ? 'visible' : 'hidden' }}>
             <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: '#fff', margin: '0 0 0.4rem' }}>Quizzes</h1>
-            <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.45)', margin: 0 }}>
+            <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.6)', margin: 0 }}>
               Test your comprehension. Earn Scribbles.
             </p>
           </div>
@@ -210,7 +210,7 @@ export default function QuizzesPage() {
                 <button key={f} onClick={() => setFilter(f)} style={{
                   border: filter === f ? '1px solid rgba(167,139,250,0.6)' : '1px solid rgba(255,255,255,0.1)',
                   background: filter === f ? 'rgba(124,58,237,0.2)' : 'transparent',
-                  color: filter === f ? '#c4b5fd' : 'rgba(255,255,255,0.45)',
+                  color: filter === f ? '#c4b5fd' : 'rgba(255,255,255,0.6)',
                   borderRadius: 20, padding: '0.35rem 1rem',
                   fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
                   letterSpacing: '0.04em', fontFamily: 'inherit',
@@ -225,11 +225,11 @@ export default function QuizzesPage() {
           {storiesRead.phase === 'failed' && !storiesRead.data ? (
             <Unavailable kind={storiesRead.failure} onRetry={storiesRead.retry} refreshing={storiesRead.refreshing} subject="the quizzes" />
           ) : stories === null ? (
-            <div data-quizzes-loading style={{ color: 'rgba(255,255,255,0.25)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
+            <div data-quizzes-loading style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
               Loading…
             </div>
           ) : visible.length === 0 ? (
-            <div style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
+            <div style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.88rem', textAlign: 'center', paddingTop: '3rem' }}>
               {filter === 'completed' ? 'No completed quizzes yet' :
                filter === 'unattempted' ? 'All quizzes attempted' :
                'No quizzes available'}
@@ -240,7 +240,7 @@ export default function QuizzesPage() {
               {groups.archive.length > 0 && (
                 <div data-quizzes-archive style={{ margin: groups.first.length ? '1.75rem 0 0.4rem' : '0 0 0.4rem' }}>
                   <h2 style={{ fontFamily: LABEL, fontSize: 11, lineHeight: '16px', letterSpacing: '0.24em', textTransform: 'uppercase', color: '#c9a84c', fontWeight: 400, margin: 0 }}>{ARCHIVE_QUIZZES.label}</h2>
-                  <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.45)', margin: '0.4rem 0 0' }}>{ARCHIVE_QUIZZES.line}</p>
+                  <p style={{ fontSize: '0.88rem', color: 'rgba(255,255,255,0.6)', margin: '0.4rem 0 0' }}>{ARCHIVE_QUIZZES.line}</p>
                 </div>
               )}
               {groups.archive.map(renderRow)}
@@ -249,7 +249,7 @@ export default function QuizzesPage() {
 
           {!user && stories !== null && stories.length > 0 && (
             <div style={{ textAlign: 'center', marginTop: '2.5rem' }}>
-              <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: '0.85rem', marginBottom: '0.85rem' }}>
+              <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '0.85rem', marginBottom: '0.85rem' }}>
                 Sign in to track your progress
               </p>
               <button onClick={() => setShowAuth(true)} style={{

@@ -10,6 +10,7 @@ import QuizMain from './QuizMain';
 import QuizResultAnimation from './QuizResultAnimation';
 import { useOpenQuizEdition } from '../lib/useContestPhase';
 import { readCounts } from '../lib/quizAttempt';
+import { LABEL_INK, SENTENCE_INK, GOLD } from '../lib/quizInk';
 import { LockIcon } from './seriesNotes/Parts';
 import { seasonOf, editionHref, countsLine, scoreLineFor, LOCKED_QUIZ_LINE } from '../lib/editionWords';
 
@@ -53,11 +54,8 @@ function formatCount(n) {
   return n.toLocaleString('en-GB');
 }
 
-// WIN-4, ruling 93: every word on the card is at least 4.5:1 against it, in every state. LABEL_INK is for labels
-// and small print, SENTENCE_INK for sentences. The house star and the padlock stand where emoji stood (95).
-const LABEL_INK = 'rgba(255,255,255,0.6)';
-const SENTENCE_INK = 'rgba(240,234,216,0.8)';
-const GOLD = '#c9a84c';
+// WIN-4, ruling 93: every word on the card is at least 4.5:1 against it, in every state (the inks are
+// app/lib/quizInk.js). The house star and the padlock stand where emoji stood (95).
 const Star = ({ size }) => <span aria-hidden="true" style={{ fontSize: size, lineHeight: 1, color: GOLD }}>✦</span>;
 /** "16 January" never splits across two lines: its space doesn't break. */
 const wholeDate = (words) => words.replace(/(\d) (?=\p{L})/gu, '$1\u00a0');
@@ -502,7 +500,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
               margin: '0 0 0.85rem',
               lineHeight: 1.65,
             }}>
-              The close-reading gate at the start of this quiz wasn't quite right — twice. The quiz closes after that, by design.
+              The close-reading gate at the start of this quiz wasn’t quite right — twice. The quiz closes after that, by design.
             </p>
             <p style={{
               fontFamily: 'Cormorant Garamond, Georgia, serif',
@@ -986,15 +984,15 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
       <div style={{ background: '#0a0a0a' }}>
         <div style={{ maxWidth: 680, margin: '0 auto', padding: '0 2rem', paddingTop: '2rem', paddingBottom: inProgress ? '1rem' : '2rem' }}>
           {inProgress ? (
-            <div style={{
+            <div className="qz-strip" style={{
               border: '1px solid rgba(107,47,173,0.3)',
               borderRadius: 10,
               padding: '0.85rem 1.25rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem',
               background: 'rgba(107,47,173,0.06)',
             }}>
+              {/* Under 600 the two halves have a line each, from one left edge (ruling 101). */}
+              <style>{`.qz-strip { display: flex; align-items: center; gap: 0.6rem; } .qz-strip > :last-child { margin-left: auto; }
+                @media (max-width: 599px) { .qz-strip { display: grid; grid-template-columns: auto 1fr; gap: 2px 0.6rem; } .qz-strip > :last-child { grid-column: 2; margin-left: 0; } }`}</style>
               <Star size="0.9rem" />
               <span style={{
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
@@ -1010,7 +1008,6 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '0.88rem',
                 color: SENTENCE_INK,
-                marginLeft: 'auto',
               }}>
                 {view === 'hardball' ? 'Comprehension check' : view === 'scoring' ? 'Scoring…' : `${quizData.mcqs?.length ?? 0} questions + ${quizData.essays?.length ?? 0} ${quizData.essays?.length === 1 ? 'essay' : 'essays'}`}
               </span>

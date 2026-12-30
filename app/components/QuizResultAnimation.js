@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { alsoScoredLine } from '../lib/editionWords';
+import { LABEL_INK, SENTENCE_INK, GOLD } from '../lib/quizInk';
 
 const TIER_STYLES = {
   platinum: { color: '#c8daea', glow: 'rgba(200,218,234,0.3)', label: 'Platinum' },
@@ -39,7 +40,7 @@ function DialCircle({ percent }) {
         fontSize="32" fontFamily="Cormorant Garamond, Georgia, serif" fontWeight="300">
         {Math.round(percent)}%
       </text>
-      <text x="100" y="116" textAnchor="middle" fill="rgba(240,234,216,0.35)"
+      <text x="100" y="116" textAnchor="middle" fill={LABEL_INK}
         fontSize="12" fontFamily="Cormorant Garamond, Georgia, serif" fontWeight="500" letterSpacing="2">
         SCORE
       </text>
@@ -239,7 +240,8 @@ export default function QuizResultAnimation({ result, onDone }) {
           from { opacity: 1; transform: translate(0, 0) scale(1); }
           to { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0.2); }
         }
-        @keyframes qra-glow-pulse { 0%,100%{opacity:0.6} 50%{opacity:1} }
+        /* The tier's name dims no further than Bronze can and stay 4.5:1. */
+        @keyframes qra-glow-pulse { 0%,100%{opacity:0.9} 50%{opacity:1} }
       `}</style>
 
       {/* Top-right controls: mute + skip */}
@@ -286,13 +288,13 @@ export default function QuizResultAnimation({ result, onDone }) {
           onClick={finish}
           style={{
             background: 'none', border: 'none',
-            color: 'rgba(255,255,255,0.2)', fontSize: '0.78rem', fontWeight: 500,
+            color: LABEL_INK, fontSize: '0.78rem', fontWeight: 500,
             fontFamily: 'Cormorant Garamond, Georgia, serif', letterSpacing: '0.12em',
             textTransform: 'uppercase', cursor: 'pointer',
             transition: 'color 0.2s',
           }}
-          onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.5)'}
-          onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.2)'}
+          onMouseEnter={e => e.currentTarget.style.color = '#fff'}
+          onMouseLeave={e => e.currentTarget.style.color = LABEL_INK}
         >
           Skip
         </button>
@@ -304,7 +306,7 @@ export default function QuizResultAnimation({ result, onDone }) {
           fontFamily: 'Cormorant Garamond, Georgia, serif',
           fontSize: 'clamp(1.3rem, 4vw, 1.8rem)',
           fontStyle: 'italic',
-          background: 'linear-gradient(90deg, rgba(240,234,216,0.3) 0%, rgba(240,234,216,0.9) 40%, #c9a44c 50%, rgba(240,234,216,0.9) 60%, rgba(240,234,216,0.3) 100%)',
+          background: 'linear-gradient(90deg, rgba(240,234,216,0.6) 0%, rgba(240,234,216,0.9) 40%, #c9a44c 50%, rgba(240,234,216,0.9) 60%, rgba(240,234,216,0.6) 100%)',
           backgroundSize: '200% auto',
           WebkitBackgroundClip: 'text',
           WebkitTextFillColor: 'transparent',
@@ -340,7 +342,7 @@ export default function QuizResultAnimation({ result, onDone }) {
                     fontFamily: 'Cormorant Garamond, Georgia, serif',
                     fontSize: '0.8rem',
                     fontWeight: 500,
-                    color: 'rgba(255,255,255,0.3)',
+                    color: LABEL_INK,
                     letterSpacing: '0.16em',
                     textTransform: 'uppercase',
                     marginTop: '0.4rem',
@@ -353,7 +355,7 @@ export default function QuizResultAnimation({ result, onDone }) {
                   fontFamily: 'Cormorant Garamond, Georgia, serif',
                   fontSize: 'clamp(1.2rem, 3.5vw, 1.6rem)',
                   fontStyle: 'italic',
-                  color: 'rgba(240,234,216,0.6)',
+                  color: SENTENCE_INK,
                 }}>
                   Keep reading. Keep growing.
                 </div>
@@ -377,7 +379,7 @@ export default function QuizResultAnimation({ result, onDone }) {
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '0.74rem',
                 fontWeight: 500,
-                color: 'rgba(201,164,76,0.5)',
+                color: GOLD,
                 letterSpacing: '0.16em',
                 textTransform: 'uppercase',
                 marginTop: '0.25rem',
@@ -385,7 +387,7 @@ export default function QuizResultAnimation({ result, onDone }) {
                 {result.editionOnly ? 'Added to your edition score' : 'Added to your wallet'}
               </div>
               {result.alsoEdition && (
-                <div data-also-edition style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1.05rem', color: 'rgba(240,234,216,0.75)', marginTop: '0.5rem' }}>
+                <div data-also-edition style={{ fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '1.05rem', color: SENTENCE_INK, marginTop: '0.5rem' }}>
                   {alsoScoredLine(result.alsoEdition.id, result.alsoEdition.points)}
                 </div>
               )}

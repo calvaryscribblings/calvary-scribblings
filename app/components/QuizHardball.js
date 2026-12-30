@@ -2,6 +2,8 @@
 
 import { useState, useRef } from 'react';
 import GrowTextarea from './GrowTextarea';
+import { SENTENCE_INK, WRONG_INK } from '../lib/quizInk';
+
 export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed, initialTries = 0 }) {
   const [answer, setAnswer] = useState('');
   const [status, setStatus] = useState('idle'); // 'idle' | 'checking' | 'failed'
@@ -98,7 +100,7 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
             fontWeight: 600,
             letterSpacing: '0.14em',
             textTransform: 'uppercase',
-            color: 'rgba(220,38,38,0.7)',
+            color: WRONG_INK,
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             marginBottom: '0.75rem',
           }}>
@@ -107,11 +109,11 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
           <p style={{
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '1.05rem',
-            color: 'rgba(240,234,216,0.6)',
+            color: SENTENCE_INK,
             lineHeight: 1.7,
             margin: 0,
           }}>
-            Your answer didn't show enough close reading — the quiz is locked, but you can still join the discussion in the comments below.
+            Your answer didn’t show enough close reading — the quiz is locked, but you can still join the discussion in the comments below.
           </p>
           <button
             onClick={continueAfterFail}
@@ -171,7 +173,7 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
             fontFamily: 'Cormorant Garamond, Georgia, serif',
             fontSize: '1rem',
             fontStyle: 'italic',
-            color: 'rgba(240,234,216,0.45)',
+            color: SENTENCE_INK,
             marginBottom: '1rem',
             lineHeight: 1.7,
           }}>
@@ -227,7 +229,7 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
             color: 'rgba(201,164,76,0.8)',
             lineHeight: 1.6,
           }}>
-            That's not quite the word the story uses. One more try.
+            That’s not quite the word the story uses. One more try.
           </div>
         )}
 
@@ -259,7 +261,7 @@ export default function QuizHardball({ hardball, onPass, onFail, onCheck, passed
       {notice && (
         <p data-hardball-notice style={{
           fontFamily: 'Cormorant Garamond, Georgia, serif', fontSize: '0.9rem', fontStyle: 'italic',
-          color: 'rgba(240,234,216,0.55)', margin: '0.75rem 0 0', lineHeight: 1.6,
+          color: SENTENCE_INK, margin: '0.75rem 0 0', lineHeight: 1.6,
         }}>
           {notice}
         </p>

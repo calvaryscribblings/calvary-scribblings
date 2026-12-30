@@ -73,10 +73,11 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
           )}
 
           <p style={{ margin: 0 }}>
+            {/* A line for each tier, at every width (ruling 101): its name and its points never part. */}
             Your answers are scored:<br />
-            <span style={{ color: '#e8f0f8' }}>100%</span> = Platinum ({rewards.platinum} Scribbles) &nbsp;·&nbsp;
-            <span style={{ color: '#c9a44c' }}>90%</span> = Gold ({rewards.gold}) &nbsp;·&nbsp;
-            <span style={{ color: '#c0c0c8' }}>80%</span> = Silver ({rewards.silver}) &nbsp;·&nbsp;
+            <span style={{ color: '#e8f0f8' }}>100%</span> = Platinum ({rewards.platinum} Scribbles)<br />
+            <span style={{ color: '#c9a44c' }}>90%</span> = Gold ({rewards.gold})<br />
+            <span style={{ color: '#c0c0c8' }}>80%</span> = Silver ({rewards.silver})<br />
             <span style={{ color: '#c97c2f' }}>60%</span> = Bronze ({rewards.bronze})<br />
             Below 60% = no tier
           </p>
@@ -99,15 +100,15 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
           <p style={{ margin: 0 }}>The Scribbles catalogue — what you can spend them on — is coming soon.</p>
 
           <p style={{ margin: 0 }}>
-            The first question is a close-reading comprehension check — and it&apos;s strict.
-            Your answer must use specific words from the story. Don't paraphrase: name the
+            The first question is a close-reading comprehension check — and it’s strict.
+            Your answer must use specific words from the story. Don’t paraphrase: name the
             thing the way the writer named it. One small word out of place can mark you wrong.
             You have two attempts. Fail both and the quiz locks — though Responses
             remain open.
           </p>
 
           <p style={{ margin: 0, fontStyle: 'italic', color: 'rgba(240,234,216,0.6)' }}>
-            This isn't a race. Take your time.
+            This isn’t a race. Take your time.
           </p>
         </div>
 
@@ -122,11 +123,13 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
           <button
             onClick={onBegin}
             style={{
-              flex: 1,
+              // Beside each other, Begin takes the room; when Cancel wraps under it, each fills its own line.
+              flex: '999 1 0%',
               background: '#6b2fad',
               border: 'none',
               borderRadius: 9,
-              padding: '0.9rem 1.5rem',
+              // At 320 its words with the full padding are wider than the box they stand in.
+              padding: '0.9rem min(1.5rem, calc((100vw - 288px) / 2.4))',
               color: '#fff',
               fontFamily: 'Cormorant Garamond, Georgia, serif',
               fontSize: '0.85rem',
@@ -145,6 +148,7 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
           <button
             onClick={onCancel}
             style={{
+              flex: '1 1 auto',
               background: 'none',
               border: '1px solid rgba(107,47,173,0.4)',
               borderRadius: 9,
