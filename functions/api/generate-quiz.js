@@ -131,14 +131,14 @@ ${storyText}
 """
 
 Counts:
-- Story mode: EXACTLY 10 MCQs and 2 essays.
+- Story mode: EXACTLY 10 MCQs and 1 essay.
 - Reader mode: EXACTLY 15 MCQs and 3 essays.
 
 Rules:
 - All questions in British English. Single quotes for quotations within questions, em dashes with spaces, no Oxford comma.
 - For each MCQ, provide correctAnswer (the right answer as plain text) and distractors (exactly 3 plausible wrong-answer texts). Do not prefix any answer text with letters, numbers, or positional markers. Distractors must not be obviously wrong — they should reflect common misreadings or surface-level interpretations.
 - Spread MCQ difficulty: roughly one third easy (literal recall), one third medium (inference), one third hard (theme/symbolism).
-- Essay keywords should be lowercase. Avoid trivially common words ("the", "and", "story", "character"). Pick words that genuinely signal someone engaged with the text.
+${mode === 'story' ? '- The essay asks about one person, object or moment in the story and what it does there.\n' : ''}- Essay keywords should be lowercase. Avoid trivially common words ("the", "and", "story", "character"). Pick words that genuinely signal someone engaged with the text.
 - HARDBALL question must be ungeneralisable — a question that has only one right framing because of a specific detail in this story. It must reference a specific moment, image, or detail that someone who only skimmed a summary or used AI to generate an answer would miss.
 - The hardball helperText is an optional one-sentence hint; use an empty string if not needed.
 - Hardball keywords: 3–5 specific words/phrases a genuine reader would naturally include in their answer.`;
@@ -199,14 +199,14 @@ function repairJson(text) {
 function validateQuiz(quiz, mode) {
   const warnings = [];
   const mcqCount = mode === 'story' ? 10 : 15;
-  const essayCount = mode === 'story' ? 2 : 3;
+  const essayCount = mode === 'story' ? 1 : 3;   // ruling 103: a story's quiz has one essay
   if (!quiz.hardball?.question) warnings.push('Missing hardball question.');
   if (!Array.isArray(quiz.hardball?.keywords) || quiz.hardball.keywords.length < 3)
     warnings.push('Hardball should have at least 3 keywords.');
   if (!Array.isArray(quiz.mcqs) || quiz.mcqs.length !== mcqCount)
     warnings.push(`Expected ${mcqCount} MCQs, got ${quiz.mcqs?.length ?? 0}.`);
   if (!Array.isArray(quiz.essays) || quiz.essays.length !== essayCount)
-    warnings.push(`Expected ${essayCount} essays, got ${quiz.essays?.length ?? 0}.`);
+    warnings.push(`Expected ${essayCount} ${essayCount === 1 ? 'essay' : 'essays'}, got ${quiz.essays?.length ?? 0}.`);
   (quiz.mcqs || []).forEach((mcq, i) => {
     if (!Array.isArray(mcq.options) || mcq.options.length !== 4)
       warnings.push(`MCQ ${i + 1}: expected 4 options.`);

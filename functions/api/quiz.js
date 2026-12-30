@@ -394,7 +394,10 @@ function countAttempt(updates, uid, slug, counted) {
 async function submit({ context, env, db, uid, slug, c, quiz, key, edition, body, clock }) {
   const a = c.attempt;
   if (!a || a.stage !== 'main') return fail(409, 'wrong_stage', 'Pass the comprehension check first.');
-  const { mcqAnswers, essayAnswers } = body;
+  const { mcqAnswers } = body;
+  // RULING 103: a story's quiz went from two essays to one. A page or an app opened before that sends two
+  // answers; the ones beyond the quiz's own number are dropped here, before the check. Too few is refused.
+  const essayAnswers = Array.isArray(body.essayAnswers) ? body.essayAnswers.slice(0, quiz.essays.length) : body.essayAnswers;
   const bad = checkMainAnswers(quiz, mcqAnswers, essayAnswers);
   if (bad) return fail(400, 'bad_request', bad);
 

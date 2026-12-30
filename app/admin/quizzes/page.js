@@ -5,7 +5,7 @@ import { useAuth } from '../../lib/AuthContext';
 import { buildQuizSummary, INDEX_PATH } from '../../lib/storyIndex';
 import { toRow, tokenize, quizState, selectRows } from '../../lib/quizPicker';
 import { quizApprovalMetaPaths } from '../../lib/quizApproval';
-import { splitQuiz, mergeQuiz } from '../../lib/quizSplit';
+import { quizSavePaths, mergeQuiz } from '../../lib/quizSplit';
 import { readWithDeadline } from '../../lib/reliableRead';
 import { reconnectDatabase } from '../../lib/useReliable';
 import Unavailable from '../../components/Unavailable';
@@ -371,11 +371,7 @@ export default function QuizzesPage() {
     try {
       const { ref, update } = await import('firebase/database');
       // QUIZ-1: saved SPLIT, in one update: questions public, answers private (app/lib/quizSplit.js).
-      const split = splitQuiz({ ...quiz, approvedAt: null, approvedBy: null });
-      await update(ref(db), {
-        [`cms_quizzes/${selectedSlug}`]: split.public,
-        [`cms_quiz_answers/${selectedSlug}`]: split.answers,
-      });
+      await update(ref(db), { ...quizSavePaths(selectedSlug, { ...quiz, approvedAt: null, approvedBy: null }) });
       // Mark quiz unavailable on the story card without losing counters or naming
       // state, and drop the index's quiz badge in the SAME atomic update (R1). The
       // index entry only exists for published stories, so guard on `indexed` — a
@@ -416,10 +412,8 @@ export default function QuizzesPage() {
       // index entry to patch (a hidden story's is rebuilt on unhide).
       const indexed = allRows.find(st => st.slug === selectedSlug)?.indexed;
       // QUIZ-1: the quiz goes split, questions public and answers private, in this same update.
-      const split = splitQuiz({ ...quiz, approvedAt, approvedBy: user.uid });
       await update(ref(db), {
-        [`cms_quizzes/${selectedSlug}`]: split.public,
-        [`cms_quiz_answers/${selectedSlug}`]: split.answers,
+        ...quizSavePaths(selectedSlug, { ...quiz, approvedAt, approvedBy: user.uid }),
         ...quizApprovalMetaPaths(selectedSlug, { scribblesReward: quiz.maxPoints ?? 50, approvedAt }),
         ...(indexed ? { [`cms_stories_index/${selectedSlug}/quiz`]: buildQuizSummary({ hasQuiz: true, scribblesReward: quiz.maxPoints ?? 50 }) } : {}),
       });

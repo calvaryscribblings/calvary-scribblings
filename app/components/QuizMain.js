@@ -176,16 +176,19 @@ export default function QuizMain({ quizData, onSubmit }) {
                 animation: errors[`essay-${ei}`] ? 'qm-error-shake 0.3s' : 'none',
               }}
             >
-              <div style={{
-                fontSize: '0.74rem',
-                fontWeight: 500,
-                color: 'rgba(255,255,255,0.25)',
-                fontFamily: 'Cormorant Garamond, Georgia, serif',
-                letterSpacing: '0.1em',
-                marginBottom: '0.75rem',
-              }}>
-                Essay {ei + 1}
-              </div>
+              {/* One essay needs no number: the heading above already says "1 Essay" (ruling 103). */}
+              {essays.length > 1 && (
+                <div style={{
+                  fontSize: '0.74rem',
+                  fontWeight: 500,
+                  color: 'rgba(255,255,255,0.25)',
+                  fontFamily: 'Cormorant Garamond, Georgia, serif',
+                  letterSpacing: '0.1em',
+                  marginBottom: '0.75rem',
+                }}>
+                  Essay {ei + 1}
+                </div>
+              )}
               <p style={{
                 fontFamily: 'Cormorant Garamond, Georgia, serif',
                 fontSize: '1.05rem',

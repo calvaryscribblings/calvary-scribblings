@@ -262,7 +262,7 @@ function CardSurface({ quizState, submission, onSignIn, onBeginQuiz, socialProof
   // The app found it (QUIZ-2 item 9): the ready line said 10 questions + 2 essays for every quiz. It
   // counts the quiz's own questions now; the old numbers stand only until the quiz has loaded.
   const mcqCount = counts?.mcqs ?? (isReader ? 15 : 10);
-  const essayCount = counts?.essays ?? (isReader ? 3 : 2);
+  const essayCount = counts?.essays ?? (isReader ? 3 : 1);
   const headerLine = (
     <div className="qz-head" style={{
       display: 'flex',
@@ -1012,7 +1012,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
                 color: SENTENCE_INK,
                 marginLeft: 'auto',
               }}>
-                {view === 'hardball' ? 'Comprehension check' : view === 'scoring' ? 'Scoring…' : `${quizData.mcqs?.length ?? 0} questions + ${quizData.essays?.length ?? 0} essays`}
+                {view === 'hardball' ? 'Comprehension check' : view === 'scoring' ? 'Scoring…' : `${quizData.mcqs?.length ?? 0} questions + ${quizData.essays?.length ?? 0} ${quizData.essays?.length === 1 ? 'essay' : 'essays'}`}
               </span>
             </div>
           ) : (
