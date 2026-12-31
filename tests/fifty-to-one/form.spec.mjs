@@ -401,7 +401,7 @@ for (const [state, width] of [['closed', 390], ['full', 1280]]) {
 test('MKT-1: signed in, the field is filled in; a failure keeps it; already on the list is said', async ({ page }) => {
   await put(FTO_PATHS.tally, { issued: 50, standing: 50 });
   const u = await tokenFor();
-  const answers = [500, 'abort', 409];
+  const answers = [500, 'abort', 429, 409];
   const asked = await (async () => { const w = await wire(page, OPEN); const a = await newsletter(page, () => answers.shift()); await open(page, w, u.uid); return a; })();
   const field = page.getByLabel('Email address'), button = page.getByRole('button', { name: 'Send me the newsletter' });
   await expect(field).not.toHaveValue('');
@@ -413,8 +413,11 @@ test('MKT-1: signed in, the field is filled in; a failure keeps it; already on t
     await expect(button).not.toHaveAttribute('aria-busy', 'true');
   }
   await button.click();
+  await expect(page.locator('#fto-news-err')).toHaveText('We couldn’t add you just now. Try again later.');
+  await expect(field).toHaveValue(own);
+  await button.click();
   await expect(news(page)).toContainText('You’re already on the list.');
-  expect(asked.map((x) => [x.email, x.place])).toEqual(Array(3).fill([own, 'fifty-to-one']));
+  expect(asked.map((x) => [x.email, x.place])).toEqual(Array(4).fill([own, 'fifty-to-one']));
 });
 
 test('MKT-1: the newsletter isn’t asked for while entries are open or coming', async ({ page }) => {

@@ -19,7 +19,7 @@ export default function NewsletterCard() {
 function Ask({ user }) {
   const uid = user.uid;
   const [asking, setAsking] = useState(false);       // true once we know they have never answered
-  const [phase, setPhase] = useState('idle');        // idle | yes | no | joined | already | failed
+  const [phase, setPhase] = useState('idle');        // idle | yes | no | joined | already | later | failed
 
   useEffect(() => {
     let on = true;
@@ -61,7 +61,7 @@ function Ask({ user }) {
             <button type="button" className="nc-yes" onClick={yes} aria-busy={phase === 'yes' ? 'true' : undefined}>{C.yes}</button>
             <button type="button" className="nc-no" onClick={no} aria-busy={phase === 'no' ? 'true' : undefined}>{C.no}</button>
           </div>
-          {phase === 'failed' && <p className="nc-err" role="alert">{N.failed}</p>}
+          {(phase === 'failed' || phase === 'later') && <p className="nc-err" role="alert">{N[phase]}</p>}
         </>
       )}
       <div role="status">{done && <p className="nc-done">{N[phase]}</p>}</div>

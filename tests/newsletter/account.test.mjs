@@ -69,3 +69,8 @@ test('every box says where it is', () => {
   assert.match(readFileSync('app/components/NewsletterInvite.js', 'utf8'), /place: 'story-end'/);
   assert.match(readFileSync('app/public-library/page.js', 'utf8'), /place: 'library'/);
 });
+test('told to try later: said as that, not kept as joined, and the next visit asks again', async () => {
+  const s = stand({ rec: { answer: true, place: 'library-card' }, answers: ['later', 'joined'] });
+  assert.equal(await joinIfDue(user(), s.deps), 'later');
+  assert.equal(await joinIfDue(user(), s.deps), 'joined');
+});

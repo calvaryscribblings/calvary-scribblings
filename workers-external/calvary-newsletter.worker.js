@@ -67,6 +67,95 @@ const PLACES = ["story-end", "library", "fifty-to-one", "sign-up", "completion",
 // One person, one address, however it was typed.
 const sameAddress = (v) => (typeof v === "string" ? v.trim().toLowerCase() : "");
 
+// ── JOINING (SIGN-1): what a sign-up may hold, and how many are taken ────────────────────────
+// { email, name?, place? } in 2 KB of JSON at most. tests/newsletter/joining.test.mjs.
+const SIGNUP_BYTES = 2048;
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;   // looksLikeEmail in app/lib/newsletter.js
+const EMAIL_EXTRAS = /[<>()[\]\\,;:"]/;             // "One<a@b.cd>" is a name and an address, not an address
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+/** The sign-up, its address trimmed, or null when it isn't one. Stops reading at the limit. */
+async function readSignup(request) {
+  if (!request.body) return null;
+  const reader = request.body.getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > SIGNUP_BYTES) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.byteLength; }
+  let body;
+  try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { return null; }
+  if (!body || typeof body !== "object") return null;
+  const { name, place } = body;
+  if (typeof body.email !== "string" || CONTROL_CHARS.test(body.email)) return null;
+  const email = body.email.trim();
+  if (email.length < 6 || email.length > 254 || !EMAIL_SHAPE.test(email) || EMAIL_EXTRAS.test(email)) return null;
+  if (name != null && (typeof name !== "string" || name.length > 120 || CONTROL_CHARS.test(name))) return null;
+  return { email, name, place };
+}
+
+// The counts are kept as functions/api/_ratelimit.js keeps its own: rate_limits/subscribe/day/d<day>/<mark>, one
+// atomic increment each, counted first and then decided, and refused when they can't be kept. A mark is a keyed hash
+// of an address or a network, never either one. The network's numbers are high because many readers share a phone network.
+const SIGNUPS = { address: 3, networkHour: 20, networkDay: 60, site: 400 };
+const COUNT_MS = 8000;
+
+/** IPv4 as it is, IPv6 by its /64, IPv4 inside IPv6 as itself. null when it is neither. */
+function networkOf(ip) {
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip || "");
+  if (v4) return v4[1];
+  if (!/^[0-9a-f:.]{2,45}$/i.test(ip || "") || !ip.includes(":")) return null;
+  const [head, tail] = ip.replace(/\d+(?:\.\d+){3}$/, "0:0").split("::").map((s) => (s ? s.split(":") : []));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/i.test(g))) return null;
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":");
+}
+
+/** "ok" | "over" | "down". Never throws. */
+async function countSignup(email, ip, env, ctx) {
+  try {
+    const network = networkOf(ip);
+    if (!network || !env.FIREBASE_SECRET) return "down";
+    const now = Date.now(), day = Math.floor(now / 86400000), hour = String(new Date(now).getUTCHours()).padStart(2, "0");
+    const sign = async (key, words) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), new TextEncoder().encode(words));
+    const key = await sign(new TextEncoder().encode(env.FIREBASE_SECRET), "newsletter sign-up counts");
+    const mark = async (words) => [...new Uint8Array(await sign(key, words)).slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const days = `${env.FIREBASE_DATABASE_URL}/rate_limits/subscribe/day`, auth = `auth=${env.FIREBASE_SECRET}`;
+    const count = async (leaf) => {
+      const res = await fetch(`${days}/d${day}/${leaf}.json?${auth}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ".sv": { increment: 1 } }), signal: AbortSignal.timeout(COUNT_MS) });
+      const total = res.ok ? await res.json() : null;
+      if (!Number.isInteger(total) || total < 1) throw new Error("not counted");
+      return total;
+    };
+    const who = await mark(`a:${sameAddress(email)}`), from = await mark(`n:${network}`);
+    const [address, inHour, inDay] = await Promise.all([count(`a-${who}`), count(`n-${from}-h${hour}`), count(`n-${from}`)]);
+    if (address > SIGNUPS.address || inHour > SIGNUPS.networkHour || inDay > SIGNUPS.networkDay) return "over";
+    // The site's own count last, so a network past its limit doesn't use up everyone else's.
+    const all = await count("_all");
+    if (all === 1) {
+      // The first of the day clears the days before it, as the other counts do.
+      const clear = (async () => {
+        const kept = await (await fetch(`${days}.json?shallow=true&${auth}`, { signal: AbortSignal.timeout(COUNT_MS) })).json();
+        const old = Object.keys(kept || {}).filter((d) => /^d\d+$/.test(d) && Number(d.slice(1)) < day);
+        if (old.length) await fetch(`${days}.json?${auth}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(old.map((d) => [d, null]))), signal: AbortSignal.timeout(COUNT_MS) });
+      })().catch((err) => console.error(`[subscribe] old counts not cleared (${err?.name || "Error"})`));
+      if (ctx?.waitUntil) ctx.waitUntil(clear); else await clear;
+    }
+    if (all <= SIGNUPS.site) return "ok";
+    console.warn("[subscribe] the day's sign-ups are all taken");
+    return "over";
+  } catch (err) {
+    console.error(`[subscribe] could not count (${err?.name || "Error"})`);
+    return "down";
+  }
+}
+
 // ── LEAVING THE NEWSLETTER (SHARE-1, 28 Dec 2026) ───────────────────────────────────────────
 // Each row in subscribers carries a private code, `leave`: 32 random hex characters, made when they join
 // or at the next send. A link to leave is /unsubscribe?t=<code>, so it names nobody. Opening it changes
@@ -173,10 +262,12 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/subscribe") {
       try {
-        const { email, name, place } = await request.json();
-        if (!email || !email.includes("@")) {
-          return Response.json({ error: "Valid email required" }, { status: 400, headers: cors });
-        }
+        const signup = await readSignup(request);
+        if (!signup) return Response.json({ error: "Valid email required" }, { status: 400, headers: cors });
+        const { email, name, place } = signup;
+        const counted = await countSignup(email, request.headers.get("CF-Connecting-IP"), env, ctx);
+        if (counted === "over") return Response.json({ error: "Too many sign-ups just now. Try again later." }, { status: 429, headers: cors });
+        if (counted !== "ok") return Response.json({ error: "Could not record subscription." }, { status: 503, headers: cors });
         const subsRes = await fetch(`${env.FIREBASE_DATABASE_URL}/subscribers.json?auth=${env.FIREBASE_SECRET}`);
         // MKT-1: an unread list can't say whether they have a row, so nothing is written.
         if (!subsRes.ok) return Response.json({ error: "Could not record subscription." }, { status: 502, headers: cors });
@@ -224,7 +315,8 @@ export default {
         if (ctx?.waitUntil) ctx.waitUntil(welcome); else await welcome;
         return Response.json({ success: true }, { headers: cors });
       } catch (err) {
-        return Response.json({ error: err.message }, { status: 500, headers: cors });
+        console.error(`[subscribe] not done (${err?.name || "Error"})`);
+        return Response.json({ error: "Could not record subscription." }, { status: 500, headers: cors });
       }
     }
 

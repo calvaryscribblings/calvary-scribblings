@@ -18,11 +18,11 @@ const C = FTO_NEWSLETTER_COPY;
 export default function NewsletterAsk() {
   const { user } = useAuth() || {};
   const [typed, setTyped] = useState(null);           // null: untouched, so the account's address shows
-  const [phase, setPhase] = useState('idle');         // idle | busy | joined | already | invalid | failed
+  const [phase, setPhase] = useState('idle');         // idle | busy | joined | already | invalid | later | failed
   const busy = useRef(false);                         // two presses in one frame are one request
   const field = useRef(null);
   const email = typed ?? user?.email ?? '';
-  const bad = phase === 'invalid' || phase === 'failed';
+  const bad = phase === 'invalid' || phase === 'later' || phase === 'failed';
 
   const submit = async (e) => {
     e.preventDefault();

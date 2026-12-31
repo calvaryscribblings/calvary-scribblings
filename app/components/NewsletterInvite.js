@@ -1,7 +1,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
-import { SUBSCRIBE_URL } from '../lib/newsletter';
+import { NEWSLETTER_COPY, SUBSCRIBE_URL } from '../lib/newsletter';
 import { hasAnswered, readAnswer } from '../lib/newsletterAccount';
 
 // ── Story-end newsletter invitation ───────────────────────────────────────────
@@ -119,6 +119,8 @@ export default function NewsletterInvite({ user }) {
       }
       if (res.status === 400) {
         setError('That doesn’t look like an email address.');
+      } else if (res.status === 429) {
+        setError(NEWSLETTER_COPY.later);
       } else {
         setError('That didn’t go through. Try again in a moment.');
       }

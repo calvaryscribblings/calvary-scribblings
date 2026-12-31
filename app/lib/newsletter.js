@@ -16,12 +16,13 @@ export const NEWSLETTER_COPY = {
   already: 'You’re already on the list.',
   invalid: 'That doesn’t look like an email address.',
   failed: 'That didn’t go through. Try again in a moment.',
+  later: 'We couldn’t add you just now. Try again later.',   // a 429 (ruling 110)
 };
 
 const DEADLINE_MS = 15000;
 export const looksLikeEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v ?? '').trim());
 
-/** Ask the Worker. → 'joined' | 'already' | 'invalid' | 'failed'; it never throws. */
+/** Ask the Worker. → 'joined' | 'already' | 'invalid' | 'later' | 'failed'; it never throws. */
 export async function joinNewsletter({ email, name, place }, { fetchImpl = fetch } = {}) {
   const value = String(email ?? '').trim();
   if (!looksLikeEmail(value)) return 'invalid';
@@ -34,6 +35,7 @@ export async function joinNewsletter({ email, name, place }, { fetchImpl = fetch
     });
     if (res.ok) return 'joined';
     if (res.status === 409) return 'already';
+    if (res.status === 429) return 'later';
     return res.status === 400 ? 'invalid' : 'failed';
   } catch {
     return 'failed';

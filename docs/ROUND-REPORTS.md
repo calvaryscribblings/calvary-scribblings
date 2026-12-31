@@ -4,6 +4,20 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## SIGN-1: the newsletter's sign-up (ruling 110, 31 Dec 2026)
+
+Built on `claude/sign-1`. **Not live.**
+
+- **The Worker, `POST /subscribe` only.** The body is 2 KB of JSON at most; the address is trimmed, 6 to 254 characters, in
+  `looksLikeEmail`'s shape; a name is up to 120 characters, or none; neither holds a control character. Anything else is a
+  400. Then the counts in `rate_limits/subscribe/day`, counted first and then decided: 3 a day for an address, 20 an hour
+  and 60 a day for a network, 400 a day for the site. Over one is a 429; counts that can't be kept are a 503. The list is
+  read only after that. Addresses and networks are kept as keyed hashes, and the first sign-up of a day clears earlier days.
+- **The rule.** `subscribers` takes no client writes. The founders' read and the field checks stay.
+- **The boxes.** A 429 shows ruling 110's line on Fifty to One, at a story's end and on the library card.
+- **Proofs.** `tests/newsletter/joining.test.mjs`, `tests/live-paths/joining.emulator.test.mjs`,
+  `tests/rules/shop2-subscribers.test.mjs`, red first. Mutants: `tests/newsletter/joining-mutations.mjs`, 42 of 42 caught.
+
 ## POSTS-1: who checks a post (ruling 109, 31 Dec 2026)
 
 One merge; revert it to undo it.

@@ -80,7 +80,7 @@ const running = new Map();   // one join per account at a time in this tab
 
 /**
  * Put a confirmed reader who said yes on the list, if they aren't yet.
- * → 'nothing' | 'waiting' (address not confirmed) | 'joined' | 'already' | 'failed'. It never throws.
+ * → 'nothing' | 'waiting' (address not confirmed) | 'joined' | 'already' | 'later' | 'failed'. It never throws.
  */
 export function joinIfDue(user, deps = live) {
   if (!user || user.isAnonymous) return Promise.resolve('nothing');
@@ -90,7 +90,7 @@ export function joinIfDue(user, deps = live) {
     const rec = await deps.read(pathOf(user.uid));
     if (rec?.answer !== true || rec.joined) return 'nothing';
     const r = await deps.join({ email: user.email, name: user.displayName, place: rec.place });
-    if (r !== 'joined' && r !== 'already') return 'failed';
+    if (r !== 'joined' && r !== 'already') return r === 'later' ? 'later' : 'failed';
     await deps.write(`${pathOf(user.uid)}/joined`, deps.now());
     return r;
   };
