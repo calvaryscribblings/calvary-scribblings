@@ -239,6 +239,13 @@ async function getAccessToken(clientEmail, privateKeyPem) {
 // tool input, or throws (caller fails closed).
 // ---------------------------------------------------------------------------
 
+/**
+ * Ruling 109: Claude is sent the piece, never whose account it is. A picture in a piece is stored at
+ * open_pages/{uid}/…, so its address carries the writer's uid. Only the uid goes: the words, and the rest of the
+ * address, are still judged. The piece is stored as it was written.
+ */
+const withoutUid = (text, uid) => text.replaceAll(uid, 'writer');
+
 async function moderateWithClaude(env, title, body) {
   const prompt = `Moderate the following Open Pages submission. Call the moderate_post tool.
 
@@ -605,7 +612,7 @@ export async function onRequestPost(context) {
   // Moderate — fail closed on any error.
   let mod;
   try {
-    mod = await moderateWithClaude(env, cleanTitle, cleanBody);
+    mod = await moderateWithClaude(env, withoutUid(cleanTitle, uid), withoutUid(cleanBody, uid));
   } catch (e) {
     console.error('[open-pages/moderate] moderation failed, failing closed to pending:', e.message);
     // THE ANSWER TO "what happens mid-edit when the screen is unavailable": the

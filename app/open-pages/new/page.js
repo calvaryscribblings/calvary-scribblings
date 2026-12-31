@@ -23,7 +23,7 @@ import AuthModal from '../../components/AuthModal';
 import { useAuth } from '../../lib/AuthContext';
 import { storage } from '../../lib/firebase';
 import { OPEN_PAGE_GENRES, DEFAULT_GENRE, normalizeGenre } from '../../lib/openPages';
-import { COMPOSER_NOTE, INDEX_INVITATION } from '../../lib/openPagesCopy';
+import { COMPOSER_NOTE, INDEX_INVITATION, WHO_CHECKS_PUBLISH } from '../../lib/openPagesCopy';
 // R39 — THE PRIVATE COPY OF THE MARKDOWN RENDERER IS GONE. This file carried its own
 // safeHref/renderInline/renderMarkdown while /open-pages, /open-pages/[id] and the admin
 // forum all imported the shared module. Two renderers means a writer's PREVIEW can differ
@@ -179,7 +179,9 @@ const COMPOSER_CSS = `
   .op-genre.is-on { border-color: rgba(201,168,76,0.6); color: #c9a84c; background: rgba(201,168,76,0.1); }
   .op-cover img { width: 100%; border-radius: 8px; display: block; margin-bottom: 9px; }
   .op-cover button, .op-coverbtn { background: transparent; border: 1px dashed rgba(245,240,232,0.22); border-radius: 8px; padding: 11px 14px; width: 100%; color: rgba(245,240,232,0.6); font-family: Cormorant Garamond, Georgia, serif; font-size: 0.92rem; cursor: pointer; }
-  .op-publish { margin-top: auto; background: transparent; border: 1px solid rgba(201,168,76,0.6); border-radius: 999px; padding: 12px 24px; color: #c9a84c; font-family: 'Cinzel', 'Cormorant Garamond', Georgia, serif; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; cursor: pointer; }
+  .op-go { margin-top: auto; display: flex; flex-direction: column; gap: 14px; }
+  .op-who { margin: 0; font-family: Cormorant Garamond, Georgia, serif; font-size: 0.9rem; line-height: 1.5; color: rgba(245,240,232,0.64); }
+  .op-publish { background: transparent; border: 1px solid rgba(201,168,76,0.6); border-radius: 999px; padding: 12px 24px; color: #c9a84c; font-family: 'Cinzel', 'Cormorant Garamond', Georgia, serif; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; cursor: pointer; }
   .op-publish:hover:not(:disabled) { background: rgba(201,168,76,0.12); }
   .op-publish:disabled { opacity: 0.35; cursor: not-allowed; }
   .op-cancel { background: none; border: none; padding: 0; cursor: pointer; font-family: 'Cinzel', 'Cormorant Garamond', Georgia, serif; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(245,240,232,0.45); }
@@ -707,9 +709,13 @@ export default function NewOpenPagePage() {
               {coverError ? <p className="op-err">{coverError}</p> : null}
             </div>
 
-            <button type="button" className="op-publish" onClick={handleSubmit} disabled={!canSubmit || submitting} data-publish-confirm>
-              {submitting ? 'Sending…' : 'Publish'}
-            </button>
+            {/* Ruling 109: who checks the piece. One block with Publish, so the two are on screen together. */}
+            <div className="op-go">
+              <p className="op-who">{WHO_CHECKS_PUBLISH}</p>
+              <button type="button" className="op-publish" onClick={handleSubmit} disabled={!canSubmit || submitting} data-publish-confirm>
+                {submitting ? 'Sending…' : 'Publish'}
+              </button>
+            </div>
             <button type="button" className="op-cancel" onClick={() => setPanelOpen(false)}>Keep writing</button>
 
             {/* ⭑ R38's approved copy, at the panel's foot — the last thing read

@@ -174,6 +174,8 @@ export const NOTES_COPY = Object.freeze({
   noteDeleted: 'This note was deleted.',
   notSent: 'Not sent.',
   tryAgain: 'Try again',
+  // Ruling 109: above Post, for a note and for a reply. Kept true by tests/series-notes/endpoint.test.mjs.
+  whoChecks: 'Claude, an AI made by Anthropic, checks your note before it goes live. It’s sent the note, never your name or account. By posting, you agree to that.',
   composerBar: (N) => `Leave a note on ${N}…`,
   leaveNote: 'Leave a note',
   whyTheyChose: 'Why they chose',

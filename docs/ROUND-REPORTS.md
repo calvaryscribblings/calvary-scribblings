@@ -4,6 +4,20 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## POSTS-1: who checks a post (ruling 109, 31 Dec 2026)
+
+One merge; revert it to undo it.
+
+- **The line**, straight above the button: the publish panel (`app/open-pages/new/page.js`, 14.4px), the edit page
+  (`app/open-pages/edit/[id]/page-client.js`, 14.4px), a Readers' Note (`Composer.js`, 15px) and a reply to one, whose
+  box is in `NoteCard.js` (15px). The words are in `app/lib/openPagesCopy.js` and `NOTES_COPY`.
+- **Made true.** A picture placed in a piece is stored under its writer's uid, so its address, inside the piece, carried
+  the uid to Claude. `functions/api/open-pages/moderate.js` now sends the piece with the uid taken out of it. The piece is
+  stored as it was written. Notes and replies never carried it.
+- **Proofs.** `tests/openpages/claude-sees.test.mjs`, `tests/series-notes/endpoint.test.mjs` and
+  `tests/posts/who-checks.spec.mjs` (320, 390, 820; `npm run test:posts:ui`), red first. Mutants:
+  `tests/posts/who-checks-mutations.mjs`. Pictures: `review/posts-1`, never merged.
+
 ## WIN-4.3: the quiz says who marks the answers (ruling 108, 31 Dec 2026)
 
 One merge; revert it to undo it.

@@ -998,3 +998,8 @@ No words change except where one is named here.
 ## 31 Dec 2026 (Ikenna): WIN-4.3, who marks the answers (ruling 108)
 
 - **108, in the foot of the sheet before a quiz, above Begin:** "Claude, an AI made by Anthropic, marks your written answers. It’s sent your answers and the story, never your name or account. By pressing Begin, you agree to that." On every quiz, web and app. It must stay true: if the marker is ever sent more, the line changes first.
+
+## 31 Dec 2026 (Ikenna): POSTS-1, who checks a post (ruling 109)
+
+- **109, Open Pages, above Publish:** "Claude, an AI made by Anthropic, checks your piece before it goes live. It’s sent the piece, never your name or account. By publishing, you agree to that." Above Save changes the same line ends "By saving, you agree to that."
+- **109, Readers' Notes, above Post, for a note and for a reply:** "Claude, an AI made by Anthropic, checks your note before it goes live. It’s sent the note, never your name or account. By posting, you agree to that." Web and app. It must stay true: if either check is ever sent more, the line changes first.

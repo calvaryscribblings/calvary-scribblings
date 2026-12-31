@@ -147,6 +147,7 @@ function install(over = {}) {
     screen: () => screenAnswer({ hold: false, reason: 'fine' }),
     draft: () => draftAnswer(),
     anthropicCalls: [],
+    sent: [],               // POSTS-1: everything that would leave for Anthropic (address, headers, body)
     epub: EPUB,
     ...over,
   };
@@ -171,6 +172,7 @@ function install(over = {}) {
     if (u.hostname === 'api.anthropic.com') {
       const body = JSON.parse(init.body);
       host.anthropicCalls.push(body);
+      host.sent.push([String(url), JSON.stringify([...headers]), init.body].join('\n'));
       return body.tool_choice?.name === 'draft_questions' ? host.draft(body) : host.screen(body);
     }
     if (`${u.protocol}//${u.host}` === DB) {
@@ -547,6 +549,24 @@ describe('W46 · reply', () => {
 });
 
 // ═════════════════════════════════════════════════════════════════════════════════════════
+describe('POSTS-1 · what Claude is sent never says whose note it is (ruling 109)', () => {
+  test('a note with a line, and a reply: no uid, name, handle, email or sign-in, and no field for who is asking', async () => {
+    const who = { uid: READER, name: 'Marisol Quillfeather', handle: 'quillfeather_m', email: 'marisol.q@reader.example' };
+    Object.assign(host.tree.root.users[READER], { displayName: who.name, username: who.handle, email: who.email });
+    const n = await call({ action: 'note', inst: INST, kind: 'line', text: 'I kept this one.', line: { text: 'The river keeps it.', cfi: 'epubcfi(/6/4!/4/2/1:0)', epubVersion: '17' } });
+    assert.equal(n.body.status, 'live');
+    const r = await call({ action: 'reply', inst: INST, noteId: n.body.noteId, text: 'And so did I.' });
+    assert.equal(r.body.status, 'live');
+    assert.equal(host.sent.length, 2);
+    for (const all of host.sent) {
+      for (const [what, value] of Object.entries(who)) for (const part of [value, ...value.split(/[ @]/)]) assert.ok(!all.toLowerCase().includes(part.toLowerCase()), `the request carries the reader’s ${what}`);
+      assert.ok(!all.includes('tok:'), 'or their sign-in');
+    }
+    for (const body of host.anthropicCalls) assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'system', 'tool_choice', 'tools']);
+    assert.ok(host.sent[0].includes('I kept this one.') && host.sent[1].includes('And so did I.'), 'it does carry the words');
+  });
+});
+
 describe('W46 · remove', () => {
   test('your own note goes with its replies, underlines and reports, in ONE write', async () => {
     const nid = (await note()).body.noteId;

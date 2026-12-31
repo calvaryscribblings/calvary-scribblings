@@ -270,7 +270,8 @@ export default function Composer({ open, inst, ordinal, slug, questions = null, 
               <a href={chooseLineHref(inst)} className="sn-btn sn-secondary" data-choose-in-book style={{ marginTop: 12 }}
                 onClick={() => saveDraft(inst, kind, text)}>{NOTES_COPY.chooseInBook}</a>
             )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+            <p style={{ fontFamily: DISPLAY, fontSize: 15, lineHeight: 1.4, color: C.quiet, margin: '14px 0 0' }}>{NOTES_COPY.whoChecks}</p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
               <button type="button" className="sn-btn sn-primary" disabled={!canPost} onClick={submit} aria-busy={busy}>{NOTES_COPY.post}</button>
             </div>
           </div>
