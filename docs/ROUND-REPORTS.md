@@ -16,7 +16,8 @@ One merge; revert it to undo it.
   stored as it was written. Notes and replies never carried it.
 - **Proofs.** `tests/openpages/claude-sees.test.mjs`, `tests/series-notes/endpoint.test.mjs` and
   `tests/posts/who-checks.spec.mjs` (320, 390, 820; `npm run test:posts:ui`), red first. Mutants:
-  `tests/posts/who-checks-mutations.mjs`. Pictures: `review/posts-1`, never merged.
+  `tests/posts/who-checks-mutations.mjs`, 18 of 18 caught. Pictures: `review/posts-1`, never merged.
+- **The contrast measure** (`tests/quiz/pixels.mjs`) now waits until the page holds still: once, on GitHub, it read a sheet mid-resize.
 
 ## WIN-4.3: the quiz says who marks the answers (ruling 108, 31 Dec 2026)
 
