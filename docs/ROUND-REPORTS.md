@@ -4,6 +4,21 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## WIN-4.3: the quiz says who marks the answers (ruling 108, 31 Dec 2026)
+
+One merge; revert it to undo it.
+
+- **The line.** In the foot of the sheet before a quiz (`QuizGuidelinesModal.js`), under its rule and above Begin: Claude,
+  an AI made by Anthropic, marks the written answers. The foot doesn't scroll. 15.2px in `SENTENCE_INK`, 10.3:1 as drawn.
+  Both kinds of quiz, and an attempt for the edition.
+- **The sheet's height** is now also held to the window as it is, not only to 90vh, which on a phone counts the browser's
+  own bars: the foot can't fall below them.
+- **Kept true.** `tests/quiz/marker-privacy.emulator.test.mjs` runs the real endpoint and reads the whole of every request
+  to Anthropic (address, headers, body): nothing of the reader's uid, name, username, email or sign-in is in it, and no
+  field for who is asking. No change was needed: the marker has never been sent them.
+- **Proofs.** `tests/quiz/win43.spec.mjs` (320x568, 360x640, 390x844, 820x1180, 667x375), red on the old sheet first.
+  Mutants: `tests/quiz/win-4-3-mutations.mjs`. Pictures: `review/win-4-3`, never merged.
+
 ## WIN-4.2: the screens inside the quiz, and the quiz with fifteen questions (rulings 101, 105, 30 Dec 2026)
 
 One merge; revert it to undo the site. The questions are undone with `scripts/safety/restore.mjs` and the backup named below.
