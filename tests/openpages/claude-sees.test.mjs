@@ -51,7 +51,8 @@ describe('ruling 109 · what Claude is sent never says whose piece it is', () =>
       // And it does carry the piece, all of it but the uid in the picture's address.
       const prompt = JSON.parse(sent[0][2]).messages[0].content;
       assert.ok(prompt.includes('The Lamp') && prompt.includes(PIECE.replace(WHO.uid, 'writer')));
-      assert.ok(stored.some((b) => JSON.stringify(JSON.parse(b)).includes(PICTURE)), 'the piece is stored with its picture as it was');
+      const bodies = stored.flatMap((b) => { const v = JSON.parse(b); return v.body ? [v] : Object.values(v); }).map((r) => r?.body).filter((b) => typeof b === 'string');
+      assert.ok(bodies.length > 0 && bodies.every((b) => b === PIECE), 'the piece is stored as it was written, its picture’s address and all');
     });
   }
 });
