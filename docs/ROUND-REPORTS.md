@@ -18,6 +18,7 @@ One merge; revert it to undo it.
   `tests/posts/who-checks.spec.mjs` (320, 390, 820; `npm run test:posts:ui`), red first. Mutants:
   `tests/posts/who-checks-mutations.mjs`, 18 of 18 caught. Pictures: `review/posts-1`, never merged.
 - **The contrast measure** (`tests/quiz/pixels.mjs`) now waits until the page holds still: once, on GitHub, it read a sheet mid-resize.
+- **Live.** Merge `8ef288ed`, built 05:13 London on 31 Dec.
 
 ## WIN-4.3: the quiz says who marks the answers (ruling 108, 31 Dec 2026)
 
