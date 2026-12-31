@@ -19,7 +19,18 @@ export const settle = async (page) => {
 export async function contrasts(page, selector, skip = null, animations = 'disabled') {
   const box = page.locator(selector);
   await box.scrollIntoViewIfNeeded();
-  const png = (await box.screenshot({ animations })).toString('base64');
+  // The picture and the words' places must be of the same moment: just after a resize they may not be, and the
+  // measure falls on bare ground. So: two pictures alike, and nothing moved between them. A pulse is let run.
+  const places = () => box.evaluate((root) => { const g = document.createRange(); g.selectNodeContents(root); return [root.getBoundingClientRect(), ...g.getClientRects()].map((r) => [r.x, r.y, r.width, r.height].map(Math.round).join()).join(' '); });
+  let png = null;
+  for (let i = 0, was = null; i < 12; i++) {
+    const before = await places();
+    png = (await box.screenshot({ animations })).toString('base64');
+    if (animations !== 'disabled') break;
+    const now = `${before}|${png}`;
+    if (now === was && before === await places()) break;
+    was = now;
+  }
   return box.evaluate(async (root, { b64, skip }) => {
     const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
     const cv = new OffscreenCanvas(img.width, img.height); const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);

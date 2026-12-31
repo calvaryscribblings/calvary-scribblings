@@ -30,6 +30,7 @@ import { use, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '../../../components/Navbar';
 import AuthModal from '../../../components/AuthModal';
+import { WHO_CHECKS_SAVE } from '../../../lib/openPagesCopy';
 import { useAuth } from '../../../lib/AuthContext';
 import { db, storage } from '../../../lib/firebase';
 import {
@@ -675,6 +676,8 @@ export default function EditPageClient({ params }) {
 
           {/* Save — centred */}
           <div style={{ textAlign: 'center', marginTop: '2.75rem' }}>
+            {/* Ruling 109: who checks the piece, straight above the button that sends it. */}
+            <p style={{ maxWidth: '46ch', margin: '0 auto 14px', fontSize: '0.9rem', lineHeight: 1.5, color: 'rgba(245,240,232,0.64)' }}>{WHO_CHECKS_SAVE}</p>
             <button
               type="submit"
               disabled={!canSubmit}

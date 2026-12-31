@@ -131,6 +131,7 @@ function ReplyBox({ replyingTo, onSend, onCancel }) {
       <GrowTextarea ref={ref} value={text} rows={3} aria-label={NOTES_COPY.reply} maxLength={REPLY_MAX}
         onChange={(e) => setText(e.target.value)}
         style={{ width: '100%', boxSizing: 'border-box', fontFamily: DISPLAY, fontSize: 18, lineHeight: 1.5, color: C.cream, background: 'rgba(255,255,255,0.03)', border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 12px', outline: 'none', resize: 'vertical' }} />
+      <p style={{ fontFamily: DISPLAY, fontSize: 15, lineHeight: 1.4, color: C.quiet, margin: '10px 0 0' }}>{NOTES_COPY.whoChecks}</p>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
         <button type="button" className="sn-text" onClick={onCancel}>{NOTES_COPY.notNow}</button>
         <button type="button" className="sn-btn sn-primary" disabled={len < 1} onClick={() => { onSend(text); setText(''); }}>{NOTES_COPY.post}</button>

@@ -31,6 +31,11 @@ export const INDEX_INVITATION = Object.freeze({
 /** The composer, near publish. Quiet: a reassurance, not a pitch. */
 export const COMPOSER_NOTE = 'Published pieces are read by the editors.';
 
+/** Ruling 109: who checks a piece, straight above the button that sends it. Kept true by tests/openpages/claude-sees.test.mjs. */
+const whoChecks = (by) => `Claude, an AI made by Anthropic, checks your piece before it goes live. It’s sent the piece, never your name or account. By ${by}, you agree to that.`;
+export const WHO_CHECKS_PUBLISH = whoChecks('publishing');
+export const WHO_CHECKS_SAVE = whoChecks('saving');
+
 /** The footer of a published piece. A thank-you, after the fact. */
 export const PUBLISHED_FOOTER = 'Thank you for writing on the island. We read everything published here.';
 
