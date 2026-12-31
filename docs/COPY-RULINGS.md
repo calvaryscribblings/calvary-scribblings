@@ -994,3 +994,7 @@ No words change except where one is named here.
 - **101, the screens inside the quiz** read as the card does: every word at least 4.5:1. "Please write at least 30 characters." and the failed check's heading stay red (#f87171). On a phone the strip is "Quiz in progress" over "Comprehension check". Before you begin, each tier has its own line, without the dots, and Cancel is as wide as Begin when it is under it.
 - **Six apostrophes, curly:** "wasn’t quite right", "it’s strict", "Don’t paraphrase", "This isn’t a race", "didn’t show enough close reading", "That’s not quite the word". No other word changes.
 - **105, the one story quiz with fifteen questions** keeps its first ten. The other five are set aside whole.
+
+## 31 Dec 2026 (Ikenna): WIN-4.3, who marks the answers (ruling 108)
+
+- **108, in the foot of the sheet before a quiz, above Begin:** "Claude, an AI made by Anthropic, marks your written answers. It’s sent your answers and the story, never your name or account. By pressing Begin, you agree to that." On every quiz, web and app. It must stay true: if the marker is ever sent more, the line changes first.

@@ -49,10 +49,11 @@ export const claims = { refuse: false };
  */
 export const marker = { mode: 'ok', hardball: true, essays: [1, 1], calls: [], before: null };
 export function resetMarker() { marker.mode = 'ok'; marker.hardball = true; marker.essays = [1, 1]; marker.calls = []; marker.before = null; counters.writes = []; counters.outbound = 0; mail.sent = []; mail.down = false; mail.hang = null; claims.refuse = false; }
-async function markerResponse(init) {
+async function markerResponse(url, init) {
   const req = JSON.parse(init.body || '{}');
   const prompt = req.messages?.[0]?.content || '';
-  marker.calls.push({ system: req.system, prompt });
+  // `sent` is everything that would leave for Anthropic: the address, the headers and the whole body.
+  marker.calls.push({ system: req.system, prompt, sent: [url, JSON.stringify(init.headers), init.body].join('\n') });
   if (marker.before) await marker.before(req);
   if (marker.mode === 'down') return new Response('{"error":"overloaded"}', { status: 529 });
   if (typeof marker.mode === 'function') return marker.mode(req);
@@ -88,7 +89,7 @@ export function install() {
         ? new Response(JSON.stringify({ users: [{ localId: m[1], email: `${m[1]}@example.test` }] }), { status: 200 })
         : new Response(JSON.stringify({ error: { message: 'INVALID_ID_TOKEN' } }), { status: 400 });
     }
-    if (url.startsWith('https://api.anthropic.com/')) return markerResponse(init);
+    if (url.startsWith('https://api.anthropic.com/')) return markerResponse(url, init);
     if (url.startsWith(FAKE)) {
       const u = new URL(url);
       const method = (init.method || 'GET').toUpperCase();

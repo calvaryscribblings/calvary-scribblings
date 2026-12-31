@@ -266,6 +266,11 @@ the questions, the result and `/quizzes`; a disabled button is exempt. What went
 - **The strip,** under 600 wide: the ✦ and "Quiz in progress" on one line, and what is under way on one line under it,
   from the left edge of "Quiz in progress". From 600 up, one line, as it was.
 - **The guidelines:** a line for each tier at every width, no dots. Cancel is as wide as Begin when it stands under it.
+- **Who marks (108):** in the guidelines' foot, above Begin, where nothing scrolls: "Claude, an AI made by Anthropic,
+  marks your written answers. It’s sent your answers and the story, never your name or account. By pressing Begin, you
+  agree to that." At least 15px and 4.5:1, on both kinds of quiz and on an attempt for the edition. The request carries
+  the story with its title and writer, the questions with their hints, and the answers; `marker-privacy.emulator.test.mjs`
+  fails if it ever carries the reader's uid, name or email.
 - `tests/quiz/win42.spec.mjs` holds these.
 
 **The website's card waits** for the page's gate to answer for this reader, as it waits for the read, so

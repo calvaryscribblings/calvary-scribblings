@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { SENTENCE_INK } from '../lib/quizInk';
 
 const TIER_TABLE = {
   story: { platinum: 50, gold: 45, silver: 40, bronze: 25 },
@@ -33,7 +34,8 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
         borderRadius: 16,
         maxWidth: 540,
         width: '100%',
-        maxHeight: 'min(90vh, 720px)',
+        // Never taller than the window as it is now: on a phone 90vh counts the browser's own bars too.
+        maxHeight: 'min(90vh, 100%, 720px)',
         display: 'flex',
         flexDirection: 'column',
         animation: 'qg-rise 0.35s ease-out',
@@ -120,6 +122,18 @@ export default function QuizGuidelinesModal({ onBegin, onCancel, mode = 'story' 
           borderTop: '1px solid rgba(107,47,173,0.2)',
           flexWrap: 'wrap',
         }}>
+          {/* Ruling 108. Here and not above: the foot doesn't scroll, so Begin is never on screen without it.
+              tests/quiz/marker-privacy.emulator.test.mjs keeps its second sentence true. */}
+          <p style={{
+            flex: '1 1 100%',
+            margin: 0,
+            fontFamily: 'Cormorant Garamond, Georgia, serif',
+            fontSize: 'max(15px, 0.95rem)',
+            lineHeight: 1.4,
+            color: SENTENCE_INK,
+          }}>
+            Claude, an AI made by Anthropic, marks your written answers. It’s sent your answers and the story, never your name or account. By pressing Begin, you agree to that.
+          </p>
           <button
             onClick={onBegin}
             style={{
