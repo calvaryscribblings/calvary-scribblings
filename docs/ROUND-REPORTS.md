@@ -17,7 +17,8 @@ One merge; revert it to undo it.
   to Anthropic (address, headers, body): nothing of the reader's uid, name, username, email or sign-in is in it, and no
   field for who is asking. No change was needed: the marker has never been sent them.
 - **Proofs.** `tests/quiz/win43.spec.mjs` (320x568, 360x640, 390x844, 820x1180, 667x375), red on the old sheet first.
-  Mutants: `tests/quiz/win-4-3-mutations.mjs`. Pictures: `review/win-4-3`, never merged.
+  Mutants: `tests/quiz/win-4-3-mutations.mjs`, 10 of 10 caught. Pictures: `review/win-4-3`, never merged.
+- **Live.** Merge `2ffdb385`, built 03:29 London on 31 Dec.
 
 ## WIN-4.2: the screens inside the quiz, and the quiz with fifteen questions (rulings 101, 105, 30 Dec 2026)
 
