@@ -90,6 +90,8 @@ on:
       - 'tests/account/**'
       # CR-2 — Continue Reading in a browser (tests/continue-reading/continue-reading.spec.mjs).
       - 'tests/continue-reading/**'
+      # SHELF-1 — a shelf's address, in a browser (tests/shelves/shelves.spec.mjs).
+      - 'tests/shelves/**'
       # BAR-1 — the site bar in WebKit (tests/storybar/bar-1.spec.mjs).
       - 'tests/storybar/**'
       # W17 — the live harnesses tests/ci/w17-live-safety.test.mjs pins: a change to any of them
@@ -407,6 +409,12 @@ jobs:
       # refused. Nothing reaches production.
       - name: CR-2 — Continue Reading, end to end
         run: npm run test:continue-reading
+      # SHELF-1 — /short?shelf=horror, against the same emulators: it opens on its shelf and never on
+      # All first; a button, a reload and Back from a story keep it; an address that is no shelf opens
+      # All. Invented stories; every request off localhost is refused.
+      - name: SHELF-1 — a shelf's address, end to end
+        run: npm run test:shelves
+        if: ${{ !cancelled() }}
 
   # ───────────────────────────────────────────────────────────────────────────
   # 1c. READERS' NOTES IN A BROWSER (Chromium + WebKit). See 1b for why it is

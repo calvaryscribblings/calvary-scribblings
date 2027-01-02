@@ -25,7 +25,7 @@
 // by every reader, with tests/ci/taxonomy.test.mjs failing if a label reappears as a literal
 // anywhere else.
 //
-// ── THE LABEL IS THE KEY. THERE IS NO SLUG ───────────────────────────────────────────────
+// ── THE LABEL IS THE KEY. THE SLUG IS ONLY AN ADDRESS ────────────────────────────────────
 //
 // A story stores its subcategory as the DISPLAY STRING — `subcategory: 'Elegy'` — on both
 // cms_stories and cms_stories_index, and every surface matches it with `===`. That is
@@ -37,6 +37,10 @@
 // rename means rewriting the field on every story filed under it, and until that write
 // finishes the old name is orphaned — its stories match no tab and its tab holds no stories.
 // Choose the word once.
+//
+// There is a slug since SHELF-1, and it is the page's address and nothing else: /short?shelf=horror.
+// shelfSlug() makes it from the label and shelfFromSlug() reads it back. No story stores one. So a
+// rename also breaks every link already shared to that shelf: the old address opens All.
 //
 // ── THE HOUSE RULE: AN EMPTY SUBCATEGORY IS ABSENT, NOT AN EMPTY TAB ─────────────────────
 //
@@ -97,6 +101,16 @@ export const SUBCATEGORIES = {
   novel: NOVEL,
   serial: NOVEL,
 };
+
+/** A shelf's word in an address: 'Loss & Recovery' is loss-and-recovery. */
+export function shelfSlug(label) {
+  return label.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/** …and back: the label in this category with that address, or null. */
+export function shelfFromSlug(category, slug) {
+  return subcategoriesFor(category).find((label) => shelfSlug(label) === slug) ?? null;
+}
 
 /** The label every tab row opens with. Not a subcategory — a category page's own "no filter". */
 export const ALL_TAB = { value: 'all', label: 'All' };

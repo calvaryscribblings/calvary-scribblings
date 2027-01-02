@@ -7,6 +7,7 @@ import { useReliableLoad } from '../lib/useReliable';
 import { loadCategoryShelf, countLabel } from '../lib/categoryShelf';
 import ShelfState from '../components/ShelfState';
 import { tabsPresentIn, inSubcategory } from '../lib/taxonomy';
+import { useShelfAddress } from '../lib/useShelfAddress';
 
 const cat = 'news';
 const NOUN = ['article', 'articles'];
@@ -34,7 +35,7 @@ export default function NewsPage() {
   // W2 / STORY-04 — the shelf's read, with a deadline and a designed failure (categoryShelf.js).
   const shelf = useReliableLoad(() => loadCategoryShelf(cat), []);
   const allStories = shelf.data || [];
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useShelfAddress(cat, shelf);
   const [sortMode, setSortMode] = useState('hits');
 
   // Filter by the active subcategory tab, then apply the Most Read / Newest sort
@@ -94,6 +95,7 @@ export default function NewsPage() {
           <button
             key={tab.value}
             className={`news-tab${activeTab === tab.value ? ' active' : ''}`}
+            aria-pressed={activeTab === tab.value}
             onClick={() => setActiveTab(tab.value)}>
             {tab.label}
           </button>
