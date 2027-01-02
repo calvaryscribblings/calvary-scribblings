@@ -7,6 +7,7 @@ import { loadCategoryShelf, countLabel } from '../lib/categoryShelf';
 import ShelfState from '../components/ShelfState';
 import TabBar, { TabLinks } from '../components/TabBar';
 import { tabsPresentIn, inSubcategory } from '../lib/taxonomy';
+import { useShelfAddress } from '../lib/useShelfAddress';
 
 // Typography — matches the homepage overhaul (DISPLAY title + gold LABEL kicker).
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
@@ -36,7 +37,7 @@ export default function ShortPage() {
   const shelf = useReliableLoad(() => loadCategoryShelf(cat), []);
   const allStories = shelf.data || [];
   const [sortMode, setSortMode] = useState('hits');
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useShelfAddress(cat, shelf);
 
   // Filter by the active subcategory tab, then apply the Most Read / Newest sort
   // within that filtered set (sort never replaces the tab filter). Stories with
@@ -98,6 +99,7 @@ export default function ShortPage() {
           <button
             key={tab.value}
             className={`cat-tab${activeTab === tab.value ? ' active' : ''}`}
+            aria-pressed={activeTab === tab.value}
             onClick={() => setActiveTab(tab.value)}>
             {tab.label}
           </button>
