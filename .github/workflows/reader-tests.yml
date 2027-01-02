@@ -776,6 +776,13 @@ jobs:
         run: npm run test:unreleased:export
         if: ${{ !cancelled() }}
 
+      # OPEN-1 — what a link to a reader's piece shows: its own title, opening and cover while it is
+      # live, the Open Pages ones otherwise. Two builds from invented pieces in the emulator, with out/
+      # set aside and put back, as above.
+      - name: A reader's piece has its own link (emulator)
+        run: npm run test:open-pages:export
+        if: ${{ !cancelled() }}
+
       # UNRELEASED-1 — and readable the moment it goes live: two real builds from the RTDB
       # emulator, the real /api/story Function, a story flipped live with no page built opening
       # through the 404 and matching its built page. LAST, because it builds out/ twice (it sets

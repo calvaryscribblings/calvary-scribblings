@@ -4,6 +4,22 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## OPEN-1: a reader's piece has its own link (2 Jan 2027, ruling 130)
+
+One merge; revert it to undo it.
+
+- **The fault.** `app/open-pages/[id]/page.js` read `params` without awaiting it, so every piece took the general title. No other
+  page under `app/` does: the rest await it, or hand the promise to a client page that unwraps it with `use()`.
+- **The link.** `app/lib/pieceLink.js`: the piece's title, its opening (160 characters at most, cut at a whole word and ended with
+  …), its own address, and its cover if Storage says the file is an image under 600 KB. Otherwise the Open Pages picture. No size
+  is stated for a cover. A piece that isn't live, or has no title, gets the general title, line and picture, and noindex.
+- **A piece taken down.** The rebuild removes its page, but Cloudflare keeps a copy for up to 7 days unless the edge guard covers
+  the address. `open-pages` is now one of the guard's families (docs/EDGE-GUARD.md).
+- **An edit that changes only the cover** now asks for a rebuild, or the link would keep the old one. So does an edit that landed
+  when the writer's profile list failed.
+- **Proofs.** `npm run test:open-pages:export` (two builds from invented pieces), `tests/openpages/piece-link.test.mjs`, and
+  `test:words:export` over the real export. Mutants: `tests/openpages/piece-link-mutations.mjs`, 26 of 26.
+
 ## TITLES-1: every page has a name, a line and a picture for its links (2 Jan 2027, ruling 129)
 
 One merge; revert it to undo it.
@@ -17,7 +33,7 @@ One merge; revert it to undo it.
   two rooms gave the shop's address as their own, and the instalment pages gave the Series' line.
 - **Also:** the 404 had no title and `/gifts` had two. Six pages joined the sitemap.
 - **Proofs.** `npm run test:words:export`, over the built site, red first. Mutants: `tests/build/page-words-mutations.mjs`, 22 of 22.
-- **Left as it was:** a reader's piece still has the general title "Open Pages · Calvary Scribblings".
+- **Left as it was:** a reader's piece still had the general title "Open Pages · Calvary Scribblings" (fixed in OPEN-1, above).
 - **Live, 2 Jan 2027.** Merge `169a91e7`, built 13:51:55 London.
 
 ## PAY-1: a new naira member is complete, whichever message comes first (2 Jan 2027)

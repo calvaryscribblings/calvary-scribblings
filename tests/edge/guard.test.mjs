@@ -21,6 +21,7 @@ import { onRequest as readerGuard } from '../../functions/reader/[[path]].js';
 import { onRequest as bookstoreGuard } from '../../functions/bookstore/[[path]].js';
 import { onRequest as seriesGuard } from '../../functions/series/[[path]].js';
 import { onRequest as voicesGuard } from '../../functions/voices/[[path]].js';
+import { onRequest as openPagesGuard } from '../../functions/open-pages/[[path]].js';
 import { colo, deployment, clock } from './pages-runtime.mjs';
 import { CACHE_CONTROL_PRESERVATION, ASSET_PRESERVATION_CACHE, WRANGLER_VERSION } from './vendor/pages-asset-server.mjs';
 import { isRoutingRuleMatch } from './vendor/pages-dev-util.mjs';
@@ -37,16 +38,17 @@ test('the vendored asset server is wrangler 4.81.0 and its preservation constant
   assert.equal(GUARD_MS, 8 * 864e5);
 });
 
-test('page keys: a page\'s own addresses map to it, at any depth, in all five families; nothing else does', () => {
+test('page keys: a page\'s own addresses map to it, at any depth, in all six families; nothing else does', () => {
   const cases = {
     '/stories/a-b': 'stories/a-b', '/stories/a-b/': 'stories/a-b', '/stories/a-b.html': 'stories/a-b', '/stories/a-b.txt': 'stories/a-b',
     '/stories/a-b/__next._full.txt': 'stories/a-b', '/reader/a-b/__next.reader.$d$slug.__PAGE__.txt': 'reader/a-b',
     '/bookstore/a-book': 'bookstore/a-book', '/bookstore/search.txt': 'bookstore/search',
     '/series/s-one': 'series/s-one', '/series/s-one/notes': 'series/s-one/notes', '/series/instalment/x1.txt': 'series/instalment/x1',
     '/voices/an-author': 'voices/an-author',
+    '/open-pages/-Oa_B-1': 'open-pages/-Oa_B-1', '/open-pages/-Oa_B-1.txt': 'open-pages/-Oa_B-1', '/open-pages/edit/-Oa_B-1/__next._full.txt': 'open-pages/edit/-Oa_B-1',
   };
   for (const [p, k] of Object.entries(cases)) assert.equal(pageKeyOf(p), k, p);
-  for (const p of ['/stories', '/stories/', '/api/story', '/og/image', '/bookstore/__next._full.txt', '/stories/../x']) assert.equal(pageKeyOf(p), null, p);
+  for (const p of ['/stories', '/stories/', '/open-pages', '/open-pages.html', '/api/open-pages/moderate', '/api/story', '/og/image', '/bookstore/__next._full.txt', '/stories/../x']) assert.equal(pageKeyOf(p), null, p);
 });
 
 const SECRET = 'fixture-ledger-secret-0123456789abcdef';
@@ -222,10 +224,12 @@ const guardFns = [
   { match: (p) => p.startsWith('/bookstore/'), onRequest: bookstoreGuard },
   { match: (p) => p.startsWith('/series/'), onRequest: seriesGuard },
   { match: (p) => p.startsWith('/voices/'), onRequest: voicesGuard },
+  { match: (p) => p.startsWith('/open-pages/'), onRequest: openPagesGuard },
 ];
-// A withdrawn book, a removed series (its page, its notes, an instalment), a removed author.
+// A withdrawn book, a removed series (its page, its notes, an instalment), a removed author, a deleted piece.
 const OTHER_GONE = ['/bookstore/withdrawn-book', '/bookstore/withdrawn-book.txt?_rsc=9', '/series/gone-series', '/series/gone-series/notes',
-  '/series/instalment/i9', '/series/read/i9.txt?_rsc=2', '/voices/gone-author'];
+  '/series/instalment/i9', '/series/read/i9.txt?_rsc=2', '/voices/gone-author',
+  '/open-pages/-Ogone', '/open-pages/-Ogone.txt?_rsc=3', '/open-pages/edit/-Ogone'];
 // Every address a reader's browser fetches for a live page. (/stories/gone/ and /stories/gone.html
 // are 308s to the page while it is live, and a redirect is never preserved; the guard covers them anyway.)
 const ADDRESSES = ['/stories/gone', '/stories/gone.txt?_rsc=abc', '/stories/gone/__next._full.txt', '/reader/gone', '/stories/gone?ref=share'];
@@ -235,13 +239,14 @@ test('on the asset server: a removed page that was served answers 404 from the n
   _resetGuardForTests();
   const pagesA = ['stories/gone', 'reader/gone', 'stories/gone-sequel', 'stories/live',
     'bookstore/withdrawn-book', 'bookstore/kept-book', 'bookstore/search', 'series/gone-series', 'series/gone-series/notes',
-    'series/kept-series', 'series/kept-series/notes', 'series/instalment/i9', 'series/read/i9', 'series/instalment/i1', 'voices/gone-author', 'voices/kept-author'];
+    'series/kept-series', 'series/kept-series/notes', 'series/instalment/i9', 'series/read/i9', 'series/instalment/i1', 'voices/gone-author', 'voices/kept-author',
+    'open-pages/-Ogone', 'open-pages/edit/-Ogone', 'open-pages/-Okept', 'open-pages/new'];
   const filesA = { '404.html': NOT_FOUND, '_edge/ledger.json': { v: 1, pages: pagesA, guarded: [] } };
   for (const k of pagesA) Object.assign(filesA, { [`${k}.html`]: `<html>${k} WORDS</html>`, [`${k}.txt`]: `rsc ${k}`, [`${k}/__next._full.txt`]: `seg ${k}` });
   const A = site(filesA);
 
   const pagesB = ['stories/gone-sequel', 'stories/live', 'bookstore/kept-book', 'bookstore/search', 'series/kept-series',
-    'series/kept-series/notes', 'series/instalment/i1', 'voices/kept-author'];
+    'series/kept-series/notes', 'series/instalment/i1', 'voices/kept-author', 'open-pages/-Okept', 'open-pages/new'];
   const filesB = { '404.html': NOT_FOUND };
   for (const k of pagesB) Object.assign(filesB, { [`${k}.html`]: `<html>${k} WORDS</html>`, [`${k}.txt`]: `rsc ${k}`, [`${k}/__next._full.txt`]: `seg ${k}` });
   const builtB = Object.keys(filesB).map((p) => `/${p}`).flatMap((p) => (p.endsWith('.html') ? [p, p.slice(0, -5)] : [p]));

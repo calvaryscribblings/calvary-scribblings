@@ -269,8 +269,8 @@ later deployment has no file there. So a page removed from the build kept answer
 and no zone purge reaches it. The guard:
 
 - `npm run build` ends with `scripts/generate-edge-guard.mjs`. It reads the live deployment's
-  `/_edge/ledger.json`, guards every page under `/stories`, `/reader`, `/bookstore`, `/series` and
-  `/voices` that the live deployment had and this build lacks (for **8 days**), and writes
+  `/_edge/ledger.json`, guards every page under `/stories`, `/reader`, `/bookstore`, `/series`,
+  `/voices` and `/open-pages` that the live deployment had and this build lacks (for **8 days**), and writes
   **`out/_routes.json`**: the Functions' own routes plus one rule per guarded page. Only those
   addresses run a Function (`functions/<family>/[[path]].js`), which answers 404.
 - **A custom `_routes.json` replaces the one Pages would generate.** The include list is derived from

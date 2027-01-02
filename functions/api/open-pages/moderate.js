@@ -555,6 +555,9 @@ export async function onRequestPost(context) {
       return json({ error: 'Failed to save your changes.' }, 500);
     }
     if (!put.ok) return json({ error: EDIT_CONFLICT, status: 'conflict' }, 409);
+    // OPEN-1: a link to the piece shows its cover, from a static page (the genre is not on the link). Asked for
+    // before the mirror: if that fails, the writer saves again, and by then nothing looks changed.
+    if ((existing.coverImage || null) !== cover) await summonRebuild(env);
     try {
       await writePaths(fbDb, accessToken, { [`${USER_OPEN_PAGES_NODE}/${uid}/${postId}`]: put.record });
     } catch (e) {
@@ -719,6 +722,7 @@ export async function onRequestPost(context) {
       await writePaths(fbDb, accessToken, paths);
     } catch (e) {
       console.error('[open-pages/moderate] edit mirror write failed:', e.message);
+      await summonRebuild(env);   // OPEN-1: the edit is live, and a second save would ask for none
       return json({ error: 'Your edit is live, but your profile list didn’t update. Save once more to refresh it.' }, 500);
     }
   } else {
@@ -736,7 +740,13 @@ export async function onRequestPost(context) {
   // (hookStatus) so we can confirm whether it fires — Pages Functions have no
   // dashboard-accessible console logs without Workers Logs. A hook failure still
   // must not fail the response, so the call is wrapped in try/catch.
-  let hookStatus = 'not_called';
+  const hookStatus = await summonRebuild(env);
+
+  return json({ status: 'published', postId, hookStatus, edited: isEdit });
+}
+
+/** Ask for the rebuild that puts a piece's page, and what its link shows, right. Says how it went; never throws. */
+async function summonRebuild(env) {
   const hook = resolveHook(env, 'openPages');
   if (!hook.ok) {
     // Named, not swallowed. 'unconfigured' here means OPEN_PAGES_DEPLOY_HOOK_URL is absent from
@@ -744,13 +754,10 @@ export async function onRequestPost(context) {
     // some unrelated deploy runs — which is exactly the class of silence this round exists to
     // end. It still must not fail the publish: the post IS live.
     console.error('[open-pages/moderate] no deploy hook:', hook.reason);
-    hookStatus = 'unconfigured';
-  } else {
-    const shot = await fire(hook.url, HOOK_TIMEOUT_MS);
-    hookStatus = shot.ok ? 'ok_' + shot.status : (shot.reason === 'refused' ? 'fail_' + shot.status : 'error_unreachable');
+    return 'unconfigured';
   }
-
-  return json({ status: 'published', postId, hookStatus, edited: isEdit });
+  const shot = await fire(hook.url, HOOK_TIMEOUT_MS);
+  return shot.ok ? 'ok_' + shot.status : (shot.reason === 'refused' ? 'fail_' + shot.status : 'error_unreachable');
 }
 
 // users/{uid} profile path helper (kept inline so the function is self-describing).

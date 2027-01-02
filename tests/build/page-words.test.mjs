@@ -30,6 +30,9 @@ const sharesTitle = (route, p) => SAME_TITLE.some((re) => re.test(route)) || (/^
 // These set the same picture as the page above for themselves: the competition's own.
 const SAME_PICTURE = [/^\/fifty-to-one\/(rules|privacy)$/];
 
+// A reader's piece (OPEN-1): held by its own test, below.
+const PIECE = /^\/open-pages\/(?!(?:new|drafts)$)[^/]+$/;
+
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.html') ? [p] : []; });
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const attr = (tag, name) => { const m = new RegExp(`\\b${name}="([^"]*)"`).exec(tag); return m ? unesc(m[1]) : undefined; };
@@ -143,7 +146,7 @@ test('no page carries the metadata of the page above it', () => {
   let compared = 0;
   const wrong = [];
   for (const [route, p] of pages) {
-    if (table.has(route)) continue;                      // read back whole, above
+    if (table.has(route) || PIECE.test(route)) continue;  // read back whole, above and below
     for (let up = route; (up = up.slice(0, up.lastIndexOf('/')));) {
       const above = pages.get(up);
       if (!above) continue;
@@ -155,6 +158,27 @@ test('no page carries the metadata of the page above it', () => {
   }
   assert.ok(compared > 0, 'no page had a page above it: this measured nothing');
   assert.equal(wrong.length, 0, say(wrong));
+});
+
+test('a reader’s piece has its own title and address, or else the general title, no address and noindex', (t) => {
+  const GENERAL = 'Open Pages · Calvary Scribblings';
+  const line = APPROVED.words.find((w) => w.route === '/open-pages');
+  const pieces = [...pages].filter(([r]) => PIECE.test(r));
+  let own = 0;
+  const wrong = pieces.filter(([route, p]) => {
+    const m = (k) => p.meta[k]?.[0];
+    if (p.titles[0] === GENERAL) {
+      return !(/noindex/.test(m('robots') || '') && !p.canonical.length && !p.meta['og:url']
+        && m('og:title') === GENERAL && m('description') === line.description && m('og:image') === BASE + line.picture);
+    }
+    own += 1;
+    return !(m('og:title') && p.titles[0] === `${m('og:title')} · ${GENERAL}` && !p.meta.robots
+      && p.canonical.length === 1 && p.canonical[0] === BASE + route && m('og:url') === BASE + route
+      && m('description') !== line.description && m('og:image') && (m('description') || '').length <= 160);
+  });
+  assert.ok(pieces.length > 0, 'the build makes at least its placeholder page');
+  assert.equal(wrong.length, 0, `${wrong.length} of ${pieces.length} pieces`);
+  t.diagnostic(`${own} pieces with their own words, ${pieces.length - own} without`);
 });
 
 test('the words come from the table alone: it reads nothing, so no unreleased story can reach it', () => {

@@ -1011,3 +1011,7 @@ No words change except where one is named here.
 ## 2 Jan 2027 (Ikenna): TITLES-1, the words and picture on a link to each page (ruling 129)
 
 - **129:** every title, line and picture description is in `app/lib/pageWords.js`, as approved; the same words are pinned in `tests/build/fixtures/page-words.json`. The browser tab on `/account` now reads "Account — Calvary Scribblings".
+
+## 2 Jan 2027 (Ikenna): OPEN-1, the link to a reader's piece (ruling 130)
+
+- **130:** a live piece's link shows its own title, its opening and its cover. A piece that isn't live, or has no title, shows "Open Pages · Calvary Scribblings" and the Open Pages line and picture. No new words.

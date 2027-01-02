@@ -42,9 +42,9 @@
 /**
  * The page families: every page under these directories of out/, at any depth, is a page the
  * guard tracks (a story, its reading room, a book and the shop's rooms, a series, its notes and
- * instalments, an author).
+ * instalments, an author, a reader's Open Pages piece — whose own words are on its link since OPEN-1).
  */
-export const PAGE_FAMILIES = ['stories', 'reader', 'bookstore', 'series', 'voices'];
+export const PAGE_FAMILIES = ['stories', 'reader', 'bookstore', 'series', 'voices', 'open-pages'];
 
 /** Preservation entries carry s-maxage=604800 from their last write (handler.ts). */
 export const PRESERVATION_MS = 604800 * 1000;
@@ -83,7 +83,7 @@ export function hadPageBeforeUnreleased1(story) {
  * data (`<page>/__next…`). Raw path, as _routes.json matches it.
  */
 export function pageKeyOf(pathname) {
-  const m = /^\/([a-z]+)\/(.+)$/.exec(pathname || '');
+  const m = /^\/([a-z-]+)\/(.+)$/.exec(pathname || '');
   if (!m || !PAGE_FAMILIES.includes(m[1])) return null;
   let rest = m[2];
   const seg = rest.indexOf('/__next');
