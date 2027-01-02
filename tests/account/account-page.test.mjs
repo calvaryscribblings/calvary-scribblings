@@ -27,7 +27,7 @@ describe('the words: every one the site already prints', () => {
   test('pinned, as built', () => {
     assert.deepEqual({ ...ACCOUNT_COPY }, {
       heading: 'Your account',
-      tabTitle: 'Your account',
+      tabTitle: 'Account — Calvary Scribblings',
       signIn: 'Sign in or create an account',
       fallbackName: 'Reader',
     });

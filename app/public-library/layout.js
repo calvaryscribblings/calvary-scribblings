@@ -2,9 +2,10 @@
 // The canonical is deliberately self-referential — /public-library is where the content
 // lives, so it must not canonical back to the gateway at /.
 import ArrivalVeil from '../components/ArrivalVeil';
+import { sharePicture } from '../lib/pageWords';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-const OG_IMAGE = `${BASE_URL}/favicon.png`;
+const SHARE = sharePicture('/public-library');   // TITLES-1: the picture on a link to this page
 
 export const metadata = {
   metadataBase: new URL(BASE_URL),
@@ -19,14 +20,14 @@ export const metadata = {
     title: 'The Public Library — Calvary Scribblings',
     description:
       'Original short stories, flash fiction, poetry and essays from a new generation of writers — with roots in Nigeria and writers everywhere. Free to read.',
-    images: [{ url: OG_IMAGE, width: 1206, height: 1168, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'The Public Library — Calvary Scribblings',
     description:
       'Original short stories, flash fiction, poetry and essays from a new generation of writers — with roots in Nigeria and writers everywhere. Free to read.',
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

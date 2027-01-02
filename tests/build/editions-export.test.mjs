@@ -33,9 +33,9 @@ test('no rule the export ships moves /editions.json (out/_redirects), and no Fun
   assert.deepEqual(include.filter((r) => ADDRESSES.some((p) => ruleMatches(r, p))), [], 'a Function route matches /editions.json');
 });
 
-test('/account carries the tab title "Your account" in the exported HTML, once', () => {
+test('/account carries its tab title in the exported HTML, once', () => {
   const html = readFileSync(join(OUT, 'account.html'), 'utf8');
   const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]);
   assert.deepEqual(titles, [ACCOUNT_COPY.tabTitle]);
-  assert.equal(ACCOUNT_COPY.tabTitle, 'Your account');
+  assert.equal(ACCOUNT_COPY.tabTitle, 'Account — Calvary Scribblings');
 });

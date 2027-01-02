@@ -4,6 +4,21 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## TITLES-1: every page has a name, a line and a picture for its links (2 Jan 2027, ruling 129)
+
+One merge; revert it to undo it.
+
+- **The words** are one table, `app/lib/pageWords.js`, as Ikenna approved them (`tests/build/fixtures/page-words.json`). The
+  18 pictures are in `public/share/`. A changed picture gets a new number, because messaging apps remember a picture by its address.
+- **Where they go.** A client page takes its words from a small `layout.js` beside it; a server page from its own file. `/account`
+  keeps no layout above it and says its title and noindex in the page. Pages marked `keepWords` changed only their picture.
+- **The trap.** Next hands a layout's metadata to every page underneath it, field by field. `pageMetadata()` sets every field, and
+  a page with its own metadata spreads `NOTHING_FROM_ABOVE`. This also cleared pages that were already borrowing: the Book Store's
+  two rooms gave the shop's address as their own, and the instalment pages gave the Series' line.
+- **Also:** the 404 had no title and `/gifts` had two. Six pages joined the sitemap.
+- **Proofs.** `npm run test:words:export`, over the built site, red first. Mutants: `tests/build/page-words-mutations.mjs`, 22 of 22.
+- **Left as it was:** a reader's piece still has the general title "Open Pages · Calvary Scribblings".
+
 ## PAY-1: a new naira member is complete, whichever message comes first (2 Jan 2027)
 
 One merge; revert it to undo it.

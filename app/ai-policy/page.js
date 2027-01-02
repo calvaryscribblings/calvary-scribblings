@@ -1,8 +1,9 @@
 // Static server component — no interactivity, so metadata lives directly on the page.
 import Link from 'next/link';
+import { sharePicture } from '../lib/pageWords';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-const OG_IMAGE = `${BASE_URL}/favicon.png`;
+const SHARE = sharePicture('/ai-policy');   // TITLES-1: the picture on a link to this page
 
 export const metadata = {
   metadataBase: new URL(BASE_URL),
@@ -17,13 +18,13 @@ export const metadata = {
     title: 'Our AI Policy — Calvary Scribblings',
     description:
       'Every word published on Calvary Scribblings is written by a human being, and every cover in the story library is typeset by the house. Read our full policy.',
-    images: [{ url: OG_IMAGE, width: 1206, height: 1168, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Our AI Policy — Calvary Scribblings',
     description: 'Every word published on Calvary Scribblings is written by a human being.',
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

@@ -28,10 +28,7 @@
 // way, so client-side routing buys nothing here and costs the prefetch.
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-// favicon.png, not cs-logo-512-v3.png: it carries an opaque background so it composites
-// predictably in the places that will actually render this card. Same choice, same reason, as
-// the gateway (app/page.js).
-const OG_IMAGE = `${BASE_URL}/favicon.png`;
+const SHARE = sharePicture('/links');   // TITLES-1: the picture on a link to this page
 
 // ── THE CONFIG ───────────────────────────────────────────────────────────────
 //
@@ -53,6 +50,7 @@ import { OPENS_SHORT, LAUNCH_DATE_LABEL, doorsOpen } from '../lib/launch';
 import { liveStores } from '../lib/appLinks';
 import { editionInView } from '../lib/leaderboards';
 import { linksLine, editionHref } from '../lib/editionWords';
+import { sharePicture } from '../lib/pageWords';
 
 const LINKS = {
   // ⚠ THE APP URLS ARE NO LONGER DECLARED HERE. They live in app/lib/appLinks.js with the two
@@ -177,13 +175,13 @@ export const metadata = {
     title: 'Calvary Scribblings — Links',
     description:
       'Everything Calvary Scribblings in one place — the Public Library, the Book Store, Story Island and Calvary Films.',
-    images: [{ url: OG_IMAGE, width: 1206, height: 1168, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Calvary Scribblings — Links',
     description: 'Everything Calvary Scribblings in one place.',
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

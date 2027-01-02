@@ -29,37 +29,23 @@
 // published catalogue title. The two rooms (Desiderata, Search) set their own noindex in their
 // page.js and stay private.
 //
-// ── ⭑ THE IMAGE IS IKENNA'S RULING, AND THIS IS THE PLACEHOLDER, NOT THE ANSWER ──────────
+// ── THE PICTURE ─────────────────────────────────────────────────────────────────────────
 //
-// What is set below is THE HOUSE CARD — `/favicon.png`, 1206×1168 — which is the same image
-// app/page.js, app/links/page.js and app/voices/layout.js already share. It is chosen because
-// it is the card this house already ships, not because it is right for a shop.
+// TITLES-1 (ruling 129): the shop's own 1200 × 630 picture, from app/lib/pageWords.js.
 //
-// TWO THINGS THE RULING SHOULD KNOW:
+//   · ⚠ DO NOT USE A BOOK COVER HERE. A jacket is 2:3 PORTRAIT and a social card is 1.91:1
+//     LANDSCAPE, so a cover in this slot is centre-cropped to a band across its middle, and the
+//     title and the author's name are the first things lost.
 //
-//   · ⚠ DO NOT USE A BOOK COVER HERE. The detail page's card is the title's own jacket, which
-//     is correct there. A jacket is 2:3 PORTRAIT and a social card is 1.91:1 LANDSCAPE, so a
-//     cover in this slot is centre-cropped to a horizontal band across its middle — the title
-//     and the author's name are the first things lost. It reads as a mistake, and it would be
-//     the shop's only impression.
-//
-//   · THE HOUSE CARD IS NEARLY SQUARE (1.03:1) and is also cropped — a 1206×1168 image in a
-//     1.91:1 slot keeps roughly the middle 1206×632, losing about 46% of its height. The mark
-//     is centred, so it survives; this is why every other route on the site looks acceptable
-//     rather than good. A PURPOSE-DRAWN 1200×630 would be better for all of them, and the
-//     Book Store is the first place it would earn its cost.
-//
-// So: this is a real improvement over nothing and a placeholder against a drawn card. If
-// Ikenna commissions one, change OG_IMAGE and its dimensions here — nothing else moves.
+// Every page under /bookstore spreads NOTHING_FROM_ABOVE, or it would take this page's address,
+// line and picture.
 
 import { bookstoreSentence } from '../lib/launch';
+import { sharePicture } from '../lib/pageWords';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
 
-// The house card. See the ruling note above before changing it.
-const OG_IMAGE = `${BASE_URL}/favicon.png`;
-const OG_IMAGE_W = 1206;
-const OG_IMAGE_H = 1168;
+const SHARE = sharePicture('/bookstore');   // TITLES-1: the picture on a link to this page
 
 const TITLE = 'The Book Store — Calvary Scribblings';
 
@@ -83,13 +69,13 @@ export const metadata = {
     url: `${BASE_URL}/bookstore`,
     siteName: 'Calvary Scribblings',
     type: 'website',
-    images: [{ url: OG_IMAGE, width: OG_IMAGE_W, height: OG_IMAGE_H, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: TITLE,
     description: DESCRIPTION,
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

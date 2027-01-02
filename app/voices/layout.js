@@ -9,9 +9,10 @@
 // document opt in. Declaring it here opts in the two pages of the pair and nothing else,
 // so /voices → / (Return to the Island) stays a plain navigation, as does / → /voices.
 import { VT_RETURN_KEY } from '../lib/voices';
+import { sharePicture } from '../lib/pageWords';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-const OG_IMAGE = `${BASE_URL}/favicon.png`;
+const SHARE = sharePicture('/voices');   // TITLES-1: the picture on a link to this page
 
 // The house curve, and the morph's own duration.
 const MORPH_MS = 850;
@@ -69,13 +70,13 @@ export const metadata = {
     siteName: 'Calvary Scribblings',
     title: 'Voices of the Island — Calvary Scribblings',
     description: 'The writers and voices of Calvary Scribblings.',
-    images: [{ url: OG_IMAGE, width: 1206, height: 1168, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Voices of the Island — Calvary Scribblings',
     description: 'The writers and voices of Calvary Scribblings.',
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

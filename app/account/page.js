@@ -51,8 +51,10 @@ function Page({ state, children }) {
   return (
     <AccountFrame>
       {/* QUIZ-2.2: the tab title. React 19 hoists a <title> into the document head from anywhere,
-          and the static export carries it, so no layout is added above /account (see the test). */}
+          and the static export carries it, so no layout is added above /account (see the test).
+          TITLES-1: kept out of search the same way. */}
       <title>{ACCOUNT_COPY.tabTitle}</title>
+      <meta name="robots" content="noindex, nofollow" />
       <style>{CSS}</style>
       <main className="ac-body" data-account={state}>
         <h1 className="ac-title" data-account-heading>{ACCOUNT_COPY.heading}</h1>

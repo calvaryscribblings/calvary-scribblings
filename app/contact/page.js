@@ -1,5 +1,8 @@
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { pageMetadata } from '../lib/pageWords';
+
+export const metadata = pageMetadata('/contact');
 
 export default function ContactPage() {
   return (

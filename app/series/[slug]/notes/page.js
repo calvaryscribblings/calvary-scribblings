@@ -15,6 +15,7 @@
 import { Suspense } from 'react';
 import { buildRead } from '../../../lib/build-read.mjs';
 import RoomClient from './RoomClient';
+import { NOTHING_FROM_ABOVE } from '../../../lib/pageWords';
 
 const SENTINEL_SLUG = '__no-series-yet__';
 
@@ -60,6 +61,7 @@ export async function generateMetadata({ params }) {
   const { slug } = await params;
   const doc = slug === SENTINEL_SLUG ? null : (await readSeries()).get(slug);
   return {
+    ...NOTHING_FROM_ABOVE,
     title: doc ? `Readers’ Notes — ${doc.title} | Calvary Scribblings` : 'Readers’ Notes | Calvary Scribblings',
     robots: { index: false, follow: false },
   };

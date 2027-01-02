@@ -7,8 +7,10 @@
 
 import { buildRead } from '../../../lib/build-read.mjs';
 import EditPageClient from './page-client';
+import { NOTHING_FROM_ABOVE } from '../../../lib/pageWords';
 
 export const metadata = {
+  ...NOTHING_FROM_ABOVE,
   title: 'Edit story · Open Pages',
   robots: { index: false, follow: false },
 };

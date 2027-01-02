@@ -712,6 +712,12 @@ jobs:
         run: npm run test:canonical:export
         if: ${{ !cancelled() }}
 
+      # TITLES-1 — every page has one title, the pages in the table carry the approved words and
+      # pictures, and none carries the metadata of the page above it. Over out/ as built above.
+      - name: Every page has its own name, line and picture
+        run: npm run test:words:export
+        if: ${{ !cancelled() }}
+
       # ACCOUNT-1 — /account is compiled into the iPhone app, so it must be in the export (as
       # account.html, a 200 with no slash redirect), headed before any script runs, and matched by
       # no rule in out/_redirects or Function route. Over out/ as built above.

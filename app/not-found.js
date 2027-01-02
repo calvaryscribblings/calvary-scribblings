@@ -4,6 +4,9 @@
 // and its page is not built yet. See app/components/NotFoundOrLiveStory.js.
 import NotFoundOrLiveStory from './components/NotFoundOrLiveStory';
 
+// TITLES-1: the house's name alone. This page also draws a story that has just gone live, which then sets its own.
+export const metadata = { title: 'Calvary Scribblings' };
+
 export default function NotFound() {
   return <NotFoundOrLiveStory />;
 }

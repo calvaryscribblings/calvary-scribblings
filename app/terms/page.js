@@ -1,5 +1,8 @@
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { pageMetadata } from '../lib/pageWords';
+
+export const metadata = pageMetadata('/terms');
 
 const S = {
   page: { background: '#0a0a0a', minHeight: '100vh', color: '#fff', fontFamily: 'Cormorant Garamond, Georgia, serif' },

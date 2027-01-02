@@ -18,6 +18,10 @@
 // generateStaticParams under output:'export'.
 import { buildRead } from '../../../lib/build-read.mjs';
 import SeriesReaderClient from './page-reader';
+import { NOTHING_FROM_ABOVE } from '../../../lib/pageWords';
+
+// TITLES-1: only the Series' title comes down to this page. Its line, its address and its picture are not this page's.
+export const metadata = NOTHING_FROM_ABOVE;
 
 const SENTINEL_ID = '__no-instalments-yet__';
 
