@@ -11,9 +11,9 @@ test('it sends the trimmed address, the name when there is one, and the place', 
   assert.equal(await joinNewsletter({ email: 'a@example.test', name: '', place: 'library' }, a), 'joined');
   assert.deepEqual(a.sent, [[SUBSCRIBE_URL, { email: 'a@example.test', name: 'Ada', place: 'library' }], [SUBSCRIBE_URL, { email: 'a@example.test', place: 'library' }]]);
 });
-test('409 is already on the list; 400 a bad address; the rest, and no connection, a failure', async () => {
+test('409 is already on the list; 400 a bad address; 429 later; the rest, and no connection, a failure', async () => {
   const at = (s) => joinNewsletter({ email: 'a@example.test', place: 'library' }, answer(s));
-  assert.deepEqual([await at(409), await at(400), await at(500), await at(502)], ['already', 'invalid', 'failed', 'failed']);
+  assert.deepEqual([await at(409), await at(400), await at(429), await at(500), await at(502), await at(503)], ['already', 'invalid', 'later', 'failed', 'failed', 'failed']);
   assert.equal(await joinNewsletter({ email: 'a@example.test', place: 'library' }, { fetchImpl: async () => { throw new TypeError('offline'); } }), 'failed');
 });
 test('a malformed address is never sent', async () => {

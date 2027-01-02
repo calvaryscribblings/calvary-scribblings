@@ -135,6 +135,26 @@ test('the library card: asked once, from 30 days on, the answer kept', async ({ 
   expect(asked.length).toBe(1);
 });
 
+test('the boxes on a 429: story-end and the library card say to try later, and a second press can still join', async ({ page }) => {
+  await reset(); await reader('later1', { days: 31 });
+  let status = 429;
+  await fence(page, () => status);
+  const LATER = 'We couldn’t add you just now. Try again later.';
+  await page.goto(`/stories/${SLUG}`); await cookies(page);
+  await page.locator('#nli-email').fill('later@example.test');
+  await page.getByRole('button', { name: 'Send me stories' }).click();
+  await expect(page.locator('.nli-error')).toHaveText(LATER);
+  await expect(page.locator('#nli-email')).toHaveValue('later@example.test');
+  await page.goto('/public-library');
+  await signIn(page, 'later1');
+  const card = page.locator('[data-newsletter-card]');
+  await card.getByRole('button', { name: 'Yes please' }).click();
+  await expect(card.getByRole('alert')).toHaveText(LATER);
+  status = 200;
+  await card.getByRole('button', { name: 'Yes please' }).click();
+  await expect(card).toContainText('You’re on the list. See you on Friday.');
+});
+
 /** Each label and hint, on the ground behind it: the ones under 4.5:1. */
 const faint = (page, root) => page.locator(root).evaluate((box) => {
   const rgba = (c) => { const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number); return [r, g, b, a]; };

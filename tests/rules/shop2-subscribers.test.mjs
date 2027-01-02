@@ -1,4 +1,4 @@
-// SHOP-2 §3 — subscribers: a visitor may add a new entry, never change or read an existing one.
+// SHOP-2 §3, and SIGN-1: no client writes subscribers, and only a founder reads it.
 //
 // `subscribers/$entry .write: "newData.exists()"` (Part D, 456bf90) closed the wipe of the whole
 // list but left every entry open to overwrite by anyone, signed out: a stranger who learned a key
@@ -9,7 +9,7 @@
 //   · deletion:    /api/account/delete and scripts/account/scrub.mjs null the entry with an admin
 //                  token (rules not evaluated);
 //   · /admin/newsletter only reads, as a founder.
-// So the one write a rule still has to allow is a visitor creating an entry that does not exist.
+// So no write needs a rule to allow it (SIGN-1).
 import { test, before, after, beforeEach, describe } from 'node:test';
 import { makeEnv, seed, assertFails, assertSucceeds, STRANGER, FOUNDER_A, FOUNDER_B } from './helpers.mjs';
 
@@ -30,10 +30,11 @@ beforeEach(async () => {
 });
 
 describe('SHOP-2 §3 · subscribers', () => {
-  test('LEGITIMATE: a signed-out visitor adds a new entry (a push id), full or legacy shape', async () => {
-    await assertSucceeds(anon.ref(P).push({ ...ROW, email: 'new@example.com' }));
-    await assertSucceeds(anon.ref(`${P}/-Nnew00000000000000002`).set({ email: 'b@example.com', subscribedAt: '2026-11-18T22:00:00.000Z' }));
-    await assertSucceeds(stranger.ref(P).push({ ...ROW, email: 'c@example.com' }));
+  test('SIGN-1: no client adds an entry, a founder’s included; the Worker does, with its own credentials', async () => {
+    for (const db of [anon, stranger, founderA, founderB]) {
+      await assertFails(db.ref(P).push({ ...ROW, email: 'new@example.com' }));
+      await assertFails(db.ref(`${P}/-Nnew00000000000000002`).set({ email: 'b@example.com', subscribedAt: '2026-11-18T22:00:00.000Z' }));
+    }
   });
   test('LEGITIMATE: both founders read the list, as /admin/newsletter does', async () => {
     await assertSucceeds(founderA.ref(P).get());

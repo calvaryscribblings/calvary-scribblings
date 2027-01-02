@@ -12,6 +12,7 @@ globalThis.fetch = async (input, init = {}) => {
   const u = new URL(String(input)), body = init.body ? JSON.parse(init.body) : null;
   if (u.href === 'https://api.resend.com/emails') { mailed.push(body.to[0]); return Response.json({ id: 'x' }); }
   assert.equal(u.origin, DB, 'nothing leaves');
+  if (u.pathname.startsWith('/rate_limits/')) return Response.json(2);   // the counts: joining.test.mjs
   if (refuse) return Response.json({ error: 'refused' }, { status: 401 });
   const key = decodeURIComponent(u.pathname.replace(/^\/subscribers\/?|\.json$/g, ''));
   const put = (o, k, v) => { if (v === null) delete o[k]; else o[k] = v; };
@@ -26,7 +27,7 @@ beforeEach(() => { rows = {}; mailed = []; refuse = false; });
 
 const worker = (await import('../../workers-external/calvary-newsletter.worker.js')).default;
 const ENV = { FIREBASE_DATABASE_URL: DB, FIREBASE_SECRET: 'fixture', RESEND_API_KEY: 'fixture', FROM_EMAIL: 'hello@example.test' };
-const subscribe = async (b) => (await worker.fetch(new Request('https://n.test/subscribe', { method: 'POST', body: JSON.stringify(b) }), ENV)).status;
+const subscribe = async (b) => (await worker.fetch(new Request('https://n.test/subscribe', { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' }, body: JSON.stringify(b) }), ENV)).status;
 // SHARE-1: leaving is a press (a POST), by the reader's own code. Everything else about it: leave.test.mjs.
 const leave = async (email) => (await worker.fetch(new Request(`https://n.test/unsubscribe?t=${Object.values(rows).find((r) => r.email.toLowerCase() === email && r.leave).leave}`, { method: 'POST' }), ENV)).status;
 // who gets an issue: sendNewsletter's own filter

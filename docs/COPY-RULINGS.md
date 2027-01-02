@@ -1003,3 +1003,7 @@ No words change except where one is named here.
 
 - **109, Open Pages, above Publish:** "Claude, an AI made by Anthropic, checks your piece before it goes live. It’s sent the piece, never your name or account. By publishing, you agree to that." Above Save changes the same line ends "By saving, you agree to that."
 - **109, Readers' Notes, above Post, for a note and for a reply:** "Claude, an AI made by Anthropic, checks your note before it goes live. It’s sent the note, never your name or account. By posting, you agree to that." Web and app. It must stay true: if either check is ever sent more, the line changes first.
+
+## 31 Dec 2026 (Ikenna): SIGN-1, the newsletter's sign-up (ruling 110)
+
+- **110, any newsletter box, on a 429:** "We couldn’t add you just now. Try again later." Every other answer keeps its words. Not live until Ikenna says go.

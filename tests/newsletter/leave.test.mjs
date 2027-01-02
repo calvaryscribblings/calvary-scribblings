@@ -19,6 +19,7 @@ globalThis.fetch = async (input, init = {}) => {
     return Response.json({ id: 'x' });
   }
   assert.equal(u.origin, DB, 'nothing leaves');
+  if (u.pathname.startsWith('/rate_limits/')) return Response.json(2);   // the counts: joining.test.mjs
   if (refuse?.(method, body, u.pathname)) return Response.json({ error: 'refused' }, { status: 401 });
   const path = decodeURIComponent(u.pathname).replace(/^\/|\.json$/g, '').split('/').filter(Boolean);
   if (method === 'GET') return Response.json(structuredClone(walk(path)) ?? null);
@@ -39,7 +40,7 @@ afterEach(() => { console.error = realErr; mock.timers.reset(); });
 
 const worker = (await import('../../workers-external/calvary-newsletter.worker.js')).default;
 const ENV = { FIREBASE_DATABASE_URL: DB, FIREBASE_SECRET: 'fixture', RESEND_API_KEY: 'fixture', FROM_EMAIL: 'hello@example.test', NEWSLETTER_SEND_SECRET: 'nss' };
-const ask = (method, path, init = {}) => worker.fetch(new Request(`https://n.test${path}`, { method, ...init }), ENV);
+const ask = (method, path, init = {}) => worker.fetch(new Request(`https://n.test${path}`, { method, ...init, headers: { 'CF-Connecting-IP': '203.0.113.9', ...init.headers } }), ENV);
 const admin = async (path, body) => { const r = await ask('POST', path, { headers: { authorization: 'Bearer nss' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
 const leave = async (q, init) => { const r = await ask('POST', `/unsubscribe?${q}`, init); return [r.status, await r.text()]; };
 const A = 'ada@example.test', B = 'bola@example.test', code = (c) => c.repeat(32), CODE = /^[0-9a-f]{32}$/;
@@ -142,7 +143,7 @@ test('on the list, off it or new: the box answers the same, after the same numbe
 test('the welcome doesn’t hold up the answer, and one that fails says so without the address', async () => {
   mailDown = () => true;
   const waits = [];
-  const r = await worker.fetch(new Request('https://n.test/subscribe', { method: 'POST', body: JSON.stringify({ email: A }) }), ENV, { waitUntil: (p) => waits.push(p) });
+  const r = await worker.fetch(new Request('https://n.test/subscribe', { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' }, body: JSON.stringify({ email: A }) }), ENV, { waitUntil: (p) => waits.push(p) });
   assert.equal(r.status, 200); assert.equal(waits.length, 1);
   await Promise.all(waits);
   assert.ok(/welcome/.test(logs.join()) && !logs.join().includes('@'));
