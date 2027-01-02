@@ -25,12 +25,29 @@
 // sentence a search result and a shared link print, where there is no page around it to
 // correct the impression.
 import { SERIES_TIER_GATE_ENABLED } from '../lib/series/access';
+import { sharePicture } from '../lib/pageWords';
 
+const BASE_URL = 'https://calvaryscribblings.co.uk';
+const SHARE = sharePicture('/series');   // TITLES-1: the picture on a link to this page
+const TITLE = 'The Series — Calvary Scribblings';
+const DESCRIPTION = SERIES_TIER_GATE_ENABLED
+  ? 'Long-form fiction in instalments. Each instalment is its own complete book, released on its own date. A Platinum membership benefit.'
+  : 'Long-form fiction in instalments. Each instalment is its own complete book, released on its own date — and free to everyone until memberships open.';
+
+// TITLES-1: every page under /series spreads NOTHING_FROM_ABOVE, or it would take these.
 export const metadata = {
-  title: 'The Series — Calvary Scribblings',
-  description: SERIES_TIER_GATE_ENABLED
-    ? 'Long-form fiction in instalments. Each instalment is its own complete book, released on its own date. A Platinum membership benefit.'
-    : 'Long-form fiction in instalments. Each instalment is its own complete book, released on its own date — and free to everyone until memberships open.',
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: '/series' },
+  openGraph: {
+    type: 'website',
+    url: `${BASE_URL}/series`,
+    siteName: 'Calvary Scribblings',
+    title: TITLE,
+    description: DESCRIPTION,
+    images: [SHARE.og],
+  },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [SHARE.twitter] },
 };
 
 export default function SeriesLayout({ children }) {

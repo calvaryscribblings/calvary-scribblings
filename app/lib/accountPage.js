@@ -24,8 +24,8 @@ export const ACCOUNT_PATH = '/account';
 
 export const ACCOUNT_COPY = Object.freeze({
   heading: 'Your account',
-  // QUIZ-2.2 (DRAFT, for Ikenna): the browser tab's title, which until now was the bare address.
-  tabTitle: 'Your account',
+  // TITLES-1 (ruling 129): the browser tab's title, the words app/lib/pageWords.js holds for /account.
+  tabTitle: 'Account — Calvary Scribblings',
   signIn: SHOP_COPY.signIn,
   fallbackName: 'Reader',
 });

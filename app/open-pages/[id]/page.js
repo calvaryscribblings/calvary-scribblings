@@ -10,6 +10,7 @@
 
 import { buildRead } from '../../lib/build-read.mjs';
 import OpenPageDetailClient from './page-client';
+import { NOTHING_FROM_ABOVE } from '../../lib/pageWords';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -85,6 +86,7 @@ export async function generateMetadata({ params }) {
 
   if (!post || !post.title) {
     return {
+      ...NOTHING_FROM_ABOVE,
       title: 'Open Pages · Calvary Scribblings',
       description: 'Community writing on Calvary Scribblings.',
     };
@@ -96,6 +98,7 @@ export async function generateMetadata({ params }) {
   const image = post.coverImage || OG_DEFAULT;
 
   return {
+    ...NOTHING_FROM_ABOVE,
     title: `${title} · Open Pages · Calvary Scribblings`,
     description,
     openGraph: {

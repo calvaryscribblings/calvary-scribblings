@@ -576,6 +576,13 @@ jobs:
         run: npx next build
         if: ${{ !cancelled() }}
 
+      # TITLES-1 — every page has one title, the pages in the table carry the approved words and
+      # pictures, and none carries the metadata of the page above it. Straight after the build, because the /u step
+      # below plants two untitled canary pages in out/ to prove its own check.
+      - name: Every page has its own name, line and picture
+        run: npm run test:words:export
+        if: ${{ !cancelled() }}
+
       # R8.1 — the pre-launch gate, against the same out/ the step above built. Its own port
       # (4323), so it neither waits for nor collides with the reader suite's server.
       - name: Gate harness (the pre-launch curtain)

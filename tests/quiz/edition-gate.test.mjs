@@ -284,9 +284,9 @@ describe('QUIZ-2.2 · 5. the copy, for Ikenna in the preview', () => {
     assert.doesNotMatch(rp, />Its terms</);
     assert.match(code('app/reading-program/page.js'), /\(winter\.termsApproved \|\| winter\.preview\) &&/);
   });
-  test('/account has the tab title "Your account", from the page\'s own copy, with no layout added', () => {
+  test('/account has the tab title "Account — Calvary Scribblings" (ruling 129), from the page\'s own copy, with no layout added', () => {
     const { ACCOUNT_COPY } = LB_ACCOUNT;
-    assert.equal(ACCOUNT_COPY.tabTitle, 'Your account');
+    assert.equal(ACCOUNT_COPY.tabTitle, 'Account — Calvary Scribblings');
     assert.match(code('app/account/page.js'), /<title>\{ACCOUNT_COPY\.tabTitle\}<\/title>/);
     assert.equal(existsSync(new URL('app/account/layout.js', ROOT)), false);
   });

@@ -8,11 +8,13 @@
 import Gateway from './components/Gateway';
 import { bookstoreSentence } from './lib/launch';
 import { fetchGatewayData } from './lib/gateway-build';
+import { sharePicture } from './lib/pageWords';
 
 const BASE_URL = 'https://calvaryscribblings.co.uk';
-// The social card and schema logo stay on favicon.png: it carries an opaque background, so
-// it composites predictably where transparency would not. cs-logo-512-v3.png is the in-page mark.
+// The schema logo stays on favicon.png: it carries an opaque background, so it composites
+// predictably where transparency would not. cs-logo-512-v3.png is the in-page mark.
 const OG_IMAGE = `${BASE_URL}/favicon.png`;
+const SHARE = sharePicture('/');   // TITLES-1: the picture on a link to this page
 
 export const metadata = {
   metadataBase: new URL(BASE_URL),
@@ -29,14 +31,14 @@ export const metadata = {
     title: 'Calvary Scribblings — The Story Island',
     description:
       `Original short stories, flash fiction, poetry and essays from a new generation of writers — with roots in Nigeria and writers everywhere. Free to read. ${bookstoreSentence()}`,
-    images: [{ url: OG_IMAGE, width: 1206, height: 1168, alt: 'Calvary Scribblings' }],
+    images: [SHARE.og],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Calvary Scribblings — The Story Island',
     description:
       'Original short stories, flash fiction, poetry and essays from a new generation of writers — with roots in Nigeria and writers everywhere. Free to read.',
-    images: [OG_IMAGE],
+    images: [SHARE.twitter],
   },
 };
 

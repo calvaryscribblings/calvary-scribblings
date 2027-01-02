@@ -26,6 +26,8 @@ export default async function sitemap() {
     '/app',
     // FTO-1 — the Fifty to One competition page, public in every state of its clock.
     '/fifty-to-one', '/fifty-to-one/rules', '/fifty-to-one/privacy',
+    // TITLES-1 (ruling 129)
+    '/membership', '/quizzes', '/leaderboard', '/leaderboard/winter-2026', '/reading-program', '/open-pages',
   ].map(route => ({
     url: `${BASE_URL}${route}`,
     lastModified: new Date(),

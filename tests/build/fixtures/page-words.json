@@ -1,0 +1,317 @@
+{
+ "about": "TITLES-1 (ruling 129): the words and pictures Ikenna approved, as they came. A changed picture gets a new number in its name.",
+ "words": [
+  {
+   "route": "/quizzes",
+   "title": "Quizzes — Calvary Scribblings",
+   "description": "Test your comprehension. Earn Scribbles.",
+   "picture": "/share/quizzes-1.jpg",
+   "alt": "The hedge maze on the story island",
+   "search": true
+  },
+  {
+   "route": "/leaderboard/winter-2026",
+   "title": "Winter 2026 Edition — Calvary Scribblings",
+   "description": "Read, take the quizzes and climb the board. 2–16 January 2027.",
+   "picture": "/share/winter-2026-1.jpg",
+   "alt": "The Square on the story island, dressed for the Winter 2026 Edition in falling snow",
+   "search": true
+  },
+  {
+   "route": "/membership",
+   "title": "Membership — Calvary Scribblings",
+   "description": "Every story is free the week it is published. Membership opens everything before that.",
+   "picture": "/share/membership-1.jpg",
+   "alt": "The story island at night with every light on",
+   "search": true
+  },
+  {
+   "route": "/short",
+   "title": "Short Stories — Calvary Scribblings",
+   "description": "Character, place, consequence. The full arc in a single sitting.",
+   "picture": "/share/short-1.jpg",
+   "alt": "The story island’s lagoon, town square and big top by day",
+   "search": true
+  },
+  {
+   "route": "/flash",
+   "title": "Flash Fiction — Calvary Scribblings",
+   "description": "Stories that arrive fast and leave a mark. Under 300 words — every one counts.",
+   "picture": "/share/flash-1.jpg",
+   "alt": "A fire on the beach at night beside the words Calvary Scribblings",
+   "search": true
+  },
+  {
+   "route": "/poetry",
+   "title": "Poetry — Calvary Scribblings",
+   "description": "Language at its most precise. Words chosen like the last ones left.",
+   "picture": "/share/poetry-1.jpg",
+   "alt": "A white pavilion beside a waterfall",
+   "search": true
+  },
+  {
+   "route": "/news",
+   "title": "News & Updates — Calvary Scribblings",
+   "description": "What’s happening on the Island and beyond. Straight to the point.",
+   "picture": "/share/news-1.jpg",
+   "alt": "The signal mast above the harbour",
+   "search": true
+  },
+  {
+   "route": "/inspiring",
+   "title": "Inspiring Stories — Calvary Scribblings",
+   "description": "True grit, unlikely grace. Stories that remind you what people are capable of.",
+   "picture": "/share/inspiring-1.jpg",
+   "alt": "A hot-air balloon and a castle at sunrise",
+   "search": true
+  },
+  {
+   "route": "/square",
+   "title": "The Square — Calvary Scribblings",
+   "description": "Where the island talks. It opens every evening at 8pm, London time.",
+   "picture": "/share/square-1.jpg",
+   "alt": "The town square and its clock tower at sunset",
+   "search": true
+  },
+  {
+   "route": "/open-pages",
+   "title": "Open Pages — Calvary Scribblings",
+   "description": "Original writing, published by readers like you.",
+   "picture": "/share/open-pages-1.jpg",
+   "alt": "A writer’s hut with pages pegged out to dry on the beach",
+   "search": true
+  },
+  {
+   "route": "/leaderboard",
+   "title": "Leaderboard — Calvary Scribblings",
+   "description": "The Island’s top readers, ranked by Reader Score.",
+   "picture": "/share/leaderboard-1.jpg",
+   "alt": "The castle on the peak at night",
+   "search": true
+  },
+  {
+   "route": "/reading-program",
+   "title": "The Seasonal Reading Program — Calvary Scribblings",
+   "description": "A reading contest that comes round with the seasons. Taking part is simply reading.",
+   "picture": "/share/reading-program-1.jpg",
+   "alt": "The whole story island at sunset",
+   "search": true
+  },
+  {
+   "route": "/search",
+   "title": "Search — Calvary Scribblings",
+   "description": "Everything on the island, and a way in.",
+   "picture": "/share/search-1.jpg",
+   "alt": "The whole story island by day",
+   "search": true
+  },
+  {
+   "route": "/about",
+   "title": "About — Calvary Scribblings",
+   "description": "Built for readers and writers who believe in the power of storytelling.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/contact",
+   "title": "Contact Us — Calvary Scribblings",
+   "description": "We’d love to hear from you — whether you’re a reader, a writer, or a collaborator.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/rewards",
+   "title": "Your Scribbles — Calvary Scribblings",
+   "description": "Read stories, take quizzes, complete exercises — earn Scribbles.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/leaderboard/winter-2026/terms",
+   "title": "Winter 2026 Terms — Calvary Scribblings",
+   "description": "Who can take part, how quizzes count, who can win, and when it closes.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/leaderboard/summer-2026",
+   "title": "Summer 2026 Edition — Calvary Scribblings",
+   "description": "The final board of the Summer 2026 Edition, 1–31 August 2026.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/leaderboard/summer-2026/terms",
+   "title": "Summer 2026 Terms — Calvary Scribblings",
+   "description": "The terms of the Summer 2026 Edition, 1–31 August 2026.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/privacy",
+   "title": "Privacy Policy — Calvary Scribblings",
+   "description": "How Calvary Media UK Ltd collects, uses, and protects your personal data.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/terms",
+   "title": "Terms of Service — Calvary Scribblings",
+   "description": "The terms that govern your use of Story Island and related services.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/delete-account",
+   "title": "Deleting Your Account — Calvary Scribblings",
+   "description": "How to delete your Story Island account and associated data.",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/",
+   "keepWords": true,
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/public-library",
+   "keepWords": true,
+   "picture": "/share/public-library-1.jpg",
+   "alt": "A purple-roofed house on its own small island",
+   "search": true
+  },
+  {
+   "route": "/bookstore",
+   "keepWords": true,
+   "picture": "/share/bookstore-1.jpg",
+   "alt": "A harbour of houses, each one a book",
+   "search": true
+  },
+  {
+   "route": "/series",
+   "keepWords": true,
+   "picture": "/share/series-1.jpg",
+   "alt": "A tall ship under sail",
+   "search": true
+  },
+  {
+   "route": "/voices",
+   "keepWords": true,
+   "picture": "/share/voices-1.jpg",
+   "alt": "The open-air theatre at sunset",
+   "search": true
+  },
+  {
+   "route": "/app",
+   "keepWords": true,
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/links",
+   "keepWords": true,
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/ai-policy",
+   "keepWords": true,
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": true
+  },
+  {
+   "route": "/square/p",
+   "title": "The Square — Calvary Scribblings",
+   "description": "Where the island talks. It opens every evening at 8pm, London time.",
+   "picture": "/share/square-1.jpg",
+   "alt": "The town square and its clock tower at sunset",
+   "search": false
+  },
+  {
+   "route": "/user",
+   "title": "Reader — Calvary Scribblings",
+   "picture": "/share/house-1.jpg",
+   "alt": "The whole story island at sunrise",
+   "search": false
+  },
+  {
+   "route": "/my-library",
+   "title": "My Library — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/my-library/read",
+   "title": "My Library — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/settings",
+   "title": "Settings — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/account",
+   "title": "Account — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/account/deleted",
+   "title": "Account Deleted — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/profile",
+   "title": "Your Profile — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/open-pages/new",
+   "title": "Write for Open Pages — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/open-pages/drafts",
+   "title": "Your Drafts — Calvary Scribblings",
+   "search": false
+  },
+  {
+   "route": "/age-verified",
+   "title": "Age Check — Calvary Scribblings",
+   "search": false
+  }
+ ],
+ "pictures": {
+  "/share/bookstore-1.jpg": "5546b83a5a102abb09dcfa2f26b7de0c80b11453501ca336524b3d323fc453dd",
+  "/share/flash-1.jpg": "71315f31286ae21eb471f59c954509ddfb85d3f7b0f5a0c94e3fa1df18a37f11",
+  "/share/house-1.jpg": "0fa268d48c648a6fb564b56ed9340ba6ba50e596676e945ba467a16584c6a12c",
+  "/share/inspiring-1.jpg": "154aea76d6fe67d633a6937bea0323d295871e1e1e4a612cfca8973b30baa880",
+  "/share/leaderboard-1.jpg": "5561d1d256095ef5232f08bb26f04776efadbd14f2e2cff96d206d3be53b3445",
+  "/share/membership-1.jpg": "b98abadc5cfc47d40c012c1ae43c000ae5bfd05723f83271d7eb8b8ba07ba3ea",
+  "/share/news-1.jpg": "ae7942eceabb664f65b2f291acfb89a8dcba9210f3141e2863e00ddcc764b751",
+  "/share/open-pages-1.jpg": "9bec8293bd1e48fcdd12f639ccfc31f2c3eff81e18a42ebe31917fb203bfa46e",
+  "/share/poetry-1.jpg": "ac5b1c6192c6298f778e97ff545dea6f4fea50a65dc37c26397408cb0c0a70f5",
+  "/share/public-library-1.jpg": "c8ae8d971b406e8d0470ce3194026f4c12d4bbb17255102c257120a09111f459",
+  "/share/quizzes-1.jpg": "04aa8b006e562060ef8726c59b0a4d502415c90d2529abd22b5b2c6b7c0d5d82",
+  "/share/reading-program-1.jpg": "3683a1a31d7c1f35a9fac35cba4b563e51403b4548c21651ebe5150f0ee2f943",
+  "/share/search-1.jpg": "657f5e51d8000b5f1a933395264c86cafc0dfac38c141ef8d36a2ed868fae0c4",
+  "/share/series-1.jpg": "eaebff7a3ac06cee2d494743ca86b71ae92503d3ef03b3439b21cf4f7443987f",
+  "/share/short-1.jpg": "d407c8ab0539163b0dd16aeb8bf2c95cc871dc3f1626f380e22dba7d578bb5d6",
+  "/share/square-1.jpg": "d7553714ce729123029ffb81999507aa34b447e0cea17a6beca8883c95796147",
+  "/share/voices-1.jpg": "f13968e637ea9eab3ab212b327e5c80e9a69cffda070ba78ff5673ac48bf7552",
+  "/share/winter-2026-1.jpg": "f6f3b19c3e1dcf31f789c70f13e7d18b2ad6b8bd35ef04833b38afc1e86a0089"
+ }
+}

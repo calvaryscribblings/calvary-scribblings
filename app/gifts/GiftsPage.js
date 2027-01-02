@@ -68,7 +68,6 @@ const CSS = `
 function Page({ state, children }) {
   return (
     <AccountFrame>
-      <title>{C.pageTitle}</title>
       <GiftStyle />
       <style>{CSS}</style>
       <main className="gp-body g-root" data-gifts={state}>

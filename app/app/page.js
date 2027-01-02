@@ -2,6 +2,7 @@ import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import AppInvite from '../components/AppInvite';
 import { anyAppLive, liveStores, NO_DEEP_LINK_NOTE, APP_PITCH } from '../lib/appLinks';
+import { sharePicture } from '../lib/pageWords';
 
 // ── /app — THE ONE PAGE THAT EXPLAINS ITSELF ─────────────────────────────────────────────
 //
@@ -39,7 +40,7 @@ export const metadata = {
     title: 'Story Island — the reading app',
     description: APP_PITCH,
     url: 'https://calvaryscribblings.co.uk/app',
-    images: ['https://calvaryscribblings.co.uk/favicon.png'],
+    images: [sharePicture('/app').og],
   },
 };
 

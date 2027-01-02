@@ -20,6 +20,7 @@ import { DETAIL_BOARD_WIDTH, boardSizes } from '../../lib/bookstore/board';
 // that file's header for the measurement (get() never settles on an unreachable DB, and a full
 // build hung 420s producing an empty out/).
 import { buildRead } from '../../lib/build-read.mjs';
+import { NOTHING_FROM_ABOVE } from '../../lib/pageWords';
 
 const SENTINEL_SLUG = '__no-titles-yet__';
 
@@ -169,12 +170,12 @@ async function seedFor(slug) {
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  if (slug === SENTINEL_SLUG) return {};
+  if (slug === SENTINEL_SLUG) return NOTHING_FROM_ABOVE;
   // PL-12: the same memoised read. Its own catch used to return {} — a page silently shipped
   // with no title, no description and no card image, which is invisible until someone shares
   // a link. One read, one policy.
   const title = (await readPublishedTitles()).get(slug);
-  if (!title || title.status !== 'published') return {};
+  if (!title || title.status !== 'published') return NOTHING_FROM_ABOVE;
   const desc = (title.synopsis || `${title.title} by ${title.author}`).replace(/<[^>]+>/g, '').slice(0, 200);
   const url = `https://calvaryscribblings.co.uk/bookstore/${slug}`;
   const images = title.coverUrl ? [{ url: title.coverUrl, alt: title.title }] : undefined;

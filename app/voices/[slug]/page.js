@@ -12,6 +12,7 @@
 // not-found state.
 import { fetchVoicesNode, fetchVoice } from '../../lib/voices-build';
 import VoicePageClient from './page-client';
+import { NOTHING_FROM_ABOVE } from '../../lib/pageWords';
 
 const SENTINEL = '__no-voices-yet__';
 const BASE_URL = 'https://calvaryscribblings.co.uk';
@@ -33,7 +34,7 @@ export async function generateMetadata({ params }) {
   // A draft gets no metadata and no indexing — its page exists only because the build
   // enumerates every slug.
   if (!voice || voice.published !== true) {
-    return { title: 'Voices of the Island — Calvary Scribblings', robots: { index: false, follow: false } };
+    return { ...NOTHING_FROM_ABOVE, title: 'Voices of the Island — Calvary Scribblings', robots: { index: false, follow: false } };
   }
 
   const name = voice.displayName || 'Voices of the Island';

@@ -17,6 +17,7 @@
 // all times and says everything a share card needs.
 import { buildRead } from '../../lib/build-read.mjs';
 import SeriesDetailClient from './page-detail';
+import { NOTHING_FROM_ABOVE } from '../../lib/pageWords';
 
 const SENTINEL_SLUG = '__no-series-yet__';
 
@@ -72,10 +73,11 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  if (slug === SENTINEL_SLUG) return {};
+  if (slug === SENTINEL_SLUG) return NOTHING_FROM_ABOVE;
   const doc = (await readSeries()).get(slug);
-  if (!doc) return {};
+  if (!doc) return NOTHING_FROM_ABOVE;
   return {
+    ...NOTHING_FROM_ABOVE,
     title: `${doc.title} — The Series | Calvary Scribblings`,
     description: doc.synopsis || undefined,
     openGraph: {
