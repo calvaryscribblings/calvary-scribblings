@@ -8,12 +8,15 @@
 
 export const BOOKSTORE_PATH = '/bookstore';
 
-/** bookstore_titles + bookstore_publishers values → the title slugs, sorted. */
-export function sitemapTitleSlugs(titles, publishers) {
+/** bookstore_titles + bookstore_publishers values → the titles on sale, { slug, title }, by slug. */
+export function sitemapTitles(titles, publishers) {
   const pubs = publishers || {};
   return Object.values(titles || {})
     .filter((t) => t && t.status === 'published' && typeof t.slug === 'string' && t.slug)
     .filter((t) => { const p = pubs[t.publisherId]; return !p || p.status === 'active'; })
-    .map((t) => t.slug)
-    .sort();
+    .map((t) => ({ slug: t.slug, title: typeof t.title === 'string' ? t.title : '' }))
+    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
 }
+
+/** …and their slugs alone. */
+export const sitemapTitleSlugs = (titles, publishers) => sitemapTitles(titles, publishers).map((t) => t.slug);

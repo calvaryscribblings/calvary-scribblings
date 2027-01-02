@@ -46,6 +46,15 @@
 /gateway-wall/*
   Cache-Control: public, max-age=3600, must-revalidate
 
+# ISLAND-1 — THE ISLAND. Its pictures live in a numbered folder (/island/v1/): a changed picture goes in a
+# new folder, never over an old name. Its scripts keep their names, and the page asks for each with the
+# first ten characters of its sha256 (?v=…), so changed bytes are a new address. Both can be frozen.
+/island/v1/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/island/app/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # FTO-1 — the Fifty to One page's portraits and logos. Width-named but NOT content-hashed: the
 # 522-wide portraits are due to replace today's files under the same names, so the same hour.
 /fifty-to-one-assets/*

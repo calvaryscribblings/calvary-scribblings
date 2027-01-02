@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 import { initializeApp, getApps } from 'firebase/app';
 import { getDatabase, ref, get } from 'firebase/database';
 import { buildReadOptional } from './build-read.mjs';
-import { sitemapTitleSlugs } from './bookstore/sitemapTitles.js';
+import { sitemapTitles } from './bookstore/sitemapTitles.js';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -27,7 +27,7 @@ const FB = {
   appId: '1:1052137412283:web:509400c5a2bcc1ca63fb9e',
 };
 
-function buildDB() {
+export function buildDB() {
   return getDatabase(getApps().length ? getApps()[0] : initializeApp(FB));
 }
 
@@ -105,7 +105,7 @@ async function readWallManifest() {
 // rule the sitemap and the storefront share (sitemapTitles.js): a title, never a copy, so no
 // held, private or comp copy can count. The same decoration argument as the story count: an
 // unreadable catalogue hides the line, and nothing 404s.
-async function fetchTitleCount() {
+async function fetchTitles() {
   const data = await buildReadOptional(
     'bookstore_titles + bookstore_publishers',
     null,
@@ -120,12 +120,14 @@ async function fetchTitleCount() {
       return { titles: t.exists() ? t.val() || {} : {}, publishers: p.exists() ? p.val() || {} : {} };
     },
   );
-  return data ? sitemapTitleSlugs(data.titles, data.publishers).length : 0;
+  return data ? sitemapTitles(data.titles, data.publishers) : [];
 }
 
 export async function fetchGatewayData() {
   const wall = await readWallManifest();
-  const titleCount = await fetchTitleCount();
+  // ISLAND-1: what was counted comes back too, `titles` and `stories`, so the island asks nothing twice.
+  const titles = await fetchTitles();
+  const titleCount = titles.length;
   const data = await buildReadOptional(
     'cms_stories_index',
     null,
@@ -136,10 +138,11 @@ export async function fetchGatewayData() {
       return snap.exists() ? snap.val() || {} : {};
     },
   );
-  if (!data) return { storyCount: 0, titleCount, whispers: [], wall };
+  if (!data) return { storyCount: 0, titleCount, whispers: [], wall, titles, stories: [] };
 
   const now = new Date();
-  const published = Object.values(data).filter((s) => isPublished(s, now));
+  const stories = Object.entries(data).filter(([, s]) => isPublished(s, now)).map(([slug, s]) => ({ ...s, slug }));
+  const published = stories;
 
   const withQuote = published
     .map((s) => ({
@@ -156,5 +159,5 @@ export async function fetchGatewayData() {
     return a.quote.length - b.quote.length;
   });
 
-  return { storyCount: published.length, titleCount, whispers: withQuote.slice(0, MAX_WHISPERS), wall };
+  return { storyCount: published.length, titleCount, whispers: withQuote.slice(0, MAX_WHISPERS), wall, titles, stories };
 }

@@ -57,7 +57,7 @@ describe('W39 · ruling 132, the Book Store door\'s count line', () => {
 
   test('it is read at build time, by the sitemap\'s rule, and the gateway stays zero-Firebase', () => {
     const b = src('app/lib/gateway-build.js');
-    assert.match(b, /sitemapTitleSlugs\(data\.titles, data\.publishers\)\.length/);
+    assert.match(b, /sitemapTitles\(data\.titles, data\.publishers\)/);
     assert.match(b, /buildReadOptional\(\s*'bookstore_titles \+ bookstore_publishers'/);
     assert.match(src('app/page.js'), /titleCount=\{titleCount\}/);
     assert.ok(!/from ['"]firebase\//.test(g) && !/lib\/firebase/.test(g), 'Gateway.js imports no Firebase');
