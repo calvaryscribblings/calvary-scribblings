@@ -165,6 +165,7 @@ for (const [w, h] of [[390, 844], [1024, 768]]) {
 test('between editions the card is as it was, and asks the endpoint nothing about editions', async ({ page, context }) => {
   await seedTaken();
   editions = [];
+  await page.addInitScript(() => { window.__QUIZ_EDITIONS__ = []; });   // the page too: the real calendar has editions in it
   const { calls } = await open(page, context);
   const D = page.locator('[data-quiz-state="D"]');
   await expect(D).toBeVisible({ timeout: 180000 });
