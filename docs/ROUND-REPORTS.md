@@ -19,6 +19,7 @@ One merge; revert it to undo it.
   when the writer's profile list failed.
 - **Proofs.** `npm run test:open-pages:export` (two builds from invented pieces), `tests/openpages/piece-link.test.mjs`, and
   `test:words:export` over the real export. Mutants: `tests/openpages/piece-link-mutations.mjs`, 26 of 26.
+- **Live, 2 Jan 2027.** Merge `2b1d2a24`, built 14:39:29 London. 10 pieces show their own words, 5 of them their own cover.
 
 ## TITLES-1: every page has a name, a line and a picture for its links (2 Jan 2027, ruling 129)
 
