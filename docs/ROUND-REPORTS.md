@@ -4,6 +4,20 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## SHELF-1: every shelf button has its own address (2 Jan 2027)
+
+One merge; revert it to undo it.
+
+- **The addresses.** `/short?shelf=horror`, and the same on `/flash`, `/poetry`, `/news` and `/inspiring`. The word is made from
+  the label by `shelfSlug()` and read back by `shelfFromSlug()`, both in `app/lib/taxonomy.js`. Stories go on storing the label.
+- **The page.** `app/lib/useShelfAddress.js`, used by all five. It reads the address as the page starts, so All is never drawn
+  first. A button writes it with `replaceState`; All takes it out; `?via=` and anything else stays. A word that is no shelf, or a
+  shelf with no story, opens All and the parameter goes. Capitals count as no shelf. Each button carries `aria-pressed`.
+- **Arrivals** still send the `?via=` label and nothing else.
+- **Renaming a shelf** also breaks links already shared to it: the old address opens All.
+- **Proofs.** `tests/ci/shelf-1.test.mjs` and `tests/shelves/shelves.spec.mjs` (`npm run test:shelves`, on the emulators), red
+  first. Mutants: `tests/shelves/shelves-mutations.mjs`, 20 of 20 caught.
+
 ## SIGN-1: the newsletter's sign-up (ruling 110, 31 Dec 2026)
 
 The limits keep the sign-up from being used to send our welcome email to people who never asked for it.

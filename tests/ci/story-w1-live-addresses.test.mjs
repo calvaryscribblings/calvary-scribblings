@@ -191,6 +191,7 @@ test('only the CMS imports the story slugify, and no file carries another copy o
     'app/lib/series/admin-writes.js',
     'app/lib/sources.js',          // MKT-1: a link's ?via= label, capped at 32; never an address
     'app/lib/storySlug.js',
+    'app/lib/taxonomy.js',         // SHELF-1: a shelf's word in ?shelf=; never a story's address
     'scripts/covers/generate.mjs',
   ]);
 });
