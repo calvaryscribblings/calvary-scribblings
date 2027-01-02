@@ -17,6 +17,7 @@ One merge; revert it to undo it.
 - **Renaming a shelf** also breaks links already shared to it: the old address opens All.
 - **Proofs.** `tests/ci/shelf-1.test.mjs` and `tests/shelves/shelves.spec.mjs` (`npm run test:shelves`, on the emulators), red
   first. Mutants: `tests/shelves/shelves-mutations.mjs`, 20 of 20 caught.
+- **Live, 2 Jan 2027.** Merge `d8dd472a`, built 11:45:58 London.
 
 ## SIGN-1: the newsletter's sign-up (ruling 110, 31 Dec 2026)
 
