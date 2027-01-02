@@ -10,7 +10,7 @@
 
 import { buildRead } from '../../lib/build-read.mjs';
 import OpenPageDetailClient from './page-client';
-import { NOTHING_FROM_ABOVE } from '../../lib/pageWords';
+import { pieceMetadata } from '../../lib/pieceLink';
 
 const FB = {
   apiKey: 'AIzaSyATmmrzAg9b-Nd2I6rGxlE2pylsHeqN2qY',
@@ -21,9 +21,6 @@ const FB = {
   messagingSenderId: '1052137412283',
   appId: '1:1052137412283:web:509400c5a2bcc1ca63fb9e',
 };
-
-const SITE_URL = 'https://calvaryscribblings.co.uk';
-const OG_DEFAULT = `${SITE_URL}/og-default.png`;
 
 // Read a single published post by id at build time, using the same lazy
 // firebase/app + firebase/database client pattern generateStaticParams uses.
@@ -62,60 +59,10 @@ async function fetchPost(id) {
 }
 
 
-// Strip Markdown to plain text and truncate to 160 chars for meta descriptions.
-function plainExcerpt(markdown) {
-  if (!markdown || typeof markdown !== 'string') return '';
-  const text = markdown
-    .replace(/```[\s\S]*?```/g, ' ')      // fenced code blocks
-    .replace(/`[^`]*`/g, ' ')             // inline code
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ') // images
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // links -> text
-    .replace(/^>+\s?/gm, '')              // blockquotes
-    .replace(/^#{1,6}\s+/gm, '')          // headings
-    .replace(/^\s*[-*+]\s+/gm, '')        // unordered list markers
-    .replace(/^\s*\d+\.\s+/gm, '')        // ordered list markers
-    .replace(/[*_~]/g, '')                // emphasis / strikethrough
-    .replace(/\s+/g, ' ')                 // collapse whitespace
-    .trim();
-  return text.length > 160 ? text.slice(0, 160) : text;
-}
-
+// OPEN-1: params is a promise. Read without the await, the id is undefined, and every piece took the general title.
 export async function generateMetadata({ params }) {
-  const { id } = params;
-  const post = await fetchPost(id);
-
-  if (!post || !post.title) {
-    return {
-      ...NOTHING_FROM_ABOVE,
-      title: 'Open Pages · Calvary Scribblings',
-      description: 'Community writing on Calvary Scribblings.',
-    };
-  }
-
-  const title = post.title;
-  const description = plainExcerpt(post.body);
-  const url = `${SITE_URL}/open-pages/${id}`;
-  const image = post.coverImage || OG_DEFAULT;
-
-  return {
-    ...NOTHING_FROM_ABOVE,
-    title: `${title} · Open Pages · Calvary Scribblings`,
-    description,
-    openGraph: {
-      title,
-      description,
-      url,
-      siteName: 'Calvary Scribblings',
-      images: [{ url: image, width: 1200, height: 630 }],
-      type: 'article',
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: [image],
-    },
-  };
+  const { id } = await params;
+  return pieceMetadata(id, await fetchPost(id));
 }
 
 export async function generateStaticParams() {

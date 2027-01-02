@@ -23,7 +23,7 @@ Every line below appears in the Pages build log. None of them prints a key or a 
 
 | Build log says | Cause | Do this |
 |---|---|---|
-| `EDGE_LEDGER_KEY is missing or shorter than 32 characters` | the Pages variable is gone or was changed | Restore the variable (Production **and** Preview). A *new* value means the next build cannot read back the live ledger's guarded entries (`read back: other-key`) and falls back to the bootstrap seed. After 8 Nov 2026 03:13 UTC that covers only stories hidden in the last 8 days, not deleted stories or the other families (bookstore, series, voices). Changing the key loses the carried guard list, so treat it as a rotation and note it. |
+| `EDGE_LEDGER_KEY is missing or shorter than 32 characters` | the Pages variable is gone or was changed | Restore the variable (Production **and** Preview). A *new* value means the next build cannot read back the live ledger's guarded entries (`read back: other-key`) and falls back to the bootstrap seed. After 8 Nov 2026 03:13 UTC that covers only stories hidden in the last 8 days, not deleted stories or the other families (bookstore, series, voices, open-pages). Changing the key loses the carried guard list, so treat it as a rotation and note it. |
 | `EDGE_LEDGER=none on a Cloudflare Pages build` | someone set `EDGE_LEDGER` in the Pages project | Remove that variable and retry the deployment. |
 | `[build-read] the live deployment's edge ledger … FAILED` after 4 attempts, or `HTTP 5xx` / `malformed ledger` | the live site couldn't be read, or served a ledger this code doesn't understand | **First choice: retry the build** once the site answers (the live site is what's being read, so if it is down the build waits on it). **If the live ledger itself is bad**, use one of the two routes below. |
 | `functions/_middleware…`, `a top-level dynamic route…`, `_routes.json: …` | a code change broke a routing invariant | Fix the code; this is a normal failing build, nothing live is wrong. |
@@ -38,7 +38,7 @@ Cloudflare dashboard → Workers & Pages → `calvary-scribblings` → Deploymen
 - The first ones with the guard are `806516ac` (6d31b82d, 3 Nov 2026) and `89dacb5f` (43a9ae8f).
   Anything older has **no ledger**, and the next build after a rollback to it bootstraps from the
   seed. After 8 Nov 2026 03:13 UTC that covers only stories hidden in the last 8 days, so deleted
-  stories and removed bookstore, series and voices pages go unguarded until their preserved copies
+  stories and removed bookstore, series, voices and open-pages pages go unguarded until their preserved copies
   expire (7 days).
 - A rollback is consistent with the guard: the rolled-back deployment serves its own ledger, every
   page it has is live again, and the next build guards whatever it then lacks.

@@ -33,6 +33,7 @@ import { _resetGuardForTests, GUARD_MS, ledgerFor, ledgerKey } from '../../app/l
 import { onRequest as bookstoreGuard } from '../../functions/bookstore/[[path]].js';
 import { onRequest as seriesGuard } from '../../functions/series/[[path]].js';
 import { onRequest as voicesGuard } from '../../functions/voices/[[path]].js';
+import { onRequest as openPagesGuard } from '../../functions/open-pages/[[path]].js';
 import { isRoutingRuleMatch } from './vendor/pages-dev-util.mjs';
 import { colo, deployment, listen } from './pages-runtime.mjs';
 import { generateKeyPairSync } from 'node:crypto';
@@ -110,6 +111,7 @@ const FUNCTIONS = [
   { match: (p) => p.startsWith('/bookstore/'), onRequest: bookstoreGuard },
   { match: (p) => p.startsWith('/series/'), onRequest: seriesGuard },
   { match: (p) => p.startsWith('/voices/'), onRequest: voicesGuard },
+  { match: (p) => p.startsWith('/open-pages/'), onRequest: openPagesGuard },
   { match: (p) => p === '/api/story', onRequest: storyFn, env: STORY_ENV },
   { match: (p) => p === '/api/hit', onRequest: async () => new Response('{"count":1}', { headers: { 'content-type': 'application/json' } }) },
 ];
@@ -209,7 +211,7 @@ test('a removed story stops answering at once; live stories never run a Function
 
   await t.test('no address of any page B serves matches a guard rule, so no live view can reach a Function', () => {
     const files = execFileSync('find', ['.', '-type', 'f'], { cwd: B, encoding: 'utf8' }).split('\n').filter(Boolean)
-      .map((f) => f.slice(1)).filter((f) => /^\/(stories|reader|bookstore|series|voices)\//.test(f));
+      .map((f) => f.slice(1)).filter((f) => /^\/(stories|reader|bookstore|series|voices|open-pages)\//.test(f));
     const urls = files.flatMap((f) => (f.endsWith('.html') ? [f, f.slice(0, -5)] : [f]));
     const guardRules = routes.include.slice(2);
     const hit = urls.filter((u) => guardRules.some((r) => isRoutingRuleMatch(u, r)));

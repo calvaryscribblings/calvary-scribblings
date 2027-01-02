@@ -20,6 +20,7 @@ import { HOURLY_LIMIT, DAILY_LIMIT, HOUR_MS } from '../../functions/api/open-pag
 
 const FB = 'https://db.example';
 const UID = 'writer-uid-1';
+const HOOK = 'https://hook.example/open-pages';
 let PRIVATE_KEY;
 
 before(() => {
@@ -36,6 +37,7 @@ const ENV = () => ({
   FIREBASE_PRIVATE_KEY: PRIVATE_KEY,
   FIREBASE_DATABASE_URL: FB,
   ANTHROPIC_API_KEY: 'sk-test',
+  OPEN_PAGES_DEPLOY_HOOK_URL: HOOK,
 });
 
 // The world the handler talks to. `state` is mutable per test.
@@ -46,6 +48,7 @@ function router() {
     const u = String(url);
     const method = opts.method || 'GET';
 
+    if (u === HOOK) { state.rebuilds++; return new Response('{}', { status: 200 }); }
     if (u.includes('oauth2.googleapis.com/token')) {
       return new Response(JSON.stringify({ access_token: 'svc-token' }), { status: 200 });
     }
@@ -78,6 +81,7 @@ function router() {
       return new Response(JSON.stringify(state.existing), { status: 200, headers: { ETag: 'p1' } });
     }
     if (u === `${FB}/.json` && method === 'PATCH') {
+      if (state.mirrorDown) return new Response('down', { status: 503 });
       state.patches.push(JSON.parse(opts.body));
       return new Response('{}', { status: 200 });
     }
@@ -97,7 +101,7 @@ function post(body) {
 }
 
 beforeEach(() => {
-  state = { anthropicCalls: 0, patches: [], counterWrites: [], recent: [], existing: null };
+  state = { rebuilds: 0, anthropicCalls: 0, patches: [], counterWrites: [], recent: [], existing: null };
   realFetch = globalThis.fetch;
   globalThis.fetch = router();
 });
@@ -199,4 +203,23 @@ describe('R36 · the limiter is checked BEFORE the model call, never after', () 
     const written = state.patches[0][`open_pages/-Oabc`];
     assert.equal(written.moderation.checkedAt > 1, true, 'and it carries the FRESH verdict');
   });
+});
+
+// OPEN-1 — a link to a piece shows its cover, and the page that says so is static. So an edit that changes only
+// the cover must rebuild the site, or the link keeps a cover the writer has taken down.
+describe('OPEN-1 · an edit that changes only the cover rebuilds the site', () => {
+  const stored = { authorUid: UID, title: 'Kept', body: 'Kept words.', coverImage: 'https://x.test/old.jpg', genre: 'General', status: 'live', createdAt: 1 };
+  const edit = async (over) => { state.existing = { ...stored }; const r = await post({ title: 'Kept', body: 'Kept words.', coverImage: stored.coverImage, genre: 'General', postId: '-Oxlivelivelivelive1', ...over }); assert.equal((await r.json()).status, 'published'); return state.rebuilds; };
+  test('a new cover: one rebuild, and still no screening', async () => { assert.equal(await edit({ coverImage: 'https://x.test/new.jpg' }), 1); assert.equal(state.anthropicCalls, 0); });
+  test('the cover taken off: one rebuild', async () => assert.equal(await edit({ coverImage: null }), 1));
+  test('the edit lands and the profile list fails: the rebuild still runs, since saving again would not ask', async () => {
+    for (const over of [{ coverImage: null }, { body: 'New words.' }]) {
+      state.rebuilds = 0; state.mirrorDown = true; state.existing = { ...stored };
+      const r = await post({ title: 'Kept', body: 'Kept words.', coverImage: stored.coverImage, genre: 'General', postId: '-Oxlivelivelivelive1', ...over });
+      assert.equal(r.status, 500);
+      assert.equal(state.rebuilds, 1);
+    }
+  });
+  test('nothing that a link shows has changed: no rebuild', async () => assert.equal(await edit({}), 0));
+  test('the words changed: one rebuild, as before', async () => assert.equal(await edit({ body: 'New words.' }), 1));
 });
