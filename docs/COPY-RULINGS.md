@@ -1006,4 +1006,4 @@ No words change except where one is named here.
 
 ## 31 Dec 2026 (Ikenna): SIGN-1, the newsletter's sign-up (ruling 110)
 
-- **110, any newsletter box, on a 429:** "We couldn’t add you just now. Try again later." Every other answer keeps its words. Not live until Ikenna says go.
+- **110, any newsletter box, on a 429:** "We couldn’t add you just now. Try again later." Every other answer keeps its words. Live 2 Jan 2027.

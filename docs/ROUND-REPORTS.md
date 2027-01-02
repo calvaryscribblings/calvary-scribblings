@@ -6,7 +6,7 @@ Newest first. Prepend each new report; never replace an old one.
 
 ## SIGN-1: the newsletter's sign-up (ruling 110, 31 Dec 2026)
 
-Built on `claude/sign-1`. **Not live.**
+The limits keep the sign-up from being used to send our welcome email to people who never asked for it.
 
 - **The Worker, `POST /subscribe` only.** The body is 2 KB of JSON at most; the address is trimmed, 6 to 254 characters, in
   `looksLikeEmail`'s shape; a name is up to 120 characters, or none; neither holds a control character. Anything else is a
@@ -17,6 +17,13 @@ Built on `claude/sign-1`. **Not live.**
 - **The boxes.** A 429 shows ruling 110's line on Fifty to One, at a story's end and on the library card.
 - **Proofs.** `tests/newsletter/joining.test.mjs`, `tests/live-paths/joining.emulator.test.mjs`,
   `tests/rules/shop2-subscribers.test.mjs`, red first. Mutants: `tests/newsletter/joining-mutations.mjs`, 42 of 42 caught.
+- **Live, 2 Jan 2027, London.** The site: merge `e970ef51`, built 09:08:04. The Worker: uploaded 09:08:34, read back
+  identical. The rule: deployed 09:09:08; `rules:check` showed that one line before, and nothing after.
+- **Backups**, in the private backups folder: `newsletter-worker-live-2027-01-02T09-08-31-994Z.js` and
+  `rules-live-2027-01-02T09-08-38Z.json`. To undo: revert the merge; `upload-newsletter.mjs --restore` with the first and
+  `--apply`; deploy the second.
+- **A test's calendar.** `tests/quiz/edition-card.spec.mjs` checked the card between editions on the real calendar, and failed
+  once Winter opened. It now sets the page's own.
 
 ## POSTS-1: who checks a post (ruling 109, 31 Dec 2026)
 
