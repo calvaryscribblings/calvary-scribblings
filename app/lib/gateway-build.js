@@ -27,7 +27,7 @@ const FB = {
   appId: '1:1052137412283:web:509400c5a2bcc1ca63fb9e',
 };
 
-export function buildDB() {
+function buildDB() {
   return getDatabase(getApps().length ? getApps()[0] : initializeApp(FB));
 }
 
@@ -160,4 +160,15 @@ export async function fetchGatewayData() {
   });
 
   return { storyCount: published.length, titleCount, whispers: withQuote.slice(0, MAX_WHISPERS), wall, titles, stories };
+}
+
+// ISLAND-1: which of these editions have their final board. Decoration too: unread, a star on the island
+// says what it says before there is a winner.
+export async function fetchWonEditions(ids) {
+  return buildReadOptional('leaderboards/<edition>/final', [], 'the island’s stars', async () => {
+    const { ref, get } = await import('firebase/database');
+    const db = buildDB();
+    const there = await Promise.all(ids.map(async (id) => (await get(ref(db, `leaderboards/${id}/final`))).exists()));
+    return ids.filter((_, i) => there[i]);
+  });
 }

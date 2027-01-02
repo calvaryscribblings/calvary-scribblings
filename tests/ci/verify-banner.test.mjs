@@ -38,6 +38,7 @@ const PATTERN_ROUTES = [
   ['/^\\/series\\/read(\\/|$)/', 'app/series/read'],
   ['/^\\/my-library\\/read(\\/|$)/', 'app/my-library/read'],
   ['/^\\/$/', 'app/page.js'],
+  ['/^\\/island$/', 'app/island/page.js'],
 ];
 
 // Route directories that LOOK like a reading surface by name. Anything matching this sweep
@@ -105,7 +106,7 @@ describe('the verification banner stays off the reading surfaces', () => {
   });
 
   test('the three readers and the gateway match', () => {
-    for (const p of ['/reader/basil', '/reader/basil/', '/my-library/read', '/']) {
+    for (const p of ['/reader/basil', '/reader/basil/', '/my-library/read', '/', '/island']) {
       assert.ok(isImmersive(p), `${p} should be immersive`);
     }
   });

@@ -11,8 +11,7 @@ import IslandGateway from '../components/island/IslandGateway';
 import { islandHtml } from '../components/island/markup.mjs';
 import { placesWith, starsWith } from '../lib/island/data.mjs';
 import { STARS } from '../lib/island/stars.mjs';
-import { buildDB, fetchGatewayData } from '../lib/gateway-build';
-import { buildReadOptional } from '../lib/build-read.mjs';
+import { fetchGatewayData, fetchWonEditions } from '../lib/gateway-build';
 import { bookstoreSentence } from '../lib/launch';
 
 export const metadata = {
@@ -29,21 +28,8 @@ function script(name) {
   return `/island/app/${name}?v=${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}`;
 }
 
-/** The editions whose final board exists. */
-const fetchWon = () => buildReadOptional(
-  'leaderboards/<edition>/final',
-  [],
-  'a star on the island is decoration — unread, it says what it says before there is a winner',
-  async () => {
-    const { ref, get } = await import('firebase/database');
-    const db = buildDB();
-    const there = await Promise.all(STARS.map(async (s) => (await get(ref(db, `leaderboards/${s.id}/final`))).exists()));
-    return STARS.filter((_, i) => there[i]).map((s) => s.id);
-  },
-);
-
 export default async function IslandPage() {
-  const [{ stories, storyCount, titles, titleCount }, won] = await Promise.all([fetchGatewayData(), fetchWon()]);
+  const [{ stories, storyCount, titles, titleCount }, won] = await Promise.all([fetchGatewayData(), fetchWonEditions(STARS.map((s) => s.id))]);
   const app = { main: script('island.js'), more: script('more.js'), sound: script('sound.js') };
   const html = islandHtml({
     base: BASE,

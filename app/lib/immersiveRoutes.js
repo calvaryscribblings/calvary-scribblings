@@ -19,6 +19,7 @@ export const IMMERSIVE_ROUTES = [
   /^\/series\/read(\/|$)/,     // the instalment reader — same Reading Room, third register
   /^\/my-library\/read(\/|$)/, // the offline shelf reader
   /^\/$/,                      // the gateway — a door, not a page
+  /^\/island$/,                // ISLAND-1: the island, which takes the gateway's place on 22 January 2027
 ];
 
 // Trailing slashes are normalised first: next/navigation reports "/reader/basil" but the
