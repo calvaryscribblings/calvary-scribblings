@@ -59,3 +59,19 @@ with them. Never edit SCENE by hand. The harbour's houses carry their titles in 
 new harbour; until then "To let" stands for it, and a book that has left the shop opens the shop's front page instead.
 
 A place's `id` is for good. Names, lines and links can change freely.
+
+## The switch at `/`, Friday 22 January 2027
+
+`/` and `Gateway.js` are untouched until then. What the switch has to change:
+
+| What | Where |
+|---|---|
+| The page | `app/page.js` renders the island as `app/island/page.js` does, and keeps its own metadata and JSON-LD. |
+| `/island` | Goes, or redirects to `/`. The rule must be the exact address, never `/island/*`: the pictures and scripts live there. `scripts/generate-redirects.mjs` writes the file. |
+| The doors | `Gateway.js`, the exit half of `gatewayTransition.js`, and the wall: `scripts/generate-gateway-wall.mjs` (in `npm run build`), its `_headers` rule, and `wall` and `whispers` in `gateway-build.js`. `ArrivalVeil.js` stays: the island uses it. |
+| Immersive routes | `/^\/island$/` leaves `app/lib/immersiveRoutes.js` and `tests/ci/verify-banner.test.mjs`. |
+| Tests of the doors | `tests/gateway/*` and its step and paths in `reader-tests.yml`; `tests/build/doors-open.test.mjs`, `launch-literals.test.mjs` and `render-doors.mjs`; `tests/ci/w39-followups.test.mjs`; the wall's lines in `liveness.test.mjs` and `no-u-prerender.test.mjs`. |
+| Tests that open the front page | `tests/island/*` moves to `/`; `/island` in `test:words:export`; `tests/bookstore/payload.spec.mjs` weighs `out/index.html`; `scripts/verify-shelf.mjs` reads the front page's words. |
+| The service worker | Nothing: it never touches `/`, and the island's files are not shelf files. Its comments say "the gateway". |
+| Links | Nothing: the menu's The Island already goes to `/`. |
+| Docs | This file, `LAUNCH-RUNBOOK.md`, `APP-DEEP-LINKS.md`. |

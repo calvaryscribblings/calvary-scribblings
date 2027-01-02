@@ -4,6 +4,24 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## ISLAND-1: the island, at /island on a branch (2 Jan 2027, rulings 111 to 122, 131 and 132)
+
+Branch `claude/island-1`. Not merged: a preview for Ikenna to walk. `/` still has the doors. `docs/ISLAND.md` is the guide, and its
+last section lists what the switch on the 22nd touches.
+
+- **The files as sent.** 205, each matching its checksum, none changed but `docs/ISLAND.md`, which gained that section.
+- **Its data.** `fetchGatewayData` now hands back the stories and titles it counted, so the page reads `cms_stories_index` once.
+  `app/lib/island/data.mjs` shapes them: a card gets six fields of a story and nothing else of its record.
+- **/api/island** reads two public nodes, 414 KB together (the index 399, `stories` 16). The index grows about 1.4 KB a story, so
+  the 500 KB mark is some 60 stories away. Kept five minutes at the edge; a failed read is a 503 and is not kept.
+- **Lamps.** The story page, both readers, Open Pages, a marked quiz, a book (whole or a sample). My Library loads one reading
+  record, the books', so only the Book Store lights from it. The story reader's lamp has no browser test: no story uses it today.
+- **The banner.** "Verify your email" would have sat over the island: `/island` joined `app/lib/immersiveRoutes.js`.
+- **Open.** On a first visit the cookie notice covers the bottom of a phone's screen, where the island puts its name and its cards.
+- **Proofs.** `npm run test:island` (30), `npm run test:island:browser` (9, one build from invented stories), lamp checks in the
+  quiz card, held book and Series reader suites. Mutants: `tests/island/mutations.mjs`, 25 of 25. On 1.6 Mbps and 150 ms the
+  island was on the screen at 2,866 ms.
+
 ## OPEN-1: a reader's piece has its own link (2 Jan 2027, ruling 130)
 
 One merge; revert it to undo it.

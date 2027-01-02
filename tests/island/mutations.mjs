@@ -28,7 +28,7 @@ const M = [
   ['B3', 'the island is never stopped', 'app/components/island/IslandGateway.js', 'window.CalvaryIsland?.at(el)?.stop();', '', B('out by a link')],
   ['B4', 'the query is dropped on the way Home', MARKUP, "location.replace('/public-library'+location.search)", "location.replace('/public-library')", B('Always open')],
   ['B5', 'the menu’s link goes Home too', MARKUP, '&&!ours&&', '&&', B('Always open')],
-  ['B6', 'a locked preview lights', STORY, " && gate?.access !== 'preview' && !story.contentIsPreview", '', B('a story read')],
+  ['B6', 'a locked preview lights', STORY, "!!story?.content && gate?.access !== 'preview' && !story.contentIsPreview", '!!story?.content', B('a story read')],
   ['B7', 'a whole story doesn’t', STORY, 'if (islandPlace) light(islandPlace);', '', B('a story read')],
   ['B8', 'a piece doesn’t', 'app/open-pages/[id]/page-client.js', "if (live) light('open-pages');", '', B('writer’s hut')],
   ['B9', 'the island waits for the page to finish', MARKUP, '<script async src="${esc(app.main)}"></script>', '', B('1.6 Mbps'), [['app/components/island/IslandGateway.js', "    load(script)\n", "    new Promise((ok) => setTimeout(ok, 1500)).then(() => load(script))\n"]]],
