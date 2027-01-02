@@ -18,6 +18,7 @@ One merge; revert it to undo it.
 - **Also:** the 404 had no title and `/gifts` had two. Six pages joined the sitemap.
 - **Proofs.** `npm run test:words:export`, over the built site, red first. Mutants: `tests/build/page-words-mutations.mjs`, 22 of 22.
 - **Left as it was:** a reader's piece still has the general title "Open Pages · Calvary Scribblings".
+- **Live, 2 Jan 2027.** Merge `169a91e7`, built 13:51:55 London.
 
 ## PAY-1: a new naira member is complete, whichever message comes first (2 Jan 2027)
 
