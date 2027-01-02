@@ -42,24 +42,27 @@
 // Paystack, and two accounts can share one address. Guessing an identity wrong here does not
 // fail loudly — it silently grants somebody else's membership to the wrong reader.
 //
-// ORDERING CAVEAT — and R10.5 stated this WRONG, which a live test-card run corrected.
+// ORDERING. Paystack sends a new member's charge.success and subscription.create at the same
+// moment, and either can reach us first. Neither one is enough alone. Measured (25 Sep 2026):
+// charge.success carries our reference, the customer code and the plan, and NO subscription code
+// and no renewal date; subscription.create carries those two, and nothing that names the reader.
 //
-// The original claim was: if subscription.create arrives before charge.success, that one event
-// reviews and "the charge behind it recovers". THE CHARGE CANNOT RECOVER THE SUBSCRIPTION
-// CODE. Measured against a real Paystack transaction: charge.success carries the customer code
-// and the plan, and NO subscription code at all. So the first charge can only ever seed
-// `CUS_…`; `SUB_…` arrives on a subscription-shaped event and nowhere else.
+//   charge first         the charge seeds `CUS_…`, and subscription.create resolves through it.
+//   subscription first   the index knows nobody yet. Until PAY-1 that event was written off to a
+//                        human, and the charge behind it could not recover what it held: the member
+//                        had their tier, and no subscription code and no renewal date. It happened
+//                        to a real member on 2 Jan 2027.
 //
-// In practice that resolved itself in the live run — subscription.not_renew carried the
-// customer code, which was already indexed, so the subscription code was seeded then. But it
-// left one narrow hole: a subscription-shaped event carrying ONLY a subscription code, before
-// that code was ever indexed, is unattributable. A cancellation is the case that matters, and
-// the consequence is a cancelled member keeping their tier until somebody looks.
+// So on a miss, resolveUid() ASKS PAYSTACK, in two steps:
 //
-// subscriptionOwner() below closes it. On an index miss for a subscription code, it ASKS
-// PAYSTACK who the subscription belongs to and retries the index with the customer code that
-// comes back. That is a lookup, not a guess — the authenticated provider is telling us, which
-// is the whole difference between this and the email fallback refused above.
+//   1. subscriptionCustomer(): who owns this subscription? Then the index again with that customer
+//      code. This also covers a cancellation that carries only a subscription code.
+//   2. readerFromTransactions(): that customer's successful payments. One of them carries OUR `ms.`
+//      reference, which this server made for a signed-in reader, so it is proof and not a guess.
+//      Only a reference for the event's own plan counts, and all that count must name one reader.
+//
+// Paystack not answering is not a miss: it throws, the webhook answers 500, and the event is sent
+// again. None of this is the email fallback refused above, and the tier still comes from the plan.
 
 import { dbBase, FIREBASE_TIMEOUT_MS, PROVIDER_TIMEOUT_MS } from '../bookstore/_lib.js';
 import {
@@ -192,12 +195,13 @@ export async function seedIndex(env, token, uid, codes) {
 }
 
 /**
- * The uid for this event: the reference if it is ours, otherwise the index.
+ * The uid for this event: the reference if it is ours, otherwise the index, otherwise Paystack's
+ * own record of who paid. See ORDERING in the header. `mode` is which plan book the event's plan is in.
  *
  * Returns { uid, via } so the caller can log HOW an identity was established — which is the
  * first thing anybody debugging a mis-attributed membership will want.
  */
-export async function resolveUid(env, token, data) {
+export async function resolveUid(env, token, data, mode = modeOf(env.PAYSTACK_SECRET_KEY)) {
   const parsed = parseMembershipReference(referenceFromEvent(data));
   if (parsed) return { uid: parsed.uid, via: 'reference' };
 
@@ -218,36 +222,59 @@ export async function resolveUid(env, token, data) {
     if (typeof uid === 'string' && uid) return { uid, via };
   }
 
-  // LAST RESORT, and it is a lookup rather than a guess: ask Paystack who owns this
-  // subscription, then try the index again with the customer code it returns. Reached only
-  // when a subscription-shaped event carries no customer code AND its own code was never
-  // indexed — the narrow hole the live run exposed. See the ordering note in the header.
-  if (subCode) {
-    const owner = await subscriptionOwner(env, subCode);
-    if (owner) {
-      let uid;
-      try { uid = await readIndex(env, token, owner); }
-      catch (e) { throw new MoneyTransientError(`[${LABEL}] index read failed for ${owner}: ${e.message || e}`); }
-      if (typeof uid === 'string' && uid) return { uid, via: 'subscription_lookup' };
-    }
+  // A miss. Ask Paystack who owns this subscription, and try the index again with what it says.
+  const owner = subCode ? await subscriptionCustomer(env, subCode) : null;
+  if (owner?.code) {
+    let uid;
+    try { uid = await readIndex(env, token, owner.code); }
+    catch (e) { throw new MoneyTransientError(`[${LABEL}] index read failed for ${owner.code}: ${e.message || e}`); }
+    if (typeof uid === 'string' && uid) return { uid, via: 'subscription_lookup' };
   }
-  return { uid: null, via: null };
+
+  // Still nobody: this customer's own payments to us (PAY-1).
+  const uid = await readerFromTransactions(env, owner?.id ?? data?.customer?.id, describePlan(planCodeFromEvent(data), mode));
+  return uid ? { uid, via: 'transaction_reference' } : { uid: null, via: null };
 }
 
-/** The customer code owning a subscription, straight from Paystack. Never throws. */
-export async function subscriptionOwner(env, subscriptionCode) {
-  try {
-    const res = await fetch(`https://api.paystack.co/subscription/${encodeURIComponent(subscriptionCode)}`, {
-      headers: { Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}` },
-      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-    });
-    const body = await res.json();
-    if (!res.ok || body?.status !== true) return null;
-    return str(body?.data?.customer?.customer_code);
-  } catch (e) {
-    console.error(`[${LABEL}] subscription lookup failed for ${subscriptionCode}:`, e.message || e);
-    return null;
+/**
+ * The customer owning a subscription, straight from Paystack: { code, id }, or null when Paystack
+ * says there is no such subscription. Throws MoneyTransientError when it does not answer.
+ */
+export async function subscriptionCustomer(env, subscriptionCode) {
+  const got = await paystackAsk(env, `/subscription/${encodeURIComponent(subscriptionCode)}`);
+  const c = got?.data?.customer;
+  return c ? { code: str(c.customer_code), id: c.id ?? null } : null;
+}
+
+const TXN_PAGE = 100, TXN_PAGES = 10;
+/**
+ * The ONE reader named by our own references on this customer's successful payments for this plan,
+ * or null: none, or two, or more payments than we will read. `customerId` is Paystack's NUMERIC id
+ * (the list does not take a CUS_ code). Each row's own customer and status are checked as well, so a
+ * filter Paystack ignored could never hand us somebody else's payment.
+ */
+export async function readerFromTransactions(env, customerId, plan) {
+  if (!Number.isInteger(customerId) || !plan) return null;
+  const readers = new Set();
+  for (let page = 1; page <= TXN_PAGES; page++) {
+    const rows = (await paystackAsk(env, `/transaction?customer=${customerId}&status=success&perPage=${TXN_PAGE}&page=${page}`))?.data || [];
+    for (const t of rows) {
+      const ref = parseMembershipReference(t?.reference);
+      if (ref && t.status === 'success' && t.customer?.id === customerId && ref.tier === plan.tier && ref.interval === plan.interval) readers.add(ref.uid);
+    }
+    if (rows.length < TXN_PAGE) return readers.size === 1 ? [...readers][0] : null;
   }
+  return null;
+}
+
+/** A Paystack GET whose silence matters: the body, null for "no such thing" (400, 404), or a throw. */
+async function paystackAsk(env, path) {
+  let got;
+  try { got = await paystackGet(env, path); }
+  catch (e) { throw new MoneyTransientError(`[${LABEL}] Paystack did not answer: ${e.message || e}`); }
+  if (got.ok) return got.body;
+  if (got.status === 400 || got.status === 404) return null;
+  throw new MoneyTransientError(`[${LABEL}] Paystack did not answer: HTTP ${got.status}`);
 }
 
 const paystackHeaders = (env) => ({ Authorization: `Bearer ${env.PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json' });
@@ -373,6 +400,12 @@ export async function handleMembershipRefund(env, getToken, event, now = Date.no
 // The handler.
 // ──────────────────────────────────────────────────────────────────────────
 
+/** PAY-1: the alert for a new subscription nobody can be found for. It says what to do. */
+const newMemberUnknown = (data) => "A new naira membership has started and we can't tell whose it is. Nothing was written. "
+  + "On Paystack (Live, Developers, Webhooks), open that customer's charge.success. If our answer there says written, open this subscription.create and press Resend. "
+  + "If it says anything else, or there isn't one, someone has paid and has no membership: show this to Claude. "
+  + `subscription=${subscriptionCodeFromEvent(data) || '—'} customer=${customerCodeFromEvent(data) || '—'}.`;
+
 /**
  * Handle one membership Paystack event.
  *
@@ -452,11 +485,11 @@ export async function handleMembershipPaystackEvent(env, getToken, event, now = 
   }
 
   const token = await getToken();
-  const { uid, via } = await resolveUid(env, token, data);
+  const { uid, via } = await resolveUid(env, token, data, mode);
   if (!uid) {
     return {
       verdict: 'review', ref: referenceFromEvent(data) || subscriptionCodeFromEvent(data),
-      why: `${LABEL}: ${name} with no reader — reference=${referenceFromEvent(data) || '—'} ` +
+      why: name === 'subscription.create' ? newMemberUnknown(data) : `${LABEL}: ${name} with no reader — reference=${referenceFromEvent(data) || '—'} ` +
         `subscription=${subscriptionCodeFromEvent(data) || '—'} customer=${customerCodeFromEvent(data) || '—'}. ` +
         'Nothing written. An email is NOT used as a fallback on purpose.',
     };
@@ -547,8 +580,10 @@ export async function handleMembershipPaystackEvent(env, getToken, event, now = 
   })();
 
   const firstCharge = name === 'charge.success' && isMembershipReference(referenceFromEvent(data));
-  const sameSubscriptionAsStored = !!existing && str(existing.paystackCustomerCode) === customerCode
-    && str(existing.paystackPlanCode) === planCode;
+  // Asked of the record as the WRITER reads it, not as this handler read it: subscription.create can
+  // land in between, and its subscription is this charge's own, not a second one (PAY-1).
+  const startsAnother = (stored) => firstCharge && !(!!stored && str(stored.paystackCustomerCode) === customerCode
+    && str(stored.paystackPlanCode) === planCode);
   const sanctioned = upgradeSanctions(existing, planCode, now);
   const replacing = sanctioned ? existing.upgrade.from : null;
 
@@ -608,7 +643,7 @@ export async function handleMembershipPaystackEvent(env, getToken, event, now = 
     kind: 'grant', invoiceRef, detail, label: LABEL, now, keep,
     subRef: subscriptionCode,
     customerRef: customerCode,
-    newSubscription: firstCharge && !sameSubscriptionAsStored,
+    newSubscription: startsAnother,
     sanctioned,
     paidAt: (() => { const t = Date.parse(data?.paid_at || data?.paidAt || ''); return Number.isFinite(t) ? t : null; })(),
     cancelAtProvider: subscriptionCode ? () => disablePaystackSubscription(env, subscriptionCode) : null,

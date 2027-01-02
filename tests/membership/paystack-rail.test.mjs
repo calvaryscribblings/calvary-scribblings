@@ -18,7 +18,7 @@ import {
   buildMembershipReference, parseMembershipReference, isMembershipReference,
 } from '../../functions/api/membership/paystack-plans.js';
 import {
-  isMembershipEvent, mapStatus, resolveUid, seedIndex, INDEX_PATH, subscriptionOwner,
+  isMembershipEvent, mapStatus, resolveUid, seedIndex, INDEX_PATH,
   planCodeFromEvent, subscriptionCodeFromEvent, customerCodeFromEvent, invoiceRefFromEvent,
   handleMembershipPaystackEvent,
 } from '../../functions/api/membership/_paystack.js';
@@ -212,6 +212,7 @@ function host({ index = {}, detail = null, scalar = null } = {}) {
     if (m) return ok(index[decodeURIComponent(m[1])] ?? null);
     if (u.includes('/memberships/')) return ok(detail);
     if (u.includes('/membership.json')) return ok(scalar);
+    if (u.startsWith('https://api.paystack.co/')) return new Response(JSON.stringify({ status: false, message: 'not found' }), { status: 404 });
     throw new Error(`unstubbed: ${u}`);
   };
   return {
@@ -234,15 +235,13 @@ describe('THE RENEWAL IDENTITY CHAIN — the gap this rail had to close', () => 
           reference: buildMembershipReference(UID, 'gold', 'monthly', 'aaaaaaaaaaaa'),
           status: 'success',
           plan: { plan_code: CODE('gold', 'monthly') },
-          customer: { customer_code: 'CUS_1' },
-          subscription_code: 'SUB_1',
+          customer: { customer_code: 'CUS_1' },   // and no subscription code: a real charge has none
         },
       }, NOW);
 
       const idx = h.indexWrite();
       assert.ok(idx, 'the index must be seeded from the one event that can identify itself');
       assert.equal(idx[INDEX_PATH('CUS_1')], UID);
-      assert.equal(idx[INDEX_PATH('SUB_1')], UID);
       assert.equal(h.membershipWrite()[SCALAR_PATH(UID)], 'gold');
     } finally { h.restore(); }
   });
@@ -307,31 +306,26 @@ describe('THE RENEWAL IDENTITY CHAIN — the gap this rail had to close', () => 
     } finally { h.restore(); }
   });
 
-  test('the ORDERING CAVEAT: subscription.create arriving first reviews, and recovers', async () => {
-    // Paystack does not guarantee charge.success precedes subscription.create. The early event
-    // goes to review; the charge behind it still writes the membership and seeds the index.
-    const early = host({ index: {} });
-    try {
-      const r = await handleMembershipPaystackEvent(ENV, getToken, {
-        event: 'subscription.create', domain: 'test',
-        data: { subscription_code: 'SUB_1', customer: { customer_code: 'CUS_1' }, plan: { plan_code: CODE('gold', 'monthly') } },
-      }, NOW);
-      assert.equal(r.verdict, 'review', 'unattributable — but nothing is lost');
-    } finally { early.restore(); }
-
-    const then = host();
+  test('the ORDERING CAVEAT: the charge alone never completes a member — it carries no subscription code', async () => {
+    // Until PAY-1 this test gave its charge a subscription code, which a real one never carries
+    // (measured 25 Sep 2026), and so "proved" that a charge arriving second put everything right.
+    // It can't: with subscription.create lost, there is no code and no renewal date. What closes it
+    // is resolveUid asking Paystack; both orders are in w3-money.test.mjs, PAY-1.
+    const h = host();
     try {
       await handleMembershipPaystackEvent(ENV, getToken, {
         event: 'charge.success', domain: 'test',
         data: {
           reference: buildMembershipReference(UID, 'gold', 'monthly', 'aaaaaaaaaaaa'), status: 'success',
-          plan: { plan_code: CODE('gold', 'monthly') },
-          customer: { customer_code: 'CUS_1' }, subscription_code: 'SUB_1',
+          plan: { plan_code: CODE('gold', 'monthly') }, customer: { id: 77, customer_code: 'CUS_1' },
         },
       }, NOW);
-      assert.equal(then.indexWrite()[INDEX_PATH('SUB_1')], UID, 'the member is never wrong, only a log line is');
-      assert.equal(then.membershipWrite()[SCALAR_PATH(UID)], 'gold');
-    } finally { then.restore(); }
+      assert.deepEqual(h.indexWrite(), { [INDEX_PATH('CUS_1')]: UID });
+      const w = h.membershipWrite();
+      assert.equal(w[SCALAR_PATH(UID)], 'gold');
+      assert.equal('paystackSubscriptionCode' in detailOf(w), false, 'it does not know the code, so it says nothing of it');
+      assert.equal('currentPeriodEnd' in detailOf(w), false, 'nor the renewal date');
+    } finally { h.restore(); }
   });
 });
 

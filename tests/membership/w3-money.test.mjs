@@ -29,6 +29,11 @@ import { runDeletion } from '../../functions/api/account/_deletion.js';
 import { billingBackstop } from '../../scripts/account/scrub.mjs';
 import { returnBanner } from '../../app/lib/membershipReturn.js';
 import { json } from '../../functions/api/bookstore/_lib.js';
+import { onRequestPost as paystackHook } from '../../functions/api/bookstore/paystack-webhook.js';
+import { PLAN_BOOK as PLANS } from '../../functions/api/membership/paystack-plans.js';
+import { editionEligibility } from '../../app/lib/editionEligibility.js';
+import { freeGiftAllowance } from '../../app/lib/gifts.js';
+import { createHmac } from 'node:crypto';
 
 const UID = 'w3ReaderUid0001';
 const NOW = Date.now();
@@ -89,7 +94,7 @@ function world({ db = {}, stripe = {}, paystack = {}, failDbRead = false, onGet 
     }
     if (u.startsWith('https://api.paystack.co')) {
       const p = u.slice('https://api.paystack.co'.length);
-      for (const [pat, fn] of Object.entries(paystack)) if (p.startsWith(pat)) return ok(await fn(p, opts));
+      for (const [pat, fn] of Object.entries(paystack)) if (p.startsWith(pat)) { const r = await fn(p, opts); return r instanceof Response ? r : ok(r); }
       throw new Error(`unstubbed paystack ${method} ${p}`);
     }
     throw new Error(`unstubbed ${u}`);
@@ -651,6 +656,144 @@ describe('MON-04 · no money failure is silent; a retry-fixable one is retried',
       w.db.ops.money_fault[UID].until = Date.now() - 1;
       assert.equal((await deliver(stripeHook, ev)).status, 200);
       assert.equal(w.db.users[UID].membership, 'gold');
+    } finally { w.restore(); }
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════════════════
+describe('PAY-1 · a new naira member is complete, whichever of Paystack’s two messages comes first', () => {
+  // Both payloads in their real shapes: the charge carries NO subscription code (measured 25 Sep 2026),
+  // and subscription.create names the customer by code alone. Invented people and codes throughout.
+  const DUE = new Date(NOW + 30 * 86400000).toISOString();
+  const REF = `ms.${UID}.gold-monthly.abcdef012345`;
+  const CUSTOMER = { first_name: '', last_name: '', email: 'fixture@example.com', customer_code: 'CUS_new', phone: null, metadata: null, risk_action: 'default' };
+  let before;
+  beforeEach(() => { before = JSON.stringify(PLANS.founding.test); for (const t of TIERS) for (const iv of INTERVALS) PLANS.founding.test[t][iv] = `PLN_pay1_${t}_${iv}`; });
+  afterEach(() => { Object.assign(PLANS.founding.test, JSON.parse(before)); });
+  const plan = (t = 'gold', iv = 'monthly') => ({ id: 9, name: `${t} ${iv}`, plan_code: PLANS.founding.test[t][iv], interval: iv, currency: 'NGN' });
+  const charge = () => ({ event: 'charge.success', data: { id: 501, domain: 'test', status: 'success', reference: REF, amount: 100, currency: 'NGN', paid_at: new Date(NOW).toISOString(), metadata: { uid: UID, kind: 'membership' }, customer: { id: 77, ...CUSTOMER }, plan: plan() } });
+  const create = (over = {}) => ({ event: 'subscription.create', data: { domain: 'test', status: 'active', subscription_code: 'SUB_new', amount: 100, next_payment_date: DUE, open_invoice: null, plan: plan(), customer: CUSTOMER, ...over } });
+  const txn = (reference, over = {}) => ({ id: 501, domain: 'test', status: 'success', reference, plan: {}, customer: { id: 77, customer_code: 'CUS_new' }, ...over });
+
+  /** The world with a Paystack that knows one customer, and holds `txns` for them. */
+  function paystackWorld({ txns = [txn(REF)], down = null, ...over } = {}) {
+    const answer = (what, v) => { if (down === what) throw new TypeError('fetch failed'); if (down === `${what}, HTTP 503`) return new Response('busy', { status: 503 }); return v(); };
+    const w = world({ ...over, paystack: {
+      '/subscription/SUB_new': () => answer('subscription', () => ({ status: true, data: { status: 'active', subscription_code: 'SUB_new', next_payment_date: DUE, customer: { id: 77, customer_code: 'CUS_new' } } })),
+      '/transaction?': (p) => answer('transactions', () => {
+        const q = new URLSearchParams(p.split('?')[1]);
+        assert.equal(q.get('customer'), '77', 'the numeric id: Paystack does not take the code here');
+        const page = Number(q.get('page') || 1), per = Number(q.get('perPage'));
+        return { status: true, data: txns.slice((page - 1) * per, page * per), meta: { total: txns.length, page, perPage: per, pageCount: Math.ceil(txns.length / per) } };
+      }),
+    } });
+    return w;
+  }
+  const send = (event) => {
+    const body = JSON.stringify(event);
+    const sig = createHmac('sha512', ENV.PAYSTACK_SECRET_KEY).update(body).digest('hex');
+    return paystackHook({ env: ENV, request: new Request('https://x/api/hook', { method: 'POST', headers: { 'x-paystack-signature': sig }, body }) });
+  };
+  const failures = (w) => Object.values(w.db.ops?.money_failures || {});
+
+  function complete(w, why) {
+    const m = w.db.memberships?.[UID];
+    assert.ok(m, `${why}: the record exists`);
+    assert.deepEqual([w.db.users[UID].membership, m.tier, m.status], ['gold', 'gold', 'active'], why);
+    assert.equal(m.paystackSubscriptionCode, 'SUB_new', `${why}: the subscription code`);
+    assert.equal(m.currentPeriodEnd, Date.parse(DUE), `${why}: the renewal date`);
+    assert.equal(m.lastInvoiceRef, REF, `${why}: the payment`);
+    assert.deepEqual(editionEligibility(UID, m, { at: NOW }), { eligible: true, reason: 'eligible' }, `${why}: can win Winter`);
+    const gifts = freeGiftAllowance(UID, 'gold', m, { now: NOW });
+    assert.deepEqual([gifts.reason, gifts.cap > 0], ['eligible', true], `${why}: has their free gifts`);
+    assert.deepEqual(cancellable(m), { code: 'SUB_new' }, `${why}: can cancel`);
+    assert.deepEqual([failures(w).length, w.emails.length], [0, 0], `${why}: no alert`);
+  }
+
+  test('the charge first, then the subscription', async () => {
+    const w = paystackWorld();
+    try { for (const e of [charge(), create()]) assert.equal((await send(e)).status, 200); complete(w, 'charge first'); } finally { w.restore(); }
+  });
+
+  test('THE ONE THAT HAPPENED: the subscription first, then the charge', async () => {
+    const w = paystackWorld();
+    try { for (const e of [create(), charge()]) assert.equal((await (await send(e)).json()).verdict, 'written'); complete(w, 'subscription first'); } finally { w.restore(); }
+  });
+
+  test('both at once', async () => {
+    const w = paystackWorld();
+    try { await Promise.all([charge(), create()].map(send)); complete(w, 'both at once'); } finally { w.restore(); }
+  });
+
+  test('the subscription lands while the charge is between its two reads: not a second subscription', async () => {
+    let reads = 0;
+    const w = paystackWorld({ onGet: (path, db) => {
+      // The charge reads the record twice. The subscription's whole write lands just before the second.
+      if (path !== `/memberships/${UID}` || ++reads !== 2) return;
+      db.memberships = { [UID]: { tier: 'gold', interval: 'monthly', rail: 'paystack', status: 'active', currentPeriodEnd: Date.parse(DUE), paystackSubscriptionCode: 'SUB_new', paystackCustomerCode: 'CUS_new', paystackPlanCode: plan().plan_code } };
+    } });
+    try { assert.equal((await (await send(charge())).json()).verdict, 'written'); complete(w, 'between the reads'); } finally { w.restore(); }
+  });
+
+  test('a reference on the second page counts', async () => {
+    const w = paystackWorld({ txns: [...Array.from({ length: 100 }, (_, i) => txn(`T_other_${i}`)), txn(REF)] });
+    try { await send(create()); assert.equal(w.db.memberships[UID].paystackSubscriptionCode, 'SUB_new'); } finally { w.restore(); }
+  });
+
+  const NOT_PROOF = {
+    'no reference of ours': [txn('T_paystack_made_this')],
+    'two readers': [txn(REF), txn('ms.someoneElse0001.gold-monthly.abcdef012345')],
+    'another tier’s reference': [txn(`ms.${UID}.platinum-monthly.abcdef012345`)],
+    'another interval’s reference': [txn(`ms.${UID}.gold-annual.abcdef012345`)],
+    'a book’s': [txn(`cs.${UID}.a-fixture-book.abcdef012345`)],
+    'a pass’s': [txn(`mp.${UID}.week.abcdef012345`)],
+    'a payment that failed': [txn(REF, { status: 'failed' })],
+    'another customer’s payment': [txn(REF, { customer: { id: 78, customer_code: 'CUS_other' } })],
+    'nothing at all': [],
+  };
+  for (const [name, txns] of Object.entries(NOT_PROOF)) {
+    test(`nothing written, and a human told: ${name}`, async () => {
+      const w = paystackWorld({ txns });
+      try {
+        const res = await send(create());
+        assert.equal(res.status, 200);
+        assert.equal((await res.json()).verdict, 'review');
+        assert.deepEqual([w.db.memberships, w.db.users, w.db.paystack_membership_index], [undefined, undefined, undefined]);
+        assert.deepEqual([failures(w).length, w.emails.length], [1, 1]);
+      } finally { w.restore(); }
+    });
+  }
+
+  for (const down of ['subscription', 'transactions', 'subscription, HTTP 503', 'transactions, HTTP 503']) {
+    test(`Paystack not answering (${down}): nothing written, 500, and the next delivery completes it`, async () => {
+      const w = paystackWorld({ down });
+      try {
+        assert.equal((await send(create())).status, 500);
+        assert.equal(w.db.memberships, undefined);
+        assert.equal(failures(w)[0].retryable, true);
+      } finally { w.restore(); }
+      const again = paystackWorld();
+      try { await send(create()); await send(charge()); complete(again, 'sent again'); } finally { again.restore(); }
+    });
+  }
+
+  test('THE TIER IS STILL THE PLAN’S, and an email is never an identity', async () => {
+    const w = paystackWorld({ db: { users: { [UID]: { email: CUSTOMER.email } } }, txns: [] });
+    try { assert.equal((await (await send(create({ metadata: { tier: 'platinum', uid: UID } }))).json()).verdict, 'review'); assert.equal(w.db.memberships, undefined); } finally { w.restore(); }
+    const p = paystackWorld({ txns: [txn(`ms.${UID}.platinum-annual.abcdef012345`), txn(REF)] });
+    try { await send(create()); assert.equal(p.db.users[UID].membership, 'gold'); } finally { p.restore(); }
+  });
+
+  test('the alert says what to do, with the two codes; other events keep their words', async () => {
+    const w = paystackWorld({ txns: [] });
+    try {
+      await send(create());
+      assert.equal(failures(w)[0].summary, 'A new naira membership has started and we can\'t tell whose it is. Nothing was written. '
+        + 'On Paystack (Live, Developers, Webhooks), open that customer\'s charge.success. If our answer there says written, open this subscription.create and press Resend. '
+        + 'If it says anything else, or there isn\'t one, someone has paid and has no membership: show this to Claude. subscription=SUB_new customer=CUS_new.');
+      assert.ok(w.emails[0].text.startsWith(failures(w)[0].summary));
+      await send({ event: 'subscription.not_renew', data: create().data });
+      assert.match(failures(w)[1].summary, /^membership\/paystack: subscription\.not_renew with no reader — reference=— subscription=SUB_new customer=CUS_new\. Nothing written\. An email is NOT used as a fallback on purpose\.$/);
     } finally { w.restore(); }
   });
 });

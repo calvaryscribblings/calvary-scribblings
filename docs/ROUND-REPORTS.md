@@ -4,6 +4,24 @@ Newest first. Prepend each new report; never replace an old one.
 
 ---
 
+## PAY-1: a new naira member is complete, whichever message comes first (2 Jan 2027)
+
+One merge; revert it to undo it.
+
+- **What happened.** Paystack sends `charge.success` and `subscription.create` together. When the second reached us first,
+  nobody could be found for it, so the member had their tier and neither a subscription code nor a renewal date.
+- **The fix.** `resolveUid` (`functions/api/membership/_paystack.js`) now asks Paystack for that customer's successful payments
+  and takes the reader from our own `ms.` reference. Only a reference for the event's own plan counts, and all that count must
+  name one reader. Otherwise nothing is written and a human is told, as before. If Paystack doesn't answer, we answer 500 and
+  the event is sent again.
+- **A second race, closed with it.** The charge reads the record twice. If `subscription.create` landed in between, the charge
+  would have taken the member's own subscription for a second one and raised a false alert. The writer
+  (`functions/api/membership/_membership.js`) now decides from the record it has just read.
+- **The alert** for a new subscription with no reader says what to do. Other events keep their words.
+- **Proofs.** `tests/membership/w3-money.test.mjs` (PAY-1), red first. `tests/membership/paystack-rail.test.mjs`: two tests gave a
+  charge a subscription code, which a real one never carries; corrected. Mutants: `tests/membership/pay-1-mutations.mjs`,
+  21 of 21 caught.
+
 ## SHELF-1: every shelf button has its own address (2 Jan 2027)
 
 One merge; revert it to undo it.
