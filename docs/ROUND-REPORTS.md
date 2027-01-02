@@ -21,6 +21,9 @@ One merge; revert it to undo it.
 - **Proofs.** `tests/membership/w3-money.test.mjs` (PAY-1), red first. `tests/membership/paystack-rail.test.mjs`: two tests gave a
   charge a subscription code, which a real one never carries; corrected. Mutants: `tests/membership/pay-1-mutations.mjs`,
   21 of 21 caught.
+- **Live, 2 Jan 2027.** Merge `239ee8af`, built 12:23:07 London. Counted afterwards: 11 live paying members, all with a
+  subscription reference and a renewal date; nothing to resend. Today's alert is marked resolved through the guard. One is left
+  unresolved, from 27 October: the same fault, for a member who has since deleted their account.
 
 ## SHELF-1: every shelf button has its own address (2 Jan 2027)
 
