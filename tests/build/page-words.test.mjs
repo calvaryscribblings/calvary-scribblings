@@ -140,6 +140,15 @@ test('each picture is in the export: 1200 by 630, under 300 KB, and the one appr
   }
 });
 
+test('/island has its own name, and is kept out of search and the sitemap until it is the front door', () => {
+  const p = pages.get('/island');
+  assert.ok(p, 'the page is not in the export');
+  assert.deepEqual(p.titles, ['The Island · Calvary Scribblings']);
+  assert.match(one(p, 'robots') || '', /noindex/);
+  assert.deepEqual(p.canonical, [BASE]);
+  assert.ok(!readFileSync(join(OUT, 'sitemap.xml'), 'utf8').includes('/island'));
+});
+
 test('no page carries the metadata of the page above it', () => {
   const table = new Set(APPROVED.words.map((w) => w.route));
   const KEYS = ['description', 'og:title', 'og:description', 'og:url', 'og:image', 'twitter:title', 'twitter:description', 'twitter:image'];

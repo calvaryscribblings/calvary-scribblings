@@ -106,8 +106,11 @@ test('locked until the read ledger has the reader; then the whole quiz, marked a
   await page.getByText('Right one', { exact: true }).click();
   await page.getByText('Nope', { exact: true }).click();                 // one wrong, for the review
   await page.getByPlaceholder('Write your answer here…').last().fill('An essay answer long enough for the fixture, about the tide.');
+  const lit = () => page.evaluate(() => localStorage.getItem('island_lit'));
+  expect(await lit(), 'nothing is lit by a quiz not yet marked').toBeNull();
   await page.getByText('Submit Quiz').click();
   await page.getByText('Skip', { exact: true }).click({ timeout: 60000 });
+  expect(await lit(), 'ISLAND-1: a marked quiz lights the quizzes').toBe('quizzes');
   // Saved by the server, in the card's old shapes.
   const sub = (await db.ref(`quiz_submissions/${R}/${SLUG}`).get()).val();
   expect([sub.hardballPassed, sub.mcqScore, sub.essayScore, sub.tier, sub.pointsAwarded]).toEqual([true, 1, 1, 'bronze', 25]);

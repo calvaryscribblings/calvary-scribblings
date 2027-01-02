@@ -126,3 +126,4 @@ essays-export*.md
 scripts/*-backup.json
 scripts/*-report.json
 /.out-as-found-*/
+/.out-island-*/

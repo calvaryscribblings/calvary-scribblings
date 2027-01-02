@@ -56,6 +56,8 @@
     "test:safety-guard:emulator": "firebase emulators:exec --only database,storage --project demo-safety \"node --test --test-concurrency=1 tests/safety/guard.emulator.test.mjs\"",
     "backup:liveness": "node scripts/backup/liveness.mjs",
     "backup:restore-drill": "firebase emulators:exec --only database --project demo-calvary-restore \"node scripts/backup/restore-drill.mjs\"",
+    "test:island": "node --test \"tests/island/*.test.mjs\"",
+    "test:island:browser": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/island/playwright.config.mjs\"",
     "test:shelves": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/shelves/playwright.config.mjs\"",
     "test:posts:ui": "firebase emulators:exec --only auth,database --project calvary-scribblings \"playwright test -c tests/posts/who-checks.config.mjs\"",
     "test:openpages": "node --test \"tests/openpages/*.test.mjs\"",

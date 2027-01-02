@@ -12,6 +12,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { generateKeyPairSync } from 'node:crypto';
 import { extname, join, normalize } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { EMU, NS } from './fixture.mjs';
 
 const realFetch = globalThis.fetch;
@@ -56,8 +57,12 @@ async function resolveFile(out, urlPath) {
   return null;
 }
 
-/** Serve `out` on `port`. Resolves to { url, hits, storyCalls, close }. */
-export function serve(out, port = 0) {
+/**
+ * Serve `out` on `port`. Resolves to { url, hits, storyCalls, close }.
+ * ISLAND-1: `api`, more of this site's Functions by path, run against the emulator as /api/story is; `zip`, text
+ * sent gzipped, as the edge sends it, for a suite that measures a slow line.
+ */
+export function serve(out, port = 0, { api = {}, zip = false } = {}) {
   const hits = [];
   const storyCalls = [];
   const srv = createServer(async (req, res) => {
@@ -78,6 +83,11 @@ export function serve(out, port = 0) {
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ count: hits.length }));
       return;
     }
+    if (api[path]) {
+      const r = await api[path]({ request: new Request(`http://harness${req.url}`, { method: req.method }), env: ENV, waitUntil: () => {} });
+      res.writeHead(r.status, Object.fromEntries(r.headers)).end(Buffer.from(await r.arrayBuffer()));
+      return;
+    }
     if (path.startsWith('/api/')) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not in this harness"}'); return; }
     const file = await resolveFile(out, req.url || '/');
     if (!file) {
@@ -85,7 +95,9 @@ export function serve(out, port = 0) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
       return;
     }
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream' }).end(await readFile(file));
+    const type = TYPES[extname(file)] || 'application/octet-stream', bytes = await readFile(file);
+    if (zip && /text|javascript|json|svg/.test(type)) { res.writeHead(200, { 'Content-Type': type, 'Content-Encoding': 'gzip' }).end(gzipSync(bytes)); return; }
+    res.writeHead(200, { 'Content-Type': type }).end(bytes);
   });
   return new Promise((resolve) => srv.listen(port, '127.0.0.1', () => resolve({
     url: `http://127.0.0.1:${srv.address().port}`, hits, storyCalls, close: () => new Promise((r) => srv.close(r)),

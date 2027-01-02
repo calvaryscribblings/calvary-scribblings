@@ -213,6 +213,7 @@ test('the read: fired once after the first page, with the token; the credit only
   await expect.poll(() => readCalls.length, { timeout: 15000 }).toBe(1);
   expect(readCalls[0].auth).toMatch(/^Bearer .+/);
   expect(readCalls[0].body).toEqual({ inst: ids.inst });
+  expect(await page.evaluate(() => localStorage.getItem('island_lit')), 'ISLAND-1: an instalment lights the Series').toBe('series');
   await expect.poll(() => val(`users/${READER}/readCount`), { timeout: 15000 }).toBe(10);
   expect(await val(`users/${READER}/readInstalments/${ids.inst}`)).toBe(true);
   expect(await val(`users/${READER}/readStories/${ids.inst}`), 'never into readStories').toBeNull();

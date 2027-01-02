@@ -96,6 +96,8 @@ for (const width of [390, 1440]) {
     await page.locator('.ml-sw', { hasText: 'BOOKS' }).first().click({ timeout: 60000 });
     const tiles = page.locator('article.ml-held');
     await expect(tiles).toHaveCount(6, { timeout: 60000 });
+    // ISLAND-1: a book begun on any device lights the Book Store on the island here.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('island_lit'))).toBe('books');
     await page.evaluate(() => document.fonts.ready);
 
     // No bookplate, no accession mark, no PURCHASED anywhere on the shelf.
@@ -201,6 +203,7 @@ for (const which of ['held', 'withdrawn']) {
     await expect(page.locator('.br-buy')).toHaveCount(0);
     await page.locator('.rr-ccta').click();
     await expect(page.frameLocator('iframe').first().locator('foliate-view')).toHaveCount(1, { timeout: 60000 });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('island_lit')), { timeout: 60000 }).toBe('books');   // ISLAND-1
     // The room's own print rule: the reader page prints one line instead of the book.
     await page.emulateMedia({ media: 'print' });
     const printed = await page.evaluate(() => getComputedStyle(document.body, '::before').content);

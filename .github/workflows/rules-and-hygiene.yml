@@ -92,6 +92,9 @@ on:
       - 'tests/continue-reading/**'
       # SHELF-1 — a shelf's address, in a browser (tests/shelves/shelves.spec.mjs).
       - 'tests/shelves/**'
+      # ISLAND-1 — the island's places, data, lamps and /api/island.
+      - 'tests/island/**'
+      - 'public/island/**'
       # BAR-1 — the site bar in WebKit (tests/storybar/bar-1.spec.mjs).
       - 'tests/storybar/**'
       # W17 — the live harnesses tests/ci/w17-live-safety.test.mjs pins: a change to any of them
@@ -750,6 +753,12 @@ jobs:
       # 100-rule limit, the ledger's 8 days. The proof over two real builds is test:edge:proof.
       - name: Removed pages — the edge guard, on the real asset server
         run: npm run test:edge
+
+      # ISLAND-1 — the island: every place has a spot and a shelf, a story belongs to one place, no
+      # unreleased story reaches the page, and /api/island gives a number for each place and nothing else.
+      - name: The island — places, data, lamps and its count
+        run: npm run test:island
+        if: ${{ !cancelled() }}
 
       # R9.1 — THE LAUNCH DATE IS WRITTEN IN ONE FILE. R34 inventoried nine launch-date sites by
       # searching for "September" and missed the two that fed a countdown the reader can see,

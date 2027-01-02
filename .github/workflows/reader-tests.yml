@@ -173,6 +173,8 @@ on:
       - 'app/lib/fiftyToOneImages.json'
       - 'public/fifty-to-one-assets/**'
       - 'public/fifty-to-one-share.png'
+      - 'public/island/**'
+      - 'tests/island/**'
       # UNRELEASED-1 — what the export builds for a story, and the 404 that reads a fresh one.
       - 'app/lib/storyAccess.js'
       - 'app/not-found.js'
@@ -781,6 +783,13 @@ jobs:
       # set aside and put back, as above.
       - name: A reader's piece has its own link (emulator)
         run: npm run test:open-pages:export
+        if: ${{ !cancelled() }}
+
+      # ISLAND-1 — the island in a browser, over a build from invented stories in the emulator: without
+      # scripts, its cards, out and back, "Always open at Home", lamps, and a slow line. As above, out/ is
+      # set aside and put back.
+      - name: The island, in a browser (emulator)
+        run: npm run test:island:browser
         if: ${{ !cancelled() }}
 
       # UNRELEASED-1 — and readable the moment it goes live: two real builds from the RTDB
