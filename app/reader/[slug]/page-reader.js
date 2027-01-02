@@ -19,6 +19,8 @@ import AboutTheAuthor from '../../components/AboutTheAuthor';
 import ReadSeal from '../../components/ReadSeal';
 import { use } from 'react';
 import { sendReadHit } from '../../lib/readHit';
+import { light } from '../../lib/island/lamps.mjs';
+import { placeOf } from '../../lib/island/places.mjs';
 import { noteReadingDay, creditFirstRead, READ_NODES } from '../../lib/readCredit';
 import { Avatar, UserBadge, timeAgo, renderMentions, ReactionRow, COMMENT_REACTIONS } from '../../components/conversation/ConversationKit';
 import { DELETED_RESPONSE, isTombstone } from '../../lib/deletedContent';
@@ -567,10 +569,12 @@ export default function StoryReaderClient({ params, initialStory = null }) {
     [slug],
   );
 
+  const litRef = useRef(false);
   const onRelocate = useCallback((info) => {
+    if (!litRef.current) { litRef.current = true; light(placeOf(story)); }   // ISLAND-1: its first page is up
     fireReadHit();
     setProgress((info.fraction || 0) * 100);
-  }, [fireReadHit]);
+  }, [fireReadHit, story]);
 
   if (!story) return (
     <div style={{ minHeight: '100dvh', background: '#1a0f0a', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

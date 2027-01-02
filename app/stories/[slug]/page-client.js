@@ -21,6 +21,8 @@ import NewsletterInvite from '../../components/NewsletterInvite';
 import AppInvite from '../../components/AppInvite';
 import ReadSeal from '../../components/ReadSeal';
 import { sendReadHit } from '../../lib/readHit';
+import { light } from '../../lib/island/lamps.mjs';
+import { placeOf } from '../../lib/island/places.mjs';
 import { noteReadingDay, creditFirstRead, READ_NODES } from '../../lib/readCredit';
 import { attachDropcap } from '../../lib/dropcap';
 import { responsesLineText } from '../../lib/responsesLine';
@@ -1169,6 +1171,12 @@ export default function StoryPageClient({ params, initialStory = null, proof = n
     }
     return cleanup;
   }, [slug, story, proof]);
+
+  // ISLAND-1 — this story's place on the island lights once the whole story is open to this reader: the
+  // gate has answered (or the page was built whole), and it isn't the preview. Kept in this browser only.
+  const wholeStory = !proof && gateSettled && !!story?.content && gate?.access !== 'preview' && !story.contentIsPreview;
+  const islandPlace = wholeStory ? placeOf(story) : null;
+  useEffect(() => { if (islandPlace) light(islandPlace); }, [islandPlace]);
 
   // CR-2 — Continue Reading. Saves a signed-in reader's place once the visit passes the read
   // counter's thresholds (above), removes it at the end-of-story marker, and jumps back to it when

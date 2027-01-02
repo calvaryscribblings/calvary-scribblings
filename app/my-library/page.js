@@ -31,6 +31,7 @@ import TabBar, { TabLinks } from '../components/TabBar';
 import CoverImage from '../components/CoverImage';
 import ReadingBar from '../components/ReadingBar';
 import { barFor } from '../lib/readingBar';
+import { light } from '../lib/island/lamps.mjs';
 import {
   listSaved, removeSaved, restoreSaved, getCoverURL, capFor, isUnlimitedCap, keptAgo,
   isIOSSafariBrowser, getMeta, setMeta,
@@ -439,6 +440,8 @@ export default function MyLibraryPage() {
           return false;
         });
         if (!cancelled) setProgress(map);
+        // ISLAND-1: a book opened on another device lights the Book Store here too.
+        if (!cancelled && Object.keys(map).length) light('books');
       } catch (e) {
         console.error('[my-library] reading progress load failed', e);
       }

@@ -29,6 +29,7 @@ import { indexedCommentWrite } from '../../lib/userComments';
 import { Reaction, useReactionNote, useKeyedReactionNote } from '../../components/conversation/Reaction';
 import { DELETED_RESPONSE, DELETED_PIECE, PIECE_ID_RE, isTombstone } from '../../lib/deletedContent';
 import { isId } from '../../lib/ids';
+import { light } from '../../lib/island/lamps.mjs';
 import { notifyEvent } from '../../lib/notifyClient';
 import GrowTextarea from '../../components/GrowTextarea';
 
@@ -330,6 +331,7 @@ export default function OpenPageDetailClient({ params }) {
         // Only ever show live posts (the public node should only hold these).
         const live = val && val.status === 'live' ? { id, ...val } : null;
         setPost(live);
+        if (live) light('open-pages');   // ISLAND-1: the writer's hut, on the island
 
         // Read count — bump open_pages/{id}/readCount once per mount, fire-and-
         // forget. Not awaited so it never blocks render; errors are swallowed so

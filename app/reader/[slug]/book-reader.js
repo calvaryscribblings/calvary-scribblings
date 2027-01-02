@@ -40,7 +40,11 @@ import BuyButton from '../../bookstore/components/BuyButton';
 import { requestStreamUrl } from '../../lib/bookstore/stream';
 import { formatCatalogueNumber } from '../../bookstore/components/fields';
 import ReadingRoom from './ReadingRoom';
+import { light } from '../../lib/island/lamps.mjs';
 import { HeldSignIn, HeldNotOnShelf } from '../../components/HeldBookStates';
+
+// ISLAND-1 — a book's first page is up, whole or a sample: the Book Store lights on the island.
+const lightBooks = () => light('books');
 
 function readSampleFlag() {
   if (typeof window === 'undefined') return false;
@@ -333,6 +337,7 @@ export default function BookstoreReaderClient({ slug, title, held = false }) {
           user={user}
           coverSplash={coverSplash}
           glossary={title.glossary || null}
+          onRelocate={lightBooks}
           // R19.7 — both halves, and both are needed. `renderFailure` is what makes the host's
           // report visible at all (ReadingRoom renders the overlay only for a register that
           // supplies one); `onError` is what puts the reason in the console for whoever has to
@@ -368,6 +373,7 @@ export default function BookstoreReaderClient({ slug, title, held = false }) {
           coverSplash={coverSplash}
           glossary={title.glossary || null}
           renderEnding={colophon}
+          onRelocate={lightBooks}
           onError={handleHostError}
           onRequireAuth={() => setShowAuth(true)}
         />

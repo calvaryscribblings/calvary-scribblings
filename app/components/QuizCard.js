@@ -10,6 +10,7 @@ import QuizMain from './QuizMain';
 import QuizResultAnimation from './QuizResultAnimation';
 import { useOpenQuizEdition } from '../lib/useContestPhase';
 import { readCounts } from '../lib/quizAttempt';
+import { light } from '../lib/island/lamps.mjs';
 import { LABEL_INK, SENTENCE_INK, GOLD } from '../lib/quizInk';
 import { LockIcon } from './seriesNotes/Parts';
 import { seasonOf, editionHref, countsLine, scoreLineFor, LOCKED_QUIZ_LINE } from '../lib/editionWords';
@@ -835,6 +836,7 @@ function Card({ slug, user, story, access, onSignIn, mode: expectedMode = null, 
       e.status = status;
       throw e;
     }
+    light('quizzes');   // ISLAND-1: a marked quiz, whatever it scored
     // QUIZ-2: an edition-only attempt pays edition points, not Scribbles; the animation says which.
     const editionOnly = !!data.scored && !data.scored.allTime && !!data.scored.edition;
     // WIN-3: one that scored for both says so, under the wallet.

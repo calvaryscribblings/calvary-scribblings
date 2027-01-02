@@ -49,6 +49,7 @@ import { markFinished, saveMargin } from '../../../lib/series/notesClient';
 import EndSheet from '../../../components/seriesNotes/EndSheet';
 import { db } from '../../../lib/firebase';
 import { sendInstalmentRead } from '../../../lib/readHit';
+import { light } from '../../../lib/island/lamps.mjs';
 import { noteReadingDay, creditFirstRead, READ_NODES } from '../../../lib/readCredit';
 
 const DISPLAY = "'Cormorant Garamond', Georgia, serif";
@@ -314,7 +315,9 @@ export default function SeriesReaderClient({ instalmentId, sentinel }) {
     document.addEventListener('visibilitychange', onVis);
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
   }, [gate, user, fireInstalmentRead]);
+  const litRef = useRef(false);
   const onRelocate = useCallback((info) => {
+    if (!litRef.current) { litRef.current = true; light('series'); }   // ISLAND-1: its first page is up, signed in or out
     fireInstalmentRead();
     if (NOTES_ON) handleRelocate(info);
   }, [fireInstalmentRead, handleRelocate]);
