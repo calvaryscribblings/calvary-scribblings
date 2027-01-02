@@ -396,7 +396,8 @@ export async function writeMembership(env, token, uid, detail, { extra = {}, acc
  *
  * Grant-side options:
  *   subRef       the subscription the event is about (Stripe sub_…, Paystack SUB_…) or null
- *   newSubscription  this event STARTS a subscription (checkout completed / first charge)
+ *   newSubscription  this event STARTS a subscription (checkout completed / first charge): true, or a
+ *                function of the record as read here, for a rail whose two messages can cross
  *   sanctioned   an upgrade in progress replaces the stored subscription with this one
  *   cancelAtProvider  async () => void — cancel this event's subscription at the provider
  */
@@ -475,8 +476,9 @@ export async function applyMembershipChange(env, token, uid, {
   }
 
   const stored = currentSubscriptionRef(existing);
+  const starts = typeof newSubscription === 'function' ? newSubscription(existing) : newSubscription;
   const storedLive = stored && isLive(existing.status) && !isEndedSubscription(existing, stored);
-  if (storedLive && (subRef ? subRef !== stored : newSubscription) && !sanctioned) {
+  if (storedLive && (subRef ? subRef !== stored : starts) && !sanctioned) {
     return {
       verdict: 'second_subscription', uid, ref: subRef || invoiceRef,
       why: `${label}: ${uid} already has live subscription ${stored} and a SECOND one (${subRef || invoiceRef || '—'}) has been paid for. Nothing was written. Cancel and refund one of them.`,
